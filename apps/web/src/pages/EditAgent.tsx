@@ -52,13 +52,9 @@ import { DashboardAccessDialog } from "../components/DashboardAccessDialog";
 import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 import { teamRemovalWarning } from "../lib/team-removal";
 import { usePrivateItemsVisibility, visibleDashboards } from "../lib/private-items";
-import { defaultAvatarUrl } from "../lib/default-avatar";
+import { AgentAvatarFill } from "../components/AgentAvatarFill";
 
 const DUPLICATE_MCP_MESSAGE = "This MCP server has already been added.";
-
-function isEmoji(str: string): boolean {
-  return /^\p{Emoji}/u.test(str) && str.length <= 4;
-}
 
 function dashboardSections(dashboards: AgentDashboard[]) {
   const bySlug = new Map(dashboards.map((dashboard) => [dashboard.slug, dashboard]));
@@ -747,21 +743,9 @@ export function EditAgent() {
         <Show when={agent()}>
           {(current) => (
             <div class="edit-agent-header">
-              <Show when={current().avatar} fallback={<div class="edit-agent-avatar"><img src={defaultAvatarUrl(params.agentId)} alt={current().name} class="avatar-img" /></div>}>
-                {(avatar) => (
-                  <div class="edit-agent-avatar">
-                    {isEmoji(avatar()) ? (
-                      <span class="avatar-emoji">{avatar()}</span>
-                    ) : (
-                      <img
-                        src={avatar()}
-                        alt={current().name}
-                        class="avatar-img"
-                      />
-                    )}
-                  </div>
-                )}
-              </Show>
+              <div class="edit-agent-avatar">
+                <AgentAvatarFill avatar={current().avatar} agentId={params.agentId} class="avatar-img" emojiClass="avatar-emoji" label={current().name} />
+              </div>
               <div class="edit-agent-identity">
                 <h1 class="edit-agent-name">{current().name}</h1>
                 <Show when={current().role?.trim() || current().description}>

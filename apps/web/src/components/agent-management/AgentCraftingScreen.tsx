@@ -1,5 +1,6 @@
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js";
-import { avatarFaceUrl } from "../../lib/default-avatar";
+import type { RibbonAvatar } from "@mage/shared/ribbon-avatar";
+import { defaultRibbonAvatar, ribbonAvatarUrl } from "../../lib/ribbon-avatar";
 import { startCraftingScene } from "./crafting-scene";
 import "./agent-crafting.css";
 
@@ -71,7 +72,7 @@ function avatarTint(image: HTMLImageElement) {
   }
 }
 
-export function AgentCraftingScreen(props: { name: string; face: number; file?: File; doneAt?: number }) {
+export function AgentCraftingScreen(props: { name: string; agentId: string; ribbon?: RibbonAvatar; file?: File; doneAt?: number }) {
   let dialog!: HTMLDialogElement;
   let canvas!: HTMLCanvasElement;
   const started = performance.now();
@@ -119,7 +120,7 @@ export function AgentCraftingScreen(props: { name: string; face: number; file?: 
     classList={{ "agent-crafting-done": done() }} style={{ "--craft-tint": tint() }}>
     <canvas ref={canvas} aria-hidden="true" />
     <div class="agent-crafting-avatar" aria-hidden="true">
-      <img src={imageUrl() ?? avatarFaceUrl(props.face)} classList={{ "craft-upload": !!imageUrl() }} alt=""
+      <img src={imageUrl() ?? ribbonAvatarUrl(props.ribbon ?? defaultRibbonAvatar(props.agentId), { still: true })} classList={{ "craft-upload": !!imageUrl() }} alt=""
         onLoad={(event) => setTint(avatarTint(event.currentTarget))} onError={() => setImageUrl(undefined)} />
     </div>
     <div class="agent-crafting-drag" aria-hidden="true" />

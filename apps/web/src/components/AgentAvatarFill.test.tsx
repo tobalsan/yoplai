@@ -4,7 +4,8 @@ import { fireEvent } from "@testing-library/dom";
 import { render } from "solid-js/web";
 import { within } from "@testing-library/dom";
 import { AgentAvatarFill } from "./AgentAvatarFill";
-import { defaultAvatarUrl } from "../lib/default-avatar";
+import { ribbonAvatarUrl } from "../lib/ribbon-avatar";
+import { defaultAvatarUrl } from "../lib/default-avatar.fixture";
 
 let dispose: () => void;
 afterEach(() => { dispose?.(); document.body.replaceChildren(); });
@@ -35,6 +36,11 @@ describe("AgentAvatarFill", () => {
   it("shows an inline image of a linked gateway", () => {
     const avatar = "data:image/png;base64,iVBORw0KGgo=";
     expect(avatarImage(mount(avatar, "iris@ridge"))?.getAttribute("src")).toBe(avatar);
+  });
+
+  it("renders a saved choice instead of the default for a linked agent", () => {
+    const root = mount("ribbon:v1:round:happy:coral", "iris@ridge");
+    expect(avatarImage(root)?.getAttribute("src")).toBe(ribbonAvatarUrl({ shape: "round", mood: "happy", color: "coral" }));
   });
 
   it("falls back to the default image when the avatar image fails to load", () => {

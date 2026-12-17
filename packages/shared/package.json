@@ -25,6 +25,11 @@
       "import": "./dist/types.js",
       "types": "./dist/types.d.ts"
     },
+    "./ribbon-avatar": {
+      "development": "./src/ribbon-avatar.ts",
+      "import": "./dist/ribbon-avatar.js",
+      "types": "./dist/ribbon-avatar.d.ts"
+    },
     "./branding": {
       "development": "./src/branding.ts",
       "import": "./dist/branding.js",

@@ -35,6 +35,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
+- Mage uses animated ribbon avatars for agents without a custom image or emoji. Choose a shape, mood, and color in the avatar editor.
+
 - Mage desktop starts with the animated Mage mark, a waiting loop and an iris exit.
 
 - The Mage desktop app has a new app and Dock icon.

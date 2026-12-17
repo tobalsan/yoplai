@@ -2,11 +2,11 @@ import { configuredPlatformName } from "../../lib/capabilities";
 import { For, Show, createEffect, createMemo, createResource, createSignal, createUniqueId, onCleanup, onMount } from "solid-js";
 import type { ThinkLevel } from "@mage/shared/types";
 import {
-  fetchAgentModels, fetchAgentSettings, saveAgentSettings, savePersonalSkills, saveWorkspaceSkills,
+  avatarForGateway, fetchAgentModels, fetchAgentSettings, saveAgentSettings, savePersonalSkills, saveWorkspaceSkills,
   type AgentSettings, type AgentSettingsPatch, type ModelChoice,
 } from "../../api/agent-management";
 import type { Agent } from "../../api/types";
-import { defaultAvatarNumber, defaultAvatarUrl } from "../../lib/default-avatar";
+import { decodeRibbonAvatar, encodeRibbonAvatar } from "@mage/shared/ribbon-avatar";
 import { Button } from "../ui/Button";
 import { AvatarField, AvatarPreview, preventFileNavigation, type AvatarDraft } from "./AvatarField";
 import { useOptionalSetup } from "../../desktop-setup/SetupGate";
@@ -89,7 +89,8 @@ function SettingsForm(props: SidebarProps & { initial: AgentSettings }) {
   };
   const agentId = props.agent.id;
   const gateway = props.agent.gateway;
-  const initialAvatar: AvatarDraft = { face: initial.defaultFace ?? defaultAvatarNumber(agentId), existing: props.agent.avatar };
+  const ribbon = initial.ribbonAvatar ?? decodeRibbonAvatar(props.agent.avatar);
+  const initialAvatar: AvatarDraft = ribbon ? { ribbon } : { existing: props.agent.avatar };
   const initialDisabled = initial.skills.agent.filter((skill) => !skill.enabled).map((skill) => skill.name);
   const initialUserSkills = initial.skills.user.filter((skill) => skill.enabled).map((skill) => skill.id);
 
@@ -138,7 +139,10 @@ function SettingsForm(props: SidebarProps & { initial: AgentSettings }) {
     }
     const nextAvatar = avatar();
     const previous = savedAvatar();
-    if (nextAvatar.file !== previous.file || nextAvatar.existing !== previous.existing || nextAvatar.face !== previous.face) patch.avatar = nextAvatar.face;
+    const key = ({ ribbon }: AvatarDraft) => ribbon && encodeRibbonAvatar(ribbon);
+    if (nextAvatar.file !== previous.file || nextAvatar.existing !== previous.existing || key(nextAvatar) !== key(previous)) {
+      patch.avatar = nextAvatar.ribbon ?? null;
+    }
     return patch;
   });
   const dirty = () => fallbackOn() !== !!savedFallback() || !!(Object.keys(identityPatch()).length || workspaceChanged() || personalChanged());
@@ -155,7 +159,9 @@ function SettingsForm(props: SidebarProps & { initial: AgentSettings }) {
     try {
       const patch = identityPatch();
       if (Object.keys(patch).length) {
-        await saveAgentSettings(agentId, patch, gateway, patch.avatar === undefined ? undefined : avatar().file);
+        const file = patch.avatar === undefined ? undefined : avatar().file;
+        const payload = patch.avatar === undefined ? patch : { ...patch, avatar: avatarForGateway(patch.avatar, initial.ribbonAvatars, file) };
+        await saveAgentSettings(agentId, payload, gateway, file);
         if (disposed) return;
         setSavedFields(fields());
         setSavedModel(model());
@@ -190,14 +196,14 @@ function SettingsForm(props: SidebarProps & { initial: AgentSettings }) {
       <section>
         <h3>Identity</h3>
         <Show when={initial.canEditAgent} fallback={<div class="agent-identity-readonly">
-          <AvatarPreview image={props.agent.avatar ?? defaultAvatarUrl(agentId)} />
+          <AvatarPreview image={props.agent.avatar} agentId={agentId} />
           <div><h4>{initial.name}</h4>
             <Show when={initial.role}><div>{initial.role}</div></Show>
             <Show when={initial.description}><p>{initial.description}</p></Show>
           </div>
         </div>}>
           <div class="agent-edit-fields">
-            <AvatarField value={avatar()} custom={initial.hasCustomAvatar} onChange={setAvatar} disabled={saving()} />
+            <AvatarField value={avatar()} agentId={agentId} onChange={setAvatar} disabled={saving()} />
             <label class="agent-form-field">Name<input required maxLength={60} placeholder="Name your agent"
               value={fields().name} disabled={saving()} onInput={(event) => edit("name", event.currentTarget.value)} /></label>
             <label class="agent-form-field">Role<input placeholder="Research assistant"

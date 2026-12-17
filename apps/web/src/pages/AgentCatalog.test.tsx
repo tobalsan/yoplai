@@ -51,8 +51,7 @@ vi.mock("@solidjs/router", () => ({
 }));
 
 import { AgentCatalog } from "./AgentCatalog";
-import { defaultAvatarUrl } from "../lib/default-avatar";
-import { defaultAvatarSources } from "../lib/default-avatar.fixture";
+import { defaultAvatarSources, defaultAvatarUrl } from "../lib/default-avatar.fixture";
 import { refreshScheduleAlerts } from "../lib/schedule-alerts";
 import {
   resetCapabilitiesForTests,

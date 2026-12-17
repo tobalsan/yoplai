@@ -8,7 +8,7 @@ import { Dashboards } from "./Dashboards";
 import { PageNavigationContext } from "../api/core";
 import type { DashboardRow } from "../api/dashboards";
 import { resetCapabilitiesForTests, setCapabilitiesForTests } from "../lib/capabilities";
-import { defaultAvatarSources } from "../lib/default-avatar.fixture";
+import { defaultAvatarSources, defaultAvatarUrl } from "../lib/default-avatar.fixture";
 
 let root: HTMLDivElement;
 let dispose: () => void;
@@ -232,7 +232,7 @@ it("shows the default avatar on a row from an agent without an avatar", async ()
     throw new Error(`Unexpected request: ${input}`);
   }));
   showPage();
-  await vi.waitFor(() => expect(defaultAvatarSources(dashboard("Own"))).toContain("/avatars/default-1.webp"));
+  await vi.waitFor(() => expect(defaultAvatarSources(dashboard("Own"))).toContain(defaultAvatarUrl("a")));
 });
 
 it("shows local dashboards immediately and merges linked rows when they arrive", async () => {

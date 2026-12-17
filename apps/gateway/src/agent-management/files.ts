@@ -1,15 +1,17 @@
-import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { lstatSync, readFileSync, rmSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { ModelSourceSchema, readEnv } from "@mage/shared";
+import { decodeRibbonAvatar, encodeRibbonAvatar, ribbonAvatarSchema } from "@mage/shared/ribbon-avatar";
 import { writeFileAtomic, writeJsonAtomic } from "../util/atomic-write.js";
 
 export const creatorFile = ".created-by.json";
 const avatarFile = ".agent-avatar.json";
-export const defaultFaceSchema = z.number().int().min(1).max(10);
+const defaultFaceSchema = z.number().int().min(1).max(10);
+export const avatarChoiceSchema = z.union([ribbonAvatarSchema, defaultFaceSchema, z.null()]);
 export const modelChoiceSchema = z.object({
   provider: z.string().min(1),
   model: z.string().min(1),
@@ -34,9 +36,14 @@ export function modelSelection(choice: ModelChoice) {
 
 const generatedAvatar = /^avatar-[a-f0-9-]{36}\.(?:png|jpg|gif|webp)$/;
 const defaultAvatar = /^default-([1-9]|10)\.webp$/;
+const avatarFilename = z.string().refine((name) => generatedAvatar.test(name) || defaultAvatar.test(name));
+const avatarDigest = z.string().regex(/^[a-f0-9]{64}$/);
+const managedAvatarFile = z.object({ filename: avatarFilename, digest: avatarDigest });
+export type ManagedAvatarFile = z.infer<typeof managedAvatarFile>;
 const avatarStateSchema = z.object({
-  filename: z.string(), face: defaultFaceSchema, custom: z.boolean(),
-  obsolete: z.array(z.string().refine((name) => generatedAvatar.test(name) || defaultAvatar.test(name))).optional(),
+  filename: z.string().nullable(), face: defaultFaceSchema.optional(), custom: z.boolean(),
+  digest: avatarDigest.optional(),
+  obsolete: z.array(z.union([managedAvatarFile, avatarFilename])).optional(),
 });
 type AvatarState = z.infer<typeof avatarStateSchema>;
 
@@ -73,20 +80,37 @@ export async function withAgentsLock<T>(parent: string, task: () => Promise<T>):
 
 export function readAvatarState(directory: string, avatar: string | undefined): {
   custom: boolean;
+  builtIn?: boolean;
   face?: number;
-  generatedFile?: string;
-  obsolete?: string[];
+  managedFile?: ManagedAvatarFile;
+  obsolete?: ManagedAvatarFile[];
 } {
   try {
     const state = avatarStateSchema.parse(JSON.parse(readFileSync(path.join(directory, avatarFile), "utf8")));
-    if (state.filename === avatar && (generatedAvatar.test(state.filename) || state.filename === `default-${state.face}.webp`)) {
-      return { custom: state.custom, face: state.face, generatedFile: state.filename, obsolete: state.obsolete };
+    if ((state.filename ?? undefined) === avatar) {
+      const obsolete = state.obsolete?.filter((file) => typeof file !== "string");
+      if (!state.filename || decodeRibbonAvatar(state.filename)) return { custom: false, obsolete };
+      if (generatedAvatar.test(state.filename) || defaultAvatar.test(state.filename)) {
+        const digest = state.custom ? state.digest : stockAvatarDigest(state.face);
+        const file = digest && { filename: state.filename, digest };
+        const managedFile = file && matchesAvatarFile(directory, file) ? file : undefined;
+        if (state.custom || managedFile) {
+          return { custom: state.custom, builtIn: !state.custom, face: state.face, managedFile, obsolete };
+        }
+        return { custom: true, obsolete };
+      }
     }
   } catch {
     // Older workspaces have no avatar metadata.
   }
   const legacyFace = avatar && defaultAvatar.exec(avatar)?.[1];
-  return { custom: !!avatar && !legacyFace && !(/^\p{Emoji}/u.test(avatar) && avatar.length <= 4), ...(legacyFace ? { face: Number(legacyFace) } : {}) };
+  if (legacyFace) {
+    const digest = stockAvatarDigest(Number(legacyFace));
+    if (digest && matchesAvatarFile(directory, { filename: avatar, digest })) {
+      return { custom: false, builtIn: true, face: Number(legacyFace) };
+    }
+  }
+  return { custom: !!avatar && !decodeRibbonAvatar(avatar) && !(/^\p{Emoji}/u.test(avatar) && avatar.length <= 4) };
 }
 
 export type UploadedAvatar = { bytes: Buffer; extension: "png" | "jpg" | "webp" | "gif" };
@@ -108,23 +132,59 @@ export async function readAvatarUpload(file: File): Promise<UploadedAvatar> {
   return { bytes, extension };
 }
 
-async function defaultFaceBytes(face: number) {
+function defaultFaceBytes(face: number) {
   const filename = `default-${face}.webp`;
   const webDist = readEnv("WEB_DIST");
-  if (webDist) return fs.readFile(path.join(webDist, "avatars", filename));
+  if (webDist) return readFileSync(path.join(webDist, "avatars", filename));
   const bundled = fileURLToPath(new URL(`./avatars/${filename}`, import.meta.url));
   try {
-    return await fs.readFile(bundled);
+    return readFileSync(bundled);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    return fs.readFile(new URL(`../../../web/public/avatars/${filename}`, import.meta.url));
+    return readFileSync(new URL(`../../../web/public/avatars/${filename}`, import.meta.url));
   }
 }
 
-export async function stageAvatar(directory: string, face: number, upload?: UploadedAvatar, onboarding = false): Promise<AvatarState> {
-  const filename = onboarding ? `default-${face}.webp` : `avatar-${randomUUID()}.${upload?.extension ?? "webp"}`;
-  await writeFileAtomic(path.join(directory, filename), upload?.bytes ?? await defaultFaceBytes(face));
-  return { filename, face, custom: !!upload };
+function digestAvatar(bytes: Buffer) {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+function stockAvatarDigest(face: number | undefined) {
+  try {
+    return face === undefined ? undefined : digestAvatar(defaultFaceBytes(face));
+  } catch {
+    return undefined;
+  }
+}
+
+function matchesAvatarFile(directory: string, { filename, digest }: ManagedAvatarFile) {
+  try {
+    const file = path.join(directory, filename);
+    const stat = lstatSync(file);
+    return stat.isFile() && stat.size <= maxAvatarSize && digestAvatar(readFileSync(file)) === digest;
+  } catch {
+    return false;
+  }
+}
+
+export function removeManagedAvatar(directory: string, file: ManagedAvatarFile) {
+  if (matchesAvatarFile(directory, file)) rmSync(path.join(directory, file.filename), { force: true });
+}
+
+export async function stageAvatar(directory: string, choice: z.infer<typeof avatarChoiceSchema>, upload?: UploadedAvatar, onboarding = false): Promise<AvatarState> {
+  const face = typeof choice === "number" ? choice : undefined;
+  if (upload) {
+    const filename = `avatar-${randomUUID()}.${upload.extension}`;
+    await writeFileAtomic(path.join(directory, filename), upload.bytes);
+    return { filename, face, custom: true, digest: digestAvatar(upload.bytes) };
+  }
+  if (face !== undefined) {
+    const filename = onboarding ? `default-${face}.webp` : `avatar-${randomUUID()}.webp`;
+    const bytes = defaultFaceBytes(face);
+    await writeFileAtomic(path.join(directory, filename), bytes);
+    return { filename, face, custom: false, digest: digestAvatar(bytes) };
+  }
+  return { filename: choice && typeof choice === "object" ? encodeRibbonAvatar(choice) : null, custom: false };
 }
 
 export function writeAvatarState(directory: string, state: AvatarState) {

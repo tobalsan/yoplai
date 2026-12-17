@@ -1,3 +1,4 @@
+import type { RibbonAvatar } from "@mage/shared/ribbon-avatar";
 import type { ModelSource, ThinkLevel } from "@mage/shared/types";
 import { withRuntimeIcons, type Model, type ModelList } from "../desktop-setup/api";
 import { apiFetch } from "./core";
@@ -14,7 +15,8 @@ export type AgentSettings = {
   role?: string;
   description?: string;
   hasCustomAvatar: boolean;
-  defaultFace?: number;
+  ribbonAvatar?: RibbonAvatar;
+  ribbonAvatars?: boolean;
   model?: Omit<ModelChoice, "provider"> & { provider?: string };
   fallbackModel?: { provider?: string; model: string } | null;
   reasoning?: ThinkLevel | null;
@@ -31,7 +33,7 @@ export type AgentSettingsPatch = {
   fallbackModel?: Pick<ModelChoice, "provider" | "model"> | null;
   reasoning?: ThinkLevel | null;
   instructions?: string;
-  avatar?: number;
+  avatar?: AvatarChoice;
   public?: boolean;
 };
 export type ManagementMode = "off" | "superadmin" | "admin" | "anyone";
@@ -63,26 +65,32 @@ function body(method: string, data: object, avatar?: File): RequestInit {
   return { method, body: form };
 }
 
-export type CreationGateway = { name?: string; label: string };
+type AvatarChoice = RibbonAvatar | number | null;
+export class UnsupportedRibbonAvatar extends Error {}
+export function avatarForGateway(choice: AvatarChoice, supported?: boolean, image?: File): AvatarChoice {
+  if (choice && typeof choice === "object" && !supported) {
+    throw new UnsupportedRibbonAvatar("This gateway does not support ribbon choices. Select Use default or update the gateway.");
+  }
+  if (image) return supported ? null : 1;
+  return choice ?? (supported ? null : 1);
+}
+
+export type CreationGateway = { name?: string; label: string; ribbonAvatars?: boolean };
 export async function fetchCreationGateways(): Promise<CreationGateway[]> {
   const signal = AbortSignal.timeout(5_000);
-  const canCreate = (name?: string) => request<{ canCreate: boolean }>("/api/agent-management/permissions", name, { signal })
-    .then(({ canCreate }) => canCreate === true, () => false);
-  const local = canCreate();
-  const linked = fetchGatewayList(signal).then(async (list) => {
-    if (list.state !== "ready") return [];
-    const choices = await Promise.all(list.names.map(async (name) => await canCreate(name) ? [{ name, label: name }] : []));
-    return choices.flat();
-  }, () => []);
-  const [hasLocal, choices] = await Promise.all([local, linked]);
-  return [...(hasLocal ? [{ label: "This computer" }] : []), ...choices];
+  const gateway = (name?: string) => request<{ canCreate: boolean; ribbonAvatars?: boolean }>("/api/agent-management/permissions", name, { signal })
+    .then(({ canCreate, ribbonAvatars }): CreationGateway[] => canCreate === true ? [{ name, label: name ?? "This computer", ribbonAvatars }] : [], () => []);
+  const local = gateway();
+  const linked = fetchGatewayList(signal).then(async (list) => list.state === "ready" ? (await Promise.all(list.names.map(gateway))).flat() : [], () => []);
+  const [localChoices, linkedChoices] = await Promise.all([local, linked]);
+  return [...localChoices, ...linkedChoices];
 }
 
 export async function fetchAgentModels(gateway?: GatewayName): Promise<Model[]> {
   return withRuntimeIcons(await request<ModelList>("/api/agent-management/models", gateway));
 }
 export function createAgent(
-  draft: { name: string; role?: string; purpose: string; requestId: string; model: ModelChoice; avatar: number; folder?: string },
+  draft: { name: string; role?: string; purpose: string; requestId: string; model: ModelChoice; avatar: AvatarChoice; folder?: string },
   gateway?: GatewayName,
   image?: File,
 ) {

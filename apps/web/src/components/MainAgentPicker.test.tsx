@@ -7,8 +7,7 @@ vi.mock("../api/chat", () => ({ fetchAgentSessions: vi.fn(async () => ({ items: 
 vi.mock("../api/main-agent", () => ({ saveMainAgentPreference: vi.fn() }));
 
 import { MainAgentPicker } from "./MainAgentPicker";
-import { defaultAvatarUrl } from "../lib/default-avatar";
-import { defaultAvatarSources } from "../lib/default-avatar.fixture";
+import { defaultAvatarSources, defaultAvatarUrl } from "../lib/default-avatar.fixture";
 
 let dispose: (() => void) | undefined;
 afterEach(() => { dispose?.(); dispose = undefined; document.body.replaceChildren(); });

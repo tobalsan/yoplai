@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { findByRole, fireEvent, getByRole, queryByRole, waitFor, within } from "@testing-library/dom";
+import { findByRole, fireEvent, getByLabelText, getByRole, queryByRole, waitFor, within } from "@testing-library/dom";
 import { Route, Router } from "@solidjs/router";
 import { render } from "solid-js/web";
 import { afterEach, expect, it, vi } from "vitest";
@@ -117,9 +117,62 @@ it("protects the draft and creates with the selected gateway's model and optiona
   expect(location.pathname).toBe("/agents/new");
   await waitFor(() => expect(byRole("heading", "Chat opened")).toBeTruthy(), { timeout: 1800 });
   expect(location.pathname).toBe("/chat/garden-guide%40east");
-  expect(writes[0]).toEqual({ path: "/api/relay/gateways/east/api/agent-management/agents", body: expect.objectContaining({ name: "Garden Guide", role: "Garden planner", purpose: "Plan the beds.\nTrack the harvest.", model: { provider: "anthropic", model: "reed", source: "owned" } }) });
+  expect(writes[0]).toEqual({ path: "/api/relay/gateways/east/api/agent-management/agents", body: expect.objectContaining({ name: "Garden Guide", role: "Garden planner", purpose: "Plan the beds.\nTrack the harvest.", avatar: 1, model: { provider: "anthropic", model: "reed", source: "owned" } }) });
   expect(writes[1]).toEqual({ path: writes[0].path, body: { ...(writes[0].body as object), folder: "~/garden-guide" } });
   expect(writes[2]).toEqual(writes[1]);
+});
+
+it("keeps ribbon choices on an older linked gateway and sends uploads with an integer", async () => {
+  history.replaceState(null, "", "/agents/new");
+  vi.stubGlobal("scrollTo", vi.fn());
+  const uploads: FormData[] = [];
+  vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+    if (path === "/api/relay/gateways") return Response.json({ gateways: [{ name: "east" }] });
+    if (path.endsWith("/permissions")) return Response.json({ canCreate: path.includes("/east/") });
+    if (path.endsWith("/models")) return Response.json({ models: [{ provider: "openai", model: "oak", name: "Oak", source: "owned", credentialType: "api_key", ready: true }] });
+    if (path.endsWith("/east/api/agent-management/agents") && init?.method === "POST") {
+      if (init.body instanceof FormData) uploads.push(init.body);
+      return Response.json({ message: "Fixture stopped the create." }, { status: 409 });
+    }
+    return Response.json({}, { status: 404 });
+  });
+  const prototype = HTMLDialogElement.prototype;
+  const showModal = Object.getOwnPropertyDescriptor(prototype, "showModal");
+  const close = Object.getOwnPropertyDescriptor(prototype, "close");
+  Object.defineProperties(prototype, {
+    showModal: { configurable: true, value(this: HTMLDialogElement) { this.open = true; } },
+    close: { configurable: true, value(this: HTMLDialogElement) { this.open = false; } },
+  });
+  try {
+    dispose = render(() => <Router><Route path="/agents/new" component={NewAgent} /></Router>, document.body);
+    const button = (name: string | RegExp) => getByRole(document.body, "button", { name });
+    fireEvent.input(getByRole(document.body, "textbox", { name: "Name" }), { target: { value: "Linked guide" } });
+    await waitFor(() => expect((button(/^Model:/) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(button(/^Model:/));
+    fireEvent.keyDown(getByRole(document.body, "combobox", { name: "Search models" }), { key: "Enter" });
+
+    fireEvent.click(button("Customize avatar"));
+    const dialog = within(getByRole(document.body, "dialog", { name: "Customize avatar" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Surprise me" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Save avatar" }));
+    fireEvent.click(button("Create agent"));
+    expect((await findByRole(document.body, "alert")).textContent).toContain("This gateway does not support ribbon choices.");
+    expect(uploads).toHaveLength(0);
+
+    const image = new File(["image bytes"], "face.png", { type: "image/png" });
+    fireEvent.change(getByLabelText(document.body, "Avatar image"), { target: { files: [image] } });
+    fireEvent.click(button("Create agent"));
+    await waitFor(() => expect(uploads).toHaveLength(1));
+    expect(JSON.parse(String(uploads[0].get("fields")))).toMatchObject({ avatar: 1 });
+    expect(uploads[0].get("image")).toBe(image);
+  } finally {
+    dispose?.();
+    dispose = undefined;
+    if (showModal) Object.defineProperty(prototype, "showModal", showModal);
+    else Reflect.deleteProperty(prototype, "showModal");
+    if (close) Object.defineProperty(prototype, "close", close);
+    else Reflect.deleteProperty(prototype, "close");
+  }
 });
 
 it("submits and retries with the same UUID on plain HTTP", async () => {

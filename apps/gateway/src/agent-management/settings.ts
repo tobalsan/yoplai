@@ -1,4 +1,5 @@
 import { platformName } from "@mage/shared/branding";
+import { decodeRibbonAvatar } from "@mage/shared/ribbon-avatar";
 import { readCliRuntimesMode } from "./cli-runtimes.js";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -22,8 +23,8 @@ import { writeFileAtomic } from "../util/atomic-write.js";
 import { serializeByKey } from "../util/serialize.js";
 import { readManagementBody } from "./body.js";
 import {
-  AgentManagementError, defaultFaceSchema, isReservedText, matchesModelChoice, modelChoiceSchema, modelSelection, readAgentOwner, readAvatarState,
-  stageAvatar, writeAvatarState, type UploadedAvatar,
+  AgentManagementError, avatarChoiceSchema, isReservedText, matchesModelChoice, modelChoiceSchema, modelSelection, readAgentOwner, readAvatarState,
+  removeManagedAvatar, stageAvatar, writeAvatarState, type ManagedAvatarFile, type UploadedAvatar,
 } from "./files.js";
 import type { agentManagementRequest } from "./request.js";
 
@@ -35,7 +36,7 @@ const settingsPatch = z.object({
   fallbackModel: modelChoiceSchema.omit({ source: true }).nullable(),
   reasoning: ThinkLevelSchema.nullable(),
   instructions: z.string(),
-  avatar: defaultFaceSchema,
+  avatar: avatarChoiceSchema,
   public: z.boolean(),
 }).partial().strict();
 type SettingsPatch = z.infer<typeof settingsPatch>;
@@ -97,11 +98,11 @@ async function readSkills(agent: AgentConfig, actor: SkillActor, multiUser: bool
 }
 
 async function writeSettings(agentId: string, directory: string, patch: SettingsPatch, upload?: UploadedAvatar) {
-  const { instructions, avatar: face } = patch;
+  const { instructions, avatar: choice } = patch;
   const editsYaml = (["name", "role", "description", "model", "fallbackModel", "reasoning", "avatar"] as const)
     .some((field) => patch[field] !== undefined);
-  const nextAvatar = face === undefined ? undefined : await stageAvatar(directory, face, upload);
-  let obsolete: string[] = [];
+  const nextAvatar = choice === undefined ? undefined : await stageAvatar(directory, choice, upload);
+  let obsolete: ManagedAvatarFile[] = [];
   if (editsYaml) {
     try {
       await updateAgentConfig(directory, (doc, raw) => {
@@ -132,12 +133,15 @@ async function writeSettings(agentId: string, directory: string, patch: Settings
         if (nextAvatar) {
           const previous = readAvatarState(directory, typeof raw.avatar === "string" ? raw.avatar : undefined);
           obsolete = previous.obsolete ?? [];
-          if (previous.generatedFile) obsolete.push(previous.generatedFile);
-          doc.set("avatar", nextAvatar.filename);
+          if (previous.managedFile) obsolete.push(previous.managedFile);
+          if (nextAvatar.filename) doc.set("avatar", nextAvatar.filename);
+          else doc.delete("avatar");
         }
       });
     } catch (error) {
-      if (nextAvatar) await fs.rm(path.join(directory, nextAvatar.filename), { force: true });
+      if (nextAvatar?.filename && nextAvatar.digest) {
+        removeManagedAvatar(directory, { filename: nextAvatar.filename, digest: nextAvatar.digest });
+      }
       throw error;
     }
     if (nextAvatar) await writeAvatarState(directory, { ...nextAvatar, obsolete });
@@ -145,11 +149,14 @@ async function writeSettings(agentId: string, directory: string, patch: Settings
   if (instructions !== undefined) await writeFileAtomic(path.join(directory, "AGENTS.md"), instructions);
   if (editsYaml || instructions !== undefined) {
     await reloadAfterExtensionWrite(nextAvatar && (async () => {
-      if (getAgent(agentId)?.avatar !== nextAvatar.filename) throw new Error("Could not reload the agent avatar.");
+      const agent = getAgent(agentId);
+      if (!agent || agent.avatar !== (nextAvatar.filename ?? undefined)) throw new Error("Could not reload the agent avatar.");
     }));
   }
   if (nextAvatar && obsolete.length) {
-    await Promise.all(obsolete.map((file) => fs.rm(path.join(directory, file), { force: true })));
+    for (const file of obsolete) {
+      if (file.filename !== nextAvatar.filename) removeManagedAvatar(directory, file);
+    }
     await writeAvatarState(directory, nextAvatar);
   }
 }
@@ -189,7 +196,7 @@ export function createAgentSettingsRoutes(deps: Deps) {
     const runtimeId = isPiSdk(agent.sdk) ? undefined : agent.sdk;
     return c.json({
       canEditAgent, name: agent.name, role: agent.role, description: agent.description,
-      hasCustomAvatar: avatar.custom, defaultFace: avatar.face,
+      hasCustomAvatar: avatar.custom, defaultFace: avatar.face, ribbonAvatars: true, ribbonAvatar: decodeRibbonAvatar(agent.avatar),
       ...(multiUser ? { public: runtime?.forks.getForkByAgentId(agent.id)?.public ?? true, canSetPublic } : {}),
       ...(canEditAgent ? {
         model: {

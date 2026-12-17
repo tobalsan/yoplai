@@ -144,7 +144,8 @@ import { diffSettings } from "../audit/diff.js";
 import { modelQuotaDisplay, modelQuotaEnabled, modelQuotaStore } from "../model-quota/runtime.js";
 import { writeModelQuotaSettings } from "../model-quota/settings.js";
 import { fiveHourState, pace } from "../model-quota/policy.js";
-import { AVATAR_MIME_TYPES } from "./agent-avatar.js";
+import { decodeRibbonAvatar } from "@mage/shared/ribbon-avatar";
+import { AVATAR_MIME_TYPES, isManagedDefaultAvatar } from "./agent-avatar.js";
 import { getLinkCallbackPort, isRelayEnabled } from "../relay/state.js";
 import { createSubagentsSettingsRoutes } from "./subagents-settings.js";
 
@@ -330,7 +331,7 @@ async function getAgentManagementRequest(c: Context) {
 api.get("/agent-management/permissions", async (c) => {
   c.header("Cache-Control", "no-store");
   const { canCreate } = await getAgentManagementRequest(c);
-  return c.json({ canCreate });
+  return c.json({ canCreate, ribbonAvatars: true });
 });
 
 export const modelAccess = createModelAccess(CONFIG_DIR);
@@ -905,6 +906,7 @@ api.get("/capabilities", async (c) => {
     multiUser: isMultiUserEnabled,
     ...(isMultiUserEnabled ? { localClis: await showsLocalClis(c) } : {}),
     desktopSetup: desktopSetupAllowed(c, isMultiUserEnabled, config.ui?.port ?? 3000),
+    ribbonAvatars: true,
     ...(isMultiUserEnabled
       ? {
           authMethods: {
@@ -949,7 +951,8 @@ api.get("/capabilities", async (c) => {
 /** Give stored avatars a new URL when the file changes, including through a relay. */
 function resolveAvatarForApi(agent: AgentConfig | undefined): string | undefined {
   const avatar = agent?.avatar;
-  if (!avatar || !agent) return undefined;
+  if (!avatar || !agent || isManagedDefaultAvatar(agent)) return undefined;
+  if (decodeRibbonAvatar(avatar)) return avatar;
   if (/^\p{Emoji}/u.test(avatar) && avatar.length <= 4) return avatar;
   if (/^https?:\/\//i.test(avatar)) return avatar;
   const url = `/api/agents/${encodeURIComponent(agent.id)}/avatar`;

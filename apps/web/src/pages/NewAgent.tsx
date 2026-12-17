@@ -1,6 +1,7 @@
+import { agentIdFromName } from "@mage/shared/ribbon-avatar";
 import { A, useBeforeLeave, useNavigate } from "@solidjs/router";
 import { For, Show, createEffect, createMemo, createResource, createSignal, onCleanup, onMount } from "solid-js";
-import { createAgent, fetchAgentModels, fetchCreationGateways, type CreationGateway, type ModelChoice } from "../api/agent-management";
+import { avatarForGateway, createAgent, fetchAgentModels, fetchCreationGateways, type CreationGateway, type ModelChoice } from "../api/agent-management";
 import { startNewChat } from "../api/chat";
 import { qualifiedAgentId } from "../api/gateway";
 import { AgentCraftingScreen, finishCrafting } from "../components/agent-management/AgentCraftingScreen";
@@ -9,8 +10,6 @@ import { ModelField } from "../components/agent-management/ModelField";
 import { createDiscardPrompt } from "../components/agent-management/discard";
 import { Button } from "../components/ui/Button";
 import { resolveModelChoice } from "../desktop-setup/api";
-
-const initialFace = 1;
 
 function createRequestId() {
   // LAN HTTP origins have getRandomValues but may lack randomUUID.
@@ -40,7 +39,9 @@ export function NewAgent() {
   const [name, setName] = createSignal("");
   const [role, setRole] = createSignal("");
   const [purpose, setPurpose] = createSignal("");
-  const [avatar, setAvatar] = createSignal<AvatarDraft>({ face: initialFace });
+  const [avatar, setAvatar] = createSignal<AvatarDraft>({});
+  const [createdId, setCreatedId] = createSignal<string>();
+  const previewId = () => createdId() ?? qualifiedAgentId(customFolder()?.split("/").filter(Boolean).at(-1) || agentIdFromName(name()), gateway()?.name);
   const [saving, setSaving] = createSignal(false);
   const [doneAt, setDoneAt] = createSignal<number>();
   const [error, setError] = createSignal("");
@@ -49,7 +50,7 @@ export function NewAgent() {
   let requestId: string | undefined;
   onCleanup(() => { disposed = true; });
 
-  const dirty = () => !finished && !!(name() || role() || purpose() || model() || avatar().file || avatar().face !== initialFace || chosen() || chooseFolder());
+  const dirty = () => !finished && !!(name() || role() || purpose() || model() || avatar().file || avatar().ribbon || chosen() || chooseFolder());
   const discard = createDiscardPrompt(dirty, "Discard this new agent?");
   useBeforeLeave((event) => {
     if (saving() && !finished) { event.preventDefault(); return; }
@@ -89,12 +90,13 @@ export function NewAgent() {
       requestId ??= createRequestId();
       const result = await createAgent({
         name: name().trim(), role: role().trim() || undefined, purpose: purpose().trim(),
-        requestId, model: selected, avatar: avatar().face, folder,
+        requestId, model: selected, avatar: avatarForGateway(avatar().ribbon ?? null, destination.ribbonAvatars, avatar().file), folder,
       }, destination.name, avatar().file);
       if (disposed) return;
+      const agentId = qualifiedAgentId(result.id, destination.name);
+      setCreatedId(agentId);
       await finishCrafting(setDoneAt);
       if (disposed) return;
-      const agentId = qualifiedAgentId(result.id, destination.name);
       finished = true;
       startNewChat(agentId);
       window.dispatchEvent(new Event("chat-projects-changed"));
@@ -142,7 +144,7 @@ export function NewAgent() {
           </Show>
         </fieldset>
       </Show>
-      <AvatarField value={avatar()} onChange={setAvatar} disabled={saving()} />
+      <AvatarField value={avatar()} agentId={previewId()} onChange={setAvatar} disabled={saving()} />
       <label class="agent-form-field">Name
         <input name="name" required maxLength={60} placeholder="Name your agent" value={name()} disabled={saving()}
           onInput={(event) => setName(event.currentTarget.value)} />
@@ -168,7 +170,7 @@ export function NewAgent() {
     </form>
     <discard.Dialog />
     <Show when={saving()}>
-      <AgentCraftingScreen name={name().trim()} face={avatar().face} file={avatar().file} doneAt={doneAt()} />
+      <AgentCraftingScreen name={name().trim()} agentId={previewId()} ribbon={avatar().ribbon} file={avatar().file} doneAt={doneAt()} />
     </Show>
   </main>;
 }

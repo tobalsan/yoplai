@@ -34,7 +34,7 @@ import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 import { teamRemovalWarning } from "../lib/team-removal";
 import { useRequester, type Requester } from "../lib/requester";
 import { rawAgentId, type GatewayName } from "../api/gateway";
-import { defaultAvatarUrl } from "../lib/default-avatar";
+import { AgentAvatarFill } from "../components/AgentAvatarFill";
 import "./Teams.css";
 
 // Curated palette + Font Awesome icons for the pickers. Both are optional; the
@@ -377,7 +377,6 @@ function userLabel(
   return user.name || user.email || userId;
 }
 
-const isEmoji = (value: string) => /^\p{Emoji}/u.test(value) && value.length <= 4;
 
 function memberProfileLabel(m: TeamMemberProfile): string {
   return m.name || m.email || m.id;
@@ -675,9 +674,7 @@ export function TeamDetail(props: {
                         return (
                         <li class="team-detail__row">
                           <span class="team-detail__avatar" aria-hidden="true">
-                            <Show when={agent()?.avatar} fallback={<img src={defaultAvatarUrl(fork.forkAgentId)} alt="" />}>
-                              {(avatar) => isEmoji(avatar()) ? <span>{avatar()}</span> : <img src={avatar()} alt="" />}
-                            </Show>
+                            <AgentAvatarFill avatar={agent()?.avatar} agentId={fork.forkAgentId} />
                           </span>
                           <span class="team-detail__text"><strong>{name()}</strong></span>
                           <span
