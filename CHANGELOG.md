@@ -61,7 +61,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
-- Keep pinned agents visible while scrolling the sidebar on desktop and phone, with a fallback for tall shelves.
+- Keep pinned agents visible while scrolling the sidebar on desktop and phone, with a clear gap beneath the divider and a fallback for tall shelves.
 
 - Administration remembers the last linked gateway when reopened without a gateway in the URL.
 

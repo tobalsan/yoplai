@@ -341,9 +341,8 @@ describe("AgentSidebar", () => {
       try {
         const list = sidebar().getByRole("list");
         const shelf = sidebar().getByRole("region", { name: "Pinned" });
-        let height = 80;
+        let height = 88;
         Object.defineProperty(shelf, "offsetHeight", { get: () => height });
-        shelf.style.marginBottom = "8px";
         resize();
         expect(list.style.scrollPaddingTop).toBe("88px");
 
@@ -353,7 +352,7 @@ describe("AgentSidebar", () => {
 
         height = 120;
         resize();
-        expect(list.style.scrollPaddingTop).toBe("128px");
+        expect(list.style.scrollPaddingTop).toBe("120px");
       } finally {
         close();
       }
@@ -372,8 +371,7 @@ describe("AgentSidebar", () => {
       try {
         const list = sidebar().getByRole("list");
         const shelf = sidebar().getByRole("region", { name: "Pinned" });
-        Object.defineProperty(shelf, "offsetHeight", { value: 80 });
-        shelf.style.marginBottom = "8px";
+        Object.defineProperty(shelf, "offsetHeight", { value: 88 });
         resize();
 
         list.scrollTop = 100;

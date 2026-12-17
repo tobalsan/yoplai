@@ -316,8 +316,7 @@ export function DurableAgentList(props: {
     const height = shelf.offsetHeight;
     const tooTall = height > list.clientHeight / 2;
     shelf.classList.toggle("durable-pinned-shelf-scrolls", tooTall);
-    const margin = parseFloat(getComputedStyle(shelf).marginBottom) || 0;
-    const inset = tooTall ? 0 : height + margin;
+    const inset = tooTall ? 0 : height;
     list.style.scrollPaddingTop = `${inset}px`;
     return inset;
   }
