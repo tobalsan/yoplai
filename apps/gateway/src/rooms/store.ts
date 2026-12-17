@@ -12,7 +12,7 @@ import { ChatProjectStore, isSafeChatProjectId } from "../chat-projects/store.js
 import { canUseRooms } from "./access.js";
 import type { LinkedRooms } from "./linked-rooms.js";
 import { CONTAINER_PROJECT_FILES_DIR } from "../agents/container.js";
-import { executeRoomProjectTool, roomProjectPrompt } from "./file-tools.js";
+import { attachRoomFile, executeRoomProjectTool, roomProjectPrompt, type RoomAttachment } from "./file-tools.js";
 import { threadDigest } from "../durable/memory.js";
 import { firstLine, SURFACE_THREAD_IDLE_MS } from "../durable/threads.js";
 
@@ -383,6 +383,8 @@ export class RoomStore {
       if (!linked) throw new Error("Linked rooms unavailable");
       return {
         filesPath: undefined,
+        attach: (source: RoomAttachment, name: string, mayWrite: () => boolean, signal?: AbortSignal) =>
+          linked.attach(id, agentId, source, name, mayWrite, signal),
         prompt: () => linked.project(id, agentId),
         execute: (name: string, args: unknown, _author: string, mayWrite: () => boolean) =>
           mayWrite() ? linked.tool(id, agentId, name, args, paths === "container") : { isError: true, error: "Room membership ended." },
@@ -394,6 +396,7 @@ export class RoomStore {
     };
     return {
       filesPath: project.store.filesDirectory(id),
+      attach: (source: RoomAttachment, name: string, mayWrite: () => boolean) => attachRoomFile(project, source, name, mayWrite),
       prompt: () => roomProjectPrompt(project),
       execute: (name: string, args: unknown, author: string, mayWrite: () => boolean) =>
         executeRoomProjectTool(name, args, project, author, mayWrite),

@@ -1,10 +1,11 @@
+import { once } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { WebSocket, WebSocketServer } from "ws";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AgentEventBus, DEVICE_OFFLINE_CALL_TEXT, DEVICE_PROTOCOL_VERSION, type AgentConfig, type ExtensionAgentToolContext } from "@mage/shared";
+import { AgentEventBus, DEVICE_CLOSE_INVALID_MESSAGE, DEVICE_OFFLINE_CALL_TEXT, DEVICE_PROTOCOL_VERSION, type AgentConfig, type ExtensionAgentToolContext } from "@mage/shared";
 import { deviceToolsExtension } from "./device-extension.js";
 import { DeviceApprovals } from "./device-approvals.js";
 import { AMS, issueTestTurn } from "./device-turn.fixture.js";
@@ -78,6 +79,36 @@ afterEach(async () => {
 });
 
 describe("device link: local client", () => {
+  it("closes when a remote sends binary without a room connection", async () => {
+    const fake = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+    closers.push(() => fake.close());
+    await once(fake, "listening");
+    gateways = [{ ...AMS, url: `http://127.0.0.1:${(fake.address() as AddressInfo).port}`, token: "tok" }];
+    const connection = once(fake, "connection");
+    startManager();
+    const [socket] = await connection as [WebSocket];
+    await once(socket, "message");
+    const closed = once(socket, "close", { signal: AbortSignal.timeout(2000) });
+    socket.send(JSON.stringify({ type: "hello", protocolVersion: DEVICE_PROTOCOL_VERSION }));
+    socket.send(Buffer.from(JSON.stringify({ type: "hello", protocolVersion: DEVICE_PROTOCOL_VERSION })));
+    expect((await closed)[0]).toBe(DEVICE_CLOSE_INVALID_MESSAGE);
+  });
+
+  it("closes when a dialing peer sends binary without a room connection", async () => {
+    const server = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+    closers.push(() => server.close());
+    await once(server, "listening");
+    server.on("connection", (socket) => getDeviceRegistry().accept(socket, "local"));
+    const socket = new WebSocket(`ws://127.0.0.1:${(server.address() as AddressInfo).port}`);
+    closers.push(() => socket.terminate());
+    await once(socket, "open");
+    const hello = once(socket, "message");
+    socket.send(JSON.stringify({ type: "hello", protocolVersion: DEVICE_PROTOCOL_VERSION }));
+    await hello;
+    const closed = once(socket, "close", { signal: AbortSignal.timeout(2000) });
+    socket.send(Buffer.from(JSON.stringify({ type: "hello", protocolVersion: DEVICE_PROTOCOL_VERSION })));
+    expect((await closed)[0]).toBe(DEVICE_CLOSE_INVALID_MESSAGE);
+  });
   it("connects with a hello that carries the protocol version and the device name", async () => {
     const hellos: unknown[] = [];
     const fake = new WebSocketServer({ port: 0, host: "127.0.0.1" });

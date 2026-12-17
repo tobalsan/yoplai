@@ -107,8 +107,9 @@ class DeviceLinkClient {
     let advertisedRooms = false;
     let roomConnection: ReturnType<RoomPeerHub["connect"]> | undefined;
     const rooms = this.options.rooms;
+    const canSend = () => socket.readyState === WebSocket.OPEN && !this.stopped && this.options.isRelayEnabled?.() !== false;
     const send = (text: string) => {
-      if (socket.readyState !== WebSocket.OPEN || this.stopped || this.options.isRelayEnabled?.() === false) return false;
+      if (!canSend()) return false;
       socket.send(text);
       return true;
     };
@@ -129,7 +130,15 @@ class DeviceLinkClient {
         })
       );
     });
-    socket.on("message", (raw) => {
+    socket.on("message", (raw, isBinary) => {
+      if (isBinary) {
+        if (!roomConnection || !canSend() || !Buffer.isBuffer(raw)) {
+          socket.close(DEVICE_CLOSE_INVALID_MESSAGE, "Invalid device link message");
+        } else {
+          roomConnection.receiveBinary(raw);
+        }
+        return;
+      }
       const message = parseDeviceLinkMessage(raw.toString());
       if (!message) {
         socket.close(DEVICE_CLOSE_INVALID_MESSAGE, "Invalid device link message");
@@ -157,7 +166,10 @@ class DeviceLinkClient {
             name: this.gateway.name,
             userId: "local",
             canAccessAgent: rooms.canAccessAgent,
-          }, send);
+          }, send, (bytes) => new Promise((resolve) => {
+            if (!canSend()) { resolve(false); return; }
+            socket.send(bytes, { compress: false }, (error) => resolve(!error && canSend()));
+          }));
           this.options.onConnected?.(this.gateway);
         }
         return;

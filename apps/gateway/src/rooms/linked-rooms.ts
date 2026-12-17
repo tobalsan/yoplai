@@ -1,4 +1,5 @@
-import { omitRemoteRoomFilePaths } from "./file-tools.js";
+import { attachmentFrames, LinkedRoomFiles } from "./linked-room-files.js";
+import { omitRemoteRoomFilePaths, type RoomAttachment } from "./file-tools.js";
 import { roomMentionId, type DurableStopResult, type FeedDetail, type RoomRunTrace } from "@mage/shared";
 import { z } from "zod";
 import { getAgent } from "../config/index.js";
@@ -47,6 +48,7 @@ const run = z.object({ messageId: z.string(), runId: z.string(), startedBy: send
 const mentionProgress = z.object({ messageId: z.string(), state: z.enum(["working", "ended"]) });
 
 const frames = z.discriminatedUnion("op", [
+  ...attachmentFrames,
   z.object({ op: z.literal("room_attach_check"), agent: rawAgent }),
   z.object({ op: z.literal("room_avatar"), agent: rawAgent }),
   member.extend({ op: z.literal("room_attach"), owner: z.string() }),
@@ -89,6 +91,7 @@ const notAuthorized = () => new Error("Linked room membership is unavailable");
 
 /** Projects authoritative rooms onto the Durable gateways that run their borrowed agents. */
 export class LinkedRooms {
+  private readonly files = new LinkedRoomFiles();
   private readonly replicaAgents = new Map<string, Map<string, string>>();
   private replicaWork: Promise<unknown> = Promise.resolve();
   private readonly unsubscribes: (() => void)[];
@@ -104,11 +107,13 @@ export class LinkedRooms {
       hub.onDisconnect((peer) => {
         for (const membership of this.membershipsFor(peer)) this.store.setReady(membership, false);
       }),
+      hub.onBinary((_peer, bytes, signal) => this.files.receiveBinary(bytes, signal)),
       hub.onFrame((peer, frame, signal) => this.onFrame(peer, frames.parse(frame), signal)),
     ];
   }
 
   close() {
+    this.files.close();
     for (const unsubscribe of this.unsubscribes) unsubscribe();
   }
 
@@ -175,6 +180,7 @@ export class LinkedRooms {
           op: "room_attach", ...memberDescriptor(membership), owner: membership.ownerUserId,
         });
       } else if (event.type === "agentRemoved" || event.type === "roomDeleted") {
+        this.files.prune();
         const removed = event.type === "agentRemoved" ? [event.membership] : event.memberships;
         for (const membership of removed) {
           const { peer } = membership;
@@ -298,6 +304,20 @@ export class LinkedRooms {
           fitsRoomFrame({ kind: "result", value: { ...value, instructions } }));
         return value;
       }
+      case "room_file_begin": {
+        const { roomId, ownerUserId, agentId, generation } = this.hostMembership(peer, frame);
+        const mayWrite = () => {
+          const current = this.store.membership(roomId, agentId);
+          return !signal.aborted && current?.peer === peer.key && current.generation === generation;
+        };
+        return this.files.begin(this.hub.fileLink(peer.key), frame, mayWrite, this.store.projectAccess(roomId, ownerUserId, agentId).attach);
+      }
+      case "room_file_commit":
+      case "room_file_abort":
+        return this.files.finish(frame, signal);
+      case "room_file_ack":
+        this.files.ack(frame, signal);
+        return;
       case "room_tool": {
         const membership = this.hostMembership(peer, frame);
         const { roomId, ownerUserId, agentId, generation } = membership;
@@ -525,6 +545,13 @@ export class LinkedRooms {
     const membership = this.store.localMembership(roomId, agent);
     if (!peer || !membership) throw notAuthorized();
     return this.hub.request(peer, { ...frame, roomId, agent, generation: membership.generation });
+  }
+
+  async attach(roomId: string, agent: string, source: RoomAttachment, name: string, mayWrite: () => boolean, signal?: AbortSignal) {
+    const peer = this.store.room(roomId)?.hostPeer;
+    const membership = this.store.localMembership(roomId, agent);
+    if (!peer || !membership) throw notAuthorized();
+    return this.files.attach(this.hub, peer, { roomId, agent, generation: membership.generation }, source, name, mayWrite, signal);
   }
 
   async project(roomId: string, agent: string) {

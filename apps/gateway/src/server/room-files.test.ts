@@ -1,5 +1,5 @@
-import { readFile } from "node:fs/promises";
-import { isAbsolute } from "node:path";
+import { mkdir, readFile, symlink, truncate, writeFile } from "node:fs/promises";
+import { isAbsolute, join } from "node:path";
 import { deflateSync, crc32 } from "node:zlib";
 import { expect, it, vi } from "vitest";
 import type { FeedWindow } from "@mage/shared";
@@ -474,6 +474,124 @@ it("answers a text error for an image that cannot be decoded and never shows ano
     expect(results[0]?.content[0]).toMatchObject({ text: expect.stringMatching(/\S/) });
     expect(results[1]?.content[0]).toMatchObject({ text: expect.stringContaining("File not found") });
     expect(results[2]?.content[0]).toMatchObject({ text: expect.stringContaining("No text available.") });
+  } finally {
+    await gateway.close();
+  }
+}, 20_000);
+
+it("attaches workspace GIF bytes and returns the original file on retry", async () => {
+  const gateway = await startDurableTestGateway();
+  try {
+    const { room } = await createRoom(gateway, "local", "Orchard");
+    await addPilot(gateway, "local", room);
+    const gif = Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64");
+    await writeFile(join(gateway.home, "agents", "pilot", "orchard.gif"), gif);
+
+    const attach = { tool: "room_file_attach", args: { path: "orchard.gif" } };
+    gateway.script(attach, attach, "Orchard GIF shared.");
+    await roomRound(gateway, "local", room, "attach", "Orchard GIF shared.");
+    const results = toolResults(gateway);
+    expect(results?.map(({ isError }) => isError)).toEqual([false, false]);
+    const added = JSON.parse(results![0]!.text) as { id: string };
+    expect(added).toEqual({ id: expect.any(String), name: "orchard.gif", status: "added" });
+    expect(JSON.parse(results![1]!.text)).toEqual({ id: added.id, name: "orchard.gif", status: "already_in_project" });
+    const files = room + "/files";
+    expect(await (await gateway.request("local", files)).json()).toMatchObject({ items: [
+      { id: added.id, name: "orchard.gif", mimeType: "image/gif", size: gif.length, extracted: false },
+    ] });
+    expect(Buffer.from(await (await gateway.request("local", files + "/" + added.id)).arrayBuffer())).toEqual(gif);
+  } finally {
+    await gateway.close();
+  }
+}, 20_000);
+
+it("matches human upload metadata and downloads for large HTML and video", async () => {
+  const gateway = await startDurableTestGateway();
+  try {
+    const { room } = await createRoom(gateway, "local", "Orchard");
+    await addPilot(gateway, "local", room);
+    const files = room + "/files";
+    const { getConversationFiles } = await import("../media/conversation-files.js");
+    const folder = getConversationFiles("pilot", "room:" + room.split("/").at(-1)).hostPath;
+    const html = "<h1>Orchard plans</h1>".padEnd(500 * 1024, " ");
+    const movie = new Uint8Array(25 * 1024 * 1024).fill(42);
+    const fixtures = [
+      { name: "plans.html", source: join(folder, "source.html"), data: html, mimeType: "text/html", extracted: true, size: 512000 },
+      { name: "recording.mp4", source: join(gateway.home, "agents", "pilot", "recording.mp4"), data: movie, mimeType: "video/mp4", extracted: false, size: 26214400 },
+    ];
+    for (const { source, data } of fixtures) await writeFile(source, data);
+    gateway.script(...fixtures.map(({ name, source }) => ({ tool: "room_file_attach", args: { path: source, name } })), "Shared plans and recording.");
+    await roomRound(gateway, "local", room, "attach", "Shared plans and recording.");
+    const results = toolResults(gateway);
+    expect(results?.map(({ isError }) => isError)).toEqual([false, false]);
+    const attached = (await (await gateway.request("local", files)).json() as { items: { id: string }[] }).items;
+    for (const [index, { name, data, mimeType, extracted, size }] of fixtures.entries()) {
+      const body = new FormData();
+      body.set("file", new File([data], name, { type: mimeType }));
+      const uploaded = await gateway.request("local", files, { method: "POST", body });
+      expect(uploaded.status).toBe(201);
+      const human = await uploaded.json() as { id: string };
+      expect(attached[index]).toMatchObject({ name, mimeType, extracted, size });
+      const { items } = await (await gateway.request("local", files)).json() as { items: { id: string }[] };
+      expect(items.find(({ id }) => id === human.id)).toMatchObject({ name, mimeType, extracted, size });
+      const downloaded = await gateway.request("local", files + "/" + attached[index]!.id);
+      expect(Buffer.from(await downloaded.arrayBuffer()).equals(Buffer.from(typeof data === "string" ? Buffer.from(data) : data))).toBe(true);
+    }
+    await writeFile(fixtures[0]!.source, "<h1>Revised orchard plans</h1>");
+    gateway.script({ tool: "room_file_attach", args: { path: fixtures[0]!.source, name: "plans.html" } }, "Shared revised plans.");
+    await roomRound(gateway, "local", room, "revise", "Shared revised plans.");
+    expect(JSON.parse(toolResults(gateway)!.at(-1)!.text)).toMatchObject({ name: "plans (2).html", status: "added" });
+  } finally {
+    await gateway.close();
+  }
+}, 30_000);
+
+it("refuses room attachments from outside allowed roots, secrets and invalid files", async () => {
+  const gateway = await startDurableTestGateway();
+  try {
+    const { room } = await createRoom(gateway, "local", "Orchard");
+    await addPilot(gateway, "local", room);
+    const workspace = join(gateway.home, "agents", "pilot");
+    const outside = join(gateway.home, "outside.txt");
+    await writeFile(outside, "Private fixture");
+    await symlink(outside, join(workspace, "escape.txt"));
+    await writeFile(join(workspace, ".env"), "INVENTED_FIXTURE=1");
+    await mkdir(join(workspace, "folder.txt"));
+    await writeFile(join(workspace, "unsupported.exe"), "Unsupported");
+    await writeFile(join(workspace, "large.mp4"), "");
+    await truncate(join(workspace, "large.mp4"), 25 * 1024 * 1024 + 1);
+    const paths = [outside, "escape.txt", ".env", "folder.txt", "missing.txt", "unsupported.exe", "large.mp4"];
+    gateway.script(...paths.map((path) => ({ tool: "room_file_attach", args: { path } })), "Checked attachment failures.");
+    await roomRound(gateway, "local", room, "refuse", "Checked attachment failures.");
+    const errors = ["workspace", "workspace", "Secret files", "regular file", "File not found", "unsupported", "25MB upload limit"];
+    expect(toolResults(gateway)?.map(({ isError, text }) => ({ isError, text: text.toLowerCase() }))).toEqual(
+      errors.map((error) => ({ isError: true, text: expect.stringContaining(error.toLowerCase()) })),
+    );
+    expect(await (await gateway.request("local", room + "/files")).json()).toEqual({ items: [] });
+  } finally {
+    await gateway.close();
+  }
+}, 30_000);
+
+it("extracts a PDF attached by path for room file reads", async () => {
+  const gateway = await startDurableTestGateway();
+  try {
+    const { room } = await createRoom(gateway, "local", "Orchard");
+    await addPilot(gateway, "local", room);
+    const pdf = await readFile(new URL("../media/__fixtures__/text-layer.pdf", import.meta.url));
+    await writeFile(join(gateway.home, "agents", "pilot", "report.pdf"), pdf);
+    gateway.script({ tool: "room_file_attach", args: { path: "report.pdf" } }, "Shared report.");
+    await roomRound(gateway, "local", room, "attach", "Shared report.");
+    const attached = JSON.parse(toolResults(gateway)!.at(-1)!.text) as { id: string };
+    expect(attached).toMatchObject({ name: "report.pdf", status: "added" });
+    expect(await (await gateway.request("local", room + "/files")).json()).toMatchObject({
+      items: [{ id: attached.id, name: "report.pdf", mimeType: "application/pdf", extracted: true }],
+    });
+    gateway.script({ tool: "room_file_read", args: { fileId: attached.id } }, "Read report.");
+    await roomRound(gateway, "local", room, "read", "Read report.");
+    expect(toolResults(gateway)?.at(-1)).toMatchObject({
+      isError: false, text: expect.stringContaining("TEXT LAYER FIXTURE WITH ENOUGH CONTENT TO SKIP OCR"),
+    });
   } finally {
     await gateway.close();
   }

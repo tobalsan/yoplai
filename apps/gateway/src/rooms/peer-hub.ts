@@ -29,14 +29,14 @@ export async function canLendAgent(id: string, access: RoomDeviceEndpoint["canAc
 }
 
 export async function roomCapabilities(access: RoomDeviceEndpoint["canAccessAgent"]): Promise<RoomCapabilities> {
-  if (!getLoadedConfig()?.rooms?.lendAgents) return {};
+  if (!getLoadedConfig()?.rooms?.lendAgents) return { files: true };
   const agents = await Promise.all(getActiveAgents().map(async (agent) => {
     if (!await canLendAgent(agent.id, access)) return undefined;
     // Same order as the agent list: role first, then description.
     const description = agent.role?.trim() || agent.description?.trim() || undefined;
     return { id: agent.id, name: agent.name, ...(description && { description }), ...await portableAvatar(agent) };
   }));
-  return { agents: agents.filter((agent) => agent !== undefined) };
+  return { files: true, agents: agents.filter((agent) => agent !== undefined) };
 }
 
 /**
@@ -57,6 +57,7 @@ type Handler = (peer: RoomPeer, frame: RoomFrame, signal: AbortSignal) => unknow
 type Connection = {
   peer: RoomPeer;
   send: (text: string) => boolean;
+  sendBinary?: (bytes: Buffer) => Promise<boolean>;
   abort: AbortController;
 };
 type Pending = { connection: Connection; finish: (error?: Error, value?: unknown) => void };
@@ -109,6 +110,7 @@ export class RoomPeerHub {
   private readonly connected = new Set<(peer: RoomPeer) => void>();
   private readonly disconnected = new Set<(peer: RoomPeer) => void>();
   private handler?: Handler;
+  private binaryHandler?: (peer: RoomPeer, bytes: Buffer, signal: AbortSignal) => void;
 
   peers(): RoomPeer[] {
     return [...this.connections.values()].map(({ peer }) => peer);
@@ -146,14 +148,35 @@ export class RoomPeerHub {
     return () => { if (this.handler === handler) this.handler = undefined; };
   }
 
-  connect(peer: RoomPeer, send: Connection["send"]) {
+  onBinary(handler: NonNullable<RoomPeerHub["binaryHandler"]>) {
+    this.binaryHandler = handler;
+    return () => { if (this.binaryHandler === handler) this.binaryHandler = undefined; };
+  }
+
+  fileLink(key: string) {
+    const connection = this.connections.get(key);
+    if (!connection) throw new PeerOfflineError();
+    const { peer, abort, sendBinary } = connection;
+    return {
+      peer, signal: abort.signal,
+      send: (frame: RoomFrame) => this.sendTo(connection, { kind: "frame", frame }),
+      request: <T>(frame: RoomFrame, timeoutMs?: number, onSent?: () => void) => this.requestTo<T>(connection, frame, timeoutMs, onSent),
+      binary: async (bytes: Buffer) => !abort.signal.aborted && !!sendBinary &&
+        await sendBinary(bytes) && !abort.signal.aborted,
+    };
+  }
+
+  connect(peer: RoomPeer, send: Connection["send"], sendBinary?: Connection["sendBinary"]) {
     const previous = this.connections.get(peer.key);
     if (previous) this.disconnect(previous);
-    const connection = { peer, send, abort: new AbortController() };
+    const connection = { peer, send, sendBinary, abort: new AbortController() };
     this.connections.set(peer.key, connection);
     for (const listener of this.connected) listener(peer);
     return {
       close: () => this.disconnect(connection),
+      receiveBinary: (bytes: Buffer) => {
+        if (!connection.abort.signal.aborted) this.binaryHandler?.(peer, bytes, connection.abort.signal);
+      },
       receive: (message: DeviceRoom) => {
         void this.receive(connection, message).catch((error: unknown) => {
           if (!connection.abort.signal.aborted) console.warn("[rooms] Could not respond on the device link", error);
@@ -177,9 +200,13 @@ export class RoomPeerHub {
     return !!connection && this.sendTo(connection, { kind: "frame", frame });
   }
 
-  async request<T = unknown>(peer: string, frame: RoomFrame): Promise<T> {
+  async request<T = unknown>(peer: string, frame: RoomFrame, timeoutMs?: number): Promise<T> {
     const connection = this.connections.get(peer);
     if (!connection) throw new PeerOfflineError();
+    return this.requestTo<T>(connection, frame, timeoutMs);
+  }
+
+  private requestTo<T>(connection: Connection, frame: RoomFrame, timeoutMs = REQUEST_TIMEOUT_MS, onSent?: () => void): Promise<T> {
     const id = randomUUID();
     return new Promise<T>((resolve, reject) => {
       const finish = (error?: Error, value?: unknown) => {
@@ -188,11 +215,12 @@ export class RoomPeerHub {
         if (error) reject(error);
         else resolve(value as T);
       };
-      const timer = setTimeout(() => finish(new PeerOfflineError()), REQUEST_TIMEOUT_MS);
+      const timer = setTimeout(() => finish(new PeerOfflineError()), timeoutMs);
       timer.unref();
       this.pending.set(id, { connection, finish });
       try {
-        if (!this.sendTo(connection, { kind: "frame", frame }, id)) finish(new PeerOfflineError());
+        if (this.sendTo(connection, { kind: "frame", frame }, id)) onSent?.();
+        else finish(new PeerOfflineError());
       } catch (error) {
         finish(error instanceof Error ? error : new Error(String(error)));
       }
