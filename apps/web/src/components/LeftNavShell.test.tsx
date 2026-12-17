@@ -11,7 +11,7 @@ vi.mock("../auth/client", () => ({
   signOut: vi.fn(),
 }));
 
-window.matchMedia = () => ({ matches: false }) as MediaQueryList;
+window.matchMedia = () => Object.assign(new EventTarget(), { matches: false }) as MediaQueryList;
 // The shell opens realtime sockets; keep them offline so a dev server on jsdom's origin cannot answer.
 class OfflineSocket {
   readyState = 0;

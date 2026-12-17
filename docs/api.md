@@ -229,10 +229,14 @@ failed greeting, submit the same agent and session with a fresh UUID in
 current, the gateway returns `409 retry_conflict`.
 
 Agent creation takes `{ requestId, name, purpose?, avatar, model: { provider,
-model } }`. Use a UUID for `requestId`, an integer from 1 to 10 for `avatar`, and
-an eligible model from the model list. The response is `{ id, instructions }`,
+model } }`. Use a UUID for `requestId`. Select an eligible model from the list.
+The response is `{ id, instructions }`,
 where `instructions` is `model` or `template` (`201` for creation, `200` when
 reusing a saved request ID).
+
+The create and agent settings routes accept `avatar: { shape, mood, color }`
+for a ribbon, or `avatar: null` for the agent's default. The routes still accept
+legacy integers from 1 to 10. The capabilities, creation permissions, and agent settings routes report `ribbonAvatars: true` when they support ribbon choices. On older gateways, send an integer for default creation or an upload. For an image upload, send the avatar choice in the multipart fields and the file in `image`. The image takes priority.
 
 ## Extension catalog
 

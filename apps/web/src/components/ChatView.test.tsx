@@ -17,8 +17,7 @@ import type { FeedDetail, FeedItem, FeedWindow, McpAppFile, WsFeedMessage } from
 import type { WsDeviceApprovalRequest, WsSubagentChangedEvent } from "@mage/shared";
 import { ToastHost } from "../lib/toast";
 import { formatFeedDay } from "./chat/FeedTranscript";
-import { defaultAvatarUrl } from "../lib/default-avatar";
-import { defaultAvatarSources } from "../lib/default-avatar.fixture";
+import { defaultAvatarSources, defaultAvatarUrl } from "../lib/default-avatar.fixture";
 import {
   resetCapabilitiesForTests,
   setCapabilitiesForTests,
@@ -431,6 +430,34 @@ describe("ChatView abort handling", () => {
   });
 
   // ALG-776 Testing Decisions, approved in Thinh's Groom GO, cover this sidebar seam.
+  it.each([undefined, true])("sends an avatar upload with gateway ribbon support %s", async (ribbonAvatars) => {
+    routeState.agentId = "agent-1@east";
+    fetchAgentMock.mockResolvedValue({ id: routeState.agentId, name: "Agent", gateway: "east" });
+    const fetchSettings = vi.fn(async (path: string, init?: RequestInit) => {
+      if (path === "/api/relay/device-links") return Response.json([]);
+      if (path.endsWith("/settings") && init?.method === "PATCH") return Response.json({ ok: true });
+      if (path.endsWith("/settings")) return Response.json({
+        name: "Agent", canEditAgent: true, ribbonAvatars, hasCustomAvatar: false,
+        skills: { global: [], agent: [], user: [] },
+      });
+      return Response.json({ models: [] });
+    });
+    vi.stubGlobal("fetch", fetchSettings);
+    const { container } = renderView();
+    getByRole(container, "button", { name: "Agent settings" }).click();
+    const settings = await within(container).findByRole("dialog", { name: "Agent settings" });
+    const picker = await within(settings).findByLabelText("Avatar image");
+    const file = new File(["fixture"], "face.png", { type: "image/png" });
+    fireEvent.change(picker, { target: { files: [file] } });
+    getByRole(settings, "button", { name: "Save" }).click();
+    const patch = () => fetchSettings.mock.calls.find(([path, init]) => path.endsWith("/settings") && init?.method === "PATCH");
+    await waitFor(() => expect(patch()).toBeDefined());
+    expect(patch()?.[0]).toBe("/api/relay/gateways/east/api/agents/agent-1%40east/settings");
+    const body = patch()?.[1]?.body as FormData;
+    expect(JSON.parse(String(body.get("fields")))).toEqual({ avatar: ribbonAvatars ? null : 1 });
+    expect(body.get("image")).toBe(file);
+  });
+
   it("guards a checked fallback without a model as an unsaved edit", async () => {
     const fetchSettings = vi.fn(async (path: string, _init?: RequestInit) => {
       if (path.endsWith("/settings")) return Response.json({

@@ -145,8 +145,7 @@ function fork(partial: Partial<AgentFork> & { sourcePoolId: string }): AgentFork
 
 import { EditAgent } from "./EditAgent";
 import { OAuthClientRequiredError } from "../api/mcp-oauth-client";
-import { defaultAvatarUrl } from "../lib/default-avatar";
-import { defaultAvatarSources } from "../lib/default-avatar.fixture";
+import { defaultAvatarSources, defaultAvatarUrl } from "../lib/default-avatar.fixture";
 import {
   resetCapabilitiesForTests,
   setCapabilitiesForTests,

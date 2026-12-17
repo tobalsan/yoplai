@@ -35,8 +35,7 @@ vi.mock("../lib/toast", () => ({
 }));
 
 import { SessionArchive } from "./SessionArchive";
-import { defaultAvatarUrl } from "../lib/default-avatar";
-import { defaultAvatarSources } from "../lib/default-avatar.fixture";
+import { defaultAvatarSources, defaultAvatarUrl } from "../lib/default-avatar.fixture";
 
 let root: HTMLDivElement;
 let dispose: () => void;

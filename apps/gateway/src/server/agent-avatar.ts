@@ -1,5 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { decodeRibbonAvatar } from "@mage/shared/ribbon-avatar";
+import { readAvatarState } from "../agent-management/files.js";
 import { resolveWorkspaceDir } from "../config/index.js";
 
 export const AVATAR_MIME_TYPES: Record<string, string> = {
@@ -20,7 +22,12 @@ function inside(root: string, file: string) {
 }
 
 type Stored = { file: string; mime: string; version: string };
-type AvatarAgent = { avatar?: string; workspace: string };
+type AvatarAgent = { avatar?: string; workspace: string; workspaceDir?: string };
+
+export function isManagedDefaultAvatar(agent: AvatarAgent): boolean {
+  if (!agent.avatar || !/^(?:avatar-[a-f0-9-]{36}|default-(?:[1-9]|10))\.webp$/.test(agent.avatar)) return false;
+  return readAvatarState(resolveWorkspaceDir(agent.workspaceDir ?? agent.workspace), agent.avatar).builtIn === true;
+}
 
 /** A stored image inside the agent workspace that a remote gateway may fetch, else nothing. */
 async function storedAvatar({ avatar, workspace }: AvatarAgent): Promise<Stored | undefined> {
@@ -45,7 +52,8 @@ async function storedAvatar({ avatar, workspace }: AvatarAgent): Promise<Stored 
  */
 export async function portableAvatar(agent: AvatarAgent): Promise<{ avatar: string } | { avatarVersion: string } | undefined> {
   const { avatar } = agent;
-  if (!avatar) return undefined;
+  if (!avatar || isManagedDefaultAvatar(agent)) return undefined;
+  if (decodeRibbonAvatar(avatar)) return { avatar };
   if (/^\p{Emoji}/u.test(avatar) && avatar.length <= 4) return { avatar };
   if (/^https?:\/\//i.test(avatar)) return { avatar };
   const stored = await storedAvatar(agent);

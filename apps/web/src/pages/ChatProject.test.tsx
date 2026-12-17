@@ -30,8 +30,7 @@ vi.mock("../api/chat-projects", () => ({
   renameChatProject: renameProject, deleteChatProject: vi.fn(),
 }));
 import { ChatProject } from "./ChatProject";
-import { defaultAvatarUrl } from "../lib/default-avatar";
-import { defaultAvatarSources } from "../lib/default-avatar.fixture";
+import { defaultAvatarSources, defaultAvatarUrl } from "../lib/default-avatar.fixture";
 
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 let dispose: (() => void) | undefined;

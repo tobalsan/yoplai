@@ -1,0 +1,85 @@
+.ribbon-dialog {
+  width: min(940px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--border-default);
+  border-radius: 16px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: 0 16px 48px rgb(0 0 0 / 24%);
+  overscroll-behavior: contain;
+}
+.ribbon-dialog::backdrop { background: rgb(15 22 33 / 42%); }
+.ribbon-dialog-header, .ribbon-dialog-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 24px;
+}
+.ribbon-dialog-header h2 { margin: 0; font-size: 16px; }
+.ribbon-dialog-header button, .ribbon-dialog-footer button { min-height: 44px; }
+.ribbon-dialog-header button { min-width: 44px; }
+.ribbon-dialog-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); padding: 0 24px 24px; }
+.ribbon-stage { display: grid; align-content: start; justify-items: center; padding: 0 24px 0 0; gap: 8px; border-right: 1px solid var(--border-subtle); }
+.ribbon-stage-art { width: min(100%, 278px); aspect-ratio: 420 / 311; }
+.ribbon-states { display: flex; padding: 2px; background: var(--bg-raised); border-radius: 8px; }
+.ribbon-states button { min-width: 44px; min-height: 44px; padding-inline: 8px; }
+.ribbon-states button[aria-pressed="true"] { background: var(--bg-surface); color: var(--text-primary); box-shadow: 0 0 0 1px var(--border-default) inset; }
+.ribbon-small { display: flex; align-items: center; gap: 8px; }
+.ribbon-controls { display: grid; align-content: start; gap: 20px; padding-left: 24px; }
+.ribbon-controls fieldset { min-width: 0; border: 0; margin: 0; padding: 0; }
+.ribbon-controls legend { margin-bottom: 8px; padding: 0; font-size: 14px; font-weight: 600; }
+.ribbon-controls legend span { margin-left: 4px; font-weight: normal; }
+.ribbon-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.ribbon-option { position: relative; display: grid; cursor: pointer; }
+.ribbon-option input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.ribbon-tiles .ribbon-option > span {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 6px 2px 8px;
+  border: 1px solid var(--border-default);
+  border-radius: 12px;
+  font-size: 13px;
+}
+.ribbon-tiles img { width: min(100%, 88px); height: 64px; object-fit: contain; }
+.ribbon-tiles input:hover + span { background-color: var(--bg-raised); }
+.ribbon-tiles input:checked + span { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.ribbon-option input:focus-visible + span { outline: 2px solid var(--text-primary); outline-offset: 2px; }
+.ribbon-swatches { display: flex; flex-wrap: wrap; }
+.ribbon-swatches .ribbon-option { width: 44px; height: 44px; place-items: center; border-radius: 8px; }
+.ribbon-swatches .ribbon-option > span {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  --edge: 0.6px;
+}
+@media (min-resolution: 2dppx) {
+  .ribbon-swatches .ribbon-option > span { --edge: 0.3px; }
+}
+.ribbon-swatches .ribbon-option > span::before {
+  content: "";
+  display: block;
+  height: 100%;
+  background: linear-gradient(135deg, var(--ribbon-light) calc(50% - var(--edge)), var(--ribbon-dark) calc(50% + var(--edge)));
+  mask-image: radial-gradient(circle closest-side, black calc(100% - var(--edge)), transparent calc(100% + var(--edge)));
+}
+.ribbon-swatches input:checked + span { outline: 2px solid var(--text-primary); outline-offset: 2px; }
+.ribbon-swatches input:focus-visible + span { outline: 2px dashed var(--text-primary); outline-offset: 4px; }
+.ribbon-swatches .ribbon-option:hover { background-color: var(--bg-raised); }
+.ribbon-dialog-footer { border-top: 1px solid var(--border-subtle); }
+.ribbon-dialog-footer > div { display: flex; flex-wrap: wrap; gap: 4px; }
+@media (max-width: 720px) {
+  .ribbon-dialog-header, .ribbon-dialog-footer { padding-inline: 12px; }
+  .ribbon-dialog-body { grid-template-columns: 1fr; gap: 12px; padding: 0 12px 12px; }
+  .ribbon-stage { border-right: 0; padding: 0; }
+  .ribbon-stage-art { width: 166px; }
+  .ribbon-small { display: none; }
+  .ribbon-controls { padding-left: 0; gap: 12px; }
+  .ribbon-tiles { gap: 4px; }
+  .ribbon-tiles img { height: 42px; }
+  .ribbon-dialog-footer { flex-wrap: wrap; }
+  .ribbon-dialog-footer > div:last-child { margin-left: auto; }
+}

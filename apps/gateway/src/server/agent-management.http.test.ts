@@ -136,7 +136,7 @@ describe("agent management over HTTP", () => {
     expect((await putMode(superadmin, "everyone")).status).toBe(400);
     expect(await (await putMode(superadmin, "anyone")).json()).toEqual({ mode: "anyone", value: "anyone", source: "ui", locked: false });
     const permissions = await get("/api/agent-management/permissions", other);
-    expect(await permissions.json()).toEqual({ canCreate: true });
+    expect(await permissions.json()).toEqual({ canCreate: true, ribbonAvatars: true });
     const audit = await get("/api/audit/settings?action=agent_management.update", superadmin);
     expect(await audit.json()).toMatchObject({ entries: [{ actorUserId: superadmin.id, changes: [{ field: "mode", before: "off", after: "anyone" }] }] });
   });
@@ -517,9 +517,9 @@ describe("agent management over HTTP", () => {
     const yaml = await fs.readFile(path.join(home, "agents", "shared", "agent.yaml"), "utf8");
     expect(yaml).toContain("base_url: https://operator.example.test/v1 # operator URL");
     expect(yaml).toContain("auth_token: $env:SAMPLE_AGENT_TOKEN");
-    const getAvatar = async () => (await (await get(url, superadmin)).json()).avatar as string;
-    const before = await getAvatar();
-    expect(before).toMatch(/\/avatar\?v=/);
+    const getAvatar = async () => (await (await get(url, superadmin)).json()).avatar as string | undefined;
+    expect(await getAvatar()).toBeUndefined();
+    const before = `${url}/avatar`;
     const upload = (image: Blob, filename: string) => {
       const data = new FormData();
       data.set("fields", JSON.stringify({ avatar: 3 }));
@@ -530,7 +530,7 @@ describe("agent management over HTTP", () => {
       expect((await upload(invalid, "fake.png")).status).toBe(400);
     }
     expect((await upload(new Blob([new Uint8Array(2 * 1024 * 1024 + 1)]), "big.png")).status).toBe(413);
-    expect(await getAvatar()).toBe(before);
+    expect(await getAvatar()).toBeUndefined();
     const bytes = await fs.readFile(new URL("../../../web/public/avatars/default-7.webp", import.meta.url));
     const avatarDirectory = path.join(home, "agents", "shared");
     const original = (await fs.readdir(avatarDirectory)).find((name) => name.startsWith("avatar-"));
@@ -547,14 +547,70 @@ describe("agent management over HTTP", () => {
     expect((await fs.readdir(avatarDirectory)).filter((name) => name.startsWith("avatar-"))).toHaveLength(1);
     const after = await getAvatar();
     expect(after).not.toBe(before);
-    const image = await get(after, superadmin);
+    expect(after).toMatch(/\/avatar\?v=/);
+    const image = await get(after!, superadmin);
     expect(image.headers.get("content-type")).toBe("image/webp");
     expect(image.headers.get("cache-control")).toBe("private, max-age=3600");
     expect(Buffer.from(await image.arrayBuffer())).toEqual(bytes);
     expect(await (await get(endpoint, superadmin)).json()).toMatchObject({ hasCustomAvatar: true, defaultFace: 3 });
     expect((await write("DELETE", endpoint + "/avatar", superadmin, { avatar: 3 })).status).toBe(200);
-    expect(await getAvatar()).not.toBe(after);
+    expect(await getAvatar()).toBeUndefined();
     expect(await (await get(endpoint, superadmin)).json()).toMatchObject({ hasCustomAvatar: false, defaultFace: 3 });
+  });
+
+  it("serves and keeps images that replace managed stock files", async () => {
+    const result = await create({ name: "Avatar Replacement", avatar: 3 }, superadmin);
+    expect(result.status).toBe(201);
+    const { id } = await result.json() as { id: string };
+    const agent = `/api/agents/${id}`;
+    const settings = `${agent}/settings`;
+    const directory = path.join(home, "agents", id);
+    const currentFile = async () => path.join(directory, parse(await fs.readFile(path.join(directory, "agent.yaml"), "utf8")).avatar);
+    const patch = (avatar: number | null) => write("PATCH", settings, superadmin, { avatar });
+    const replacement = await fs.readFile(new URL("../../../web/public/avatars/default-7.webp", import.meta.url));
+
+    const original = await currentFile();
+    await fs.writeFile(original, replacement);
+    expect(await (await get(settings, superadmin)).json()).toMatchObject({ hasCustomAvatar: true });
+    const url = (await (await get(agent, superadmin)).json()).avatar as string;
+    expect(url).toMatch(/\/avatar\?v=/);
+    expect(Buffer.from(await (await get(url, superadmin)).arrayBuffer())).toEqual(replacement);
+    expect((await patch(4)).status).toBe(200);
+    expect(await fs.readFile(original)).toEqual(replacement);
+
+    const queued = await currentFile();
+    const reload = await import("../extensions/reload.js");
+    const fail = vi.spyOn(reload, "reloadAfterExtensionWrite").mockRejectedValueOnce(new Error("Fixture reload failure"));
+    try {
+      expect((await patch(5)).status).toBe(500);
+    } finally {
+      fail.mockRestore();
+    }
+    const failed = await currentFile();
+    await fs.writeFile(queued, replacement);
+    expect((await patch(null)).status).toBe(200);
+    expect(await fs.readFile(queued)).toEqual(replacement);
+    await expect(fs.stat(failed)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("saves ribbon choices in the workspace and resets to the agent default", async () => {
+    expect((await putMode(superadmin, "anyone")).status).toBe(200);
+    const avatar = { shape: "round", mood: "curious", color: "mint" };
+    expect((await create({ name: "Invalid Ribbon", avatar: { ...avatar, color: "unknown" } })).status).toBe(400);
+    const result = await create({ name: "Ribbon Guide", avatar });
+    expect(result.status).toBe(201);
+    const { id } = await result.json() as { id: string };
+    const agent = `/api/agents/${id}`;
+    const settings = `${agent}/settings`;
+    const yaml = path.join(home, "agents", id, "agent.yaml");
+    expect(parse(await fs.readFile(yaml, "utf8"))).toHaveProperty("avatar", "ribbon:v1:round:curious:mint");
+    expect(await (await get(agent, member)).json()).toHaveProperty("avatar", "ribbon:v1:round:curious:mint");
+    expect(await (await get(settings, member)).json()).toMatchObject({ ribbonAvatars: true, ribbonAvatar: avatar, hasCustomAvatar: false });
+    expect((await write("PATCH", settings, member, { avatar: { shape: "wave", mood: "focused", color: "ink" } })).status).toBe(200);
+    expect(await (await get(agent, member)).json()).toHaveProperty("avatar", "ribbon:v1:wave:focused:ink");
+    expect((await write("PATCH", settings, member, { avatar: null })).status).toBe(200);
+    expect(parse(await fs.readFile(yaml, "utf8"))).not.toHaveProperty("avatar");
+    expect(await (await get(agent, member)).json()).not.toHaveProperty("avatar");
   });
 
   // ALG-776 Testing Decisions, approved in Thinh's Groom GO, cover this HTTP seam.

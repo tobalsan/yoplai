@@ -6,8 +6,7 @@ import type { SkillRow } from "../api/skills";
 vi.mock("../api/agents", () => ({ fetchAgents: vi.fn(async () => [{ id: "alpha", name: "Alpha" }]) }));
 
 import { AgentSkillTabs } from "./AgentSkillTabs";
-import { defaultAvatarUrl } from "../lib/default-avatar";
-import { defaultAvatarSources } from "../lib/default-avatar.fixture";
+import { defaultAvatarSources, defaultAvatarUrl } from "../lib/default-avatar.fixture";
 
 let dispose: (() => void) | undefined;
 afterEach(() => { dispose?.(); dispose = undefined; document.body.replaceChildren(); });

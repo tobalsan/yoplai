@@ -243,7 +243,8 @@ function AppFrame(props: RouteSectionProps) {
 
   createEffect(() => {
     if (/^\/settings\/admin\/[^/]/.test(stripBase(location.pathname))) {
-      gateways.remember("settings", adminGatewayFromSearch(location.search));
+      const gateway = adminGatewayFromSearch(location.search);
+      if (gateway !== undefined) gateways.remember("settings", gateway);
     }
   });
 

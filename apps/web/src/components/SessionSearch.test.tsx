@@ -3,8 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "solid-js/web";
 import { Route, Router } from "@solidjs/router";
 import { SessionSearch, openSessionSearch } from "./SessionSearch";
-import { defaultAvatarUrl } from "../lib/default-avatar";
-import { defaultAvatarSources } from "../lib/default-avatar.fixture";
+import { defaultAvatarSources, defaultAvatarUrl } from "../lib/default-avatar.fixture";
 
 let container: HTMLDivElement;
 let dispose: (() => void) | undefined;

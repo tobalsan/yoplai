@@ -37,6 +37,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
+- Mage uses animated ribbon avatars for agents without a custom image or emoji. Agents move at slightly different times and speeds. Choose a shape, mood, and color in the avatar editor.
+
 - Mage desktop starts with the animated Mage mark, a waiting loop and an iris exit.
 
 - The Mage desktop app has a new app and Dock icon.
@@ -56,6 +58,8 @@ Breaking changes are marked **⚠ BREAKING**.
 - Agent management permissions save when you select a level and ask for confirmation before widening local CLI access.
 
 ### Fixed
+
+- Administration remembers the last linked gateway when reopened without a gateway in the URL.
 
 - An image or PDF opened in the full-screen viewer from a file card in chat no longer closes and reopens over and over while the agent is still working, and stays on the file you opened.
 

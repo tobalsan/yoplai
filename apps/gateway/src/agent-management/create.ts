@@ -12,7 +12,8 @@ import type { createInstructionWriter } from "../desktop/agent-instructions.js";
 import type { createModelAccess } from "../desktop/model-access.js";
 import { writeJsonAtomic } from "../util/atomic-write.js";
 
-import { AgentManagementError, creatorFile, defaultFaceSchema, isReservedText, matchesModelChoice, modelChoiceSchema, modelSelection, readAgentOwner, stageAvatar, withAgentsLock, writeAvatarState, type UploadedAvatar } from "./files.js";
+import { agentIdFromName } from "@mage/shared/ribbon-avatar";
+import { AgentManagementError, creatorFile, avatarChoiceSchema, isReservedText, matchesModelChoice, modelChoiceSchema, modelSelection, readAgentOwner, stageAvatar, withAgentsLock, writeAvatarState, type UploadedAvatar } from "./files.js";
 import { trashedAgentIds } from "./trash.js";
 
 const bodySchema = z.object({
@@ -20,7 +21,7 @@ const bodySchema = z.object({
   name: z.string().trim().min(1).max(60),
   role: z.string().trim().optional(),
   purpose: z.string().max(2000).optional(),
-  avatar: defaultFaceSchema,
+  avatar: avatarChoiceSchema,
   model: modelChoiceSchema,
   folder: z.string().trim().min(1).max(4096).optional(),
 }).strict();
@@ -118,7 +119,7 @@ async function appendDiscoveryRule(rule: string) {
 }
 
 async function pickSlug(parent: string, name: string, reserved: string[], access?: CreateAccess): Promise<string> {
-  const base = name.replace(/[^a-zA-Z0-9]+/g, "-").toLowerCase().replace(/^-|-$/g, "") || "agent";
+  const base = agentIdFromName(name);
   const config = loadConfig(getConfigPath());
   const taken = new Set([
     ...(await fs.readdir(parent)).map((entry) => entry.toLowerCase()),
@@ -144,11 +145,11 @@ async function stageAgent(finalDir: string, stagingDir: string, id: string, body
   try {
     const avatar = await stageAvatar(stagingDir, body.avatar, options.upload, options.onboarding);
     const agent = AgentYamlConfigSchema.parse({
-      id, name: body.name, role: body.role || undefined, description: body.purpose, avatar: avatar.filename, ...modelSelection(body.model),
+      id, name: body.name, role: body.role || undefined, description: body.purpose, avatar: avatar.filename ?? undefined, ...modelSelection(body.model),
     });
     await fs.writeFile(path.join(stagingDir, "agent.yaml"), yaml.dump(agent));
     await fs.writeFile(path.join(stagingDir, "AGENTS.md"), instructions.text);
-    await writeAvatarState(stagingDir, avatar);
+    if (avatar.filename) await writeAvatarState(stagingDir, avatar);
     await fs.writeFile(path.join(stagingDir, creatorFile), JSON.stringify({ userId: options.creatorId }));
     await fs.writeFile(path.join(stagingDir, markerFile), JSON.stringify({ requestId: body.requestId, instructions: instructions.source }));
     releaseRow = options.access?.reservePrivate(id, options.creatorId);

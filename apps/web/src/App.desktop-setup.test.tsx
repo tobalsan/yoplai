@@ -19,6 +19,7 @@ let dispose: (() => void) | undefined;
 let mode: boolean | undefined;
 let auth: boolean;
 let available: boolean;
+let ribbonAvatars: boolean | undefined;
 let wizardExited: boolean;
 let firstChat: { agentId: string; sessionId: string; turnId: string } | null;
 let completed: boolean;
@@ -43,7 +44,7 @@ const click = async (name: string, scope?: HTMLElement) => {
 
 beforeEach(() => {
   localStorage.clear(); sessionStorage.clear();
-  mode = true; auth = false; available = true; wizardExited = false; firstChat = null; completed = false;
+  mode = true; auth = false; available = true; ribbonAvatars = undefined; wizardExited = false; firstChat = null; completed = false;
   setupReads = 0; setupWrites = []; overrides = () => undefined;
   vi.stubGlobal("matchMedia", vi.fn((query: string) => ({ matches: query.includes("prefers-reduced-motion"), addEventListener() {}, removeEventListener() {} })));
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
@@ -56,7 +57,7 @@ beforeEach(() => {
     const path = new URL(String(input), location.origin).pathname;
     const method = init?.method ?? "GET";
     const body = init?.body ? JSON.parse(String(init.body)) : {};
-    if (path === "/api/capabilities") return auth ? response({}, 401) : response({ desktopSetup: mode, multiUser: false, extensions: {}, agents: [], version: 2, relayLink: { available } });
+    if (path === "/api/capabilities") return auth ? response({}, 401) : response({ desktopSetup: mode, multiUser: false, extensions: {}, agents: [], version: 2, relayLink: { available }, ribbonAvatars });
     const overridden = overrides(path, method, body);
     if (path === "/api/desktop-setup") {
       if (method === "GET") setupReads += 1;
@@ -303,7 +304,8 @@ it("shows the crafting screen until a failed create returns", async () => {
   expect(await button("Retry")).toBeTruthy();
 });
 
-it("creates the agent after retry with the same request ID and does not send a greeting", async () => {
+it.each([undefined, true])("retries creation with gateway ribbon support %s", async (support) => {
+  ribbonAvatars = support;
   const drafts: Record<string, unknown>[] = [];
   overrides = (path, method, body) => {
     if (path === "/api/agents" && method === "POST") {
@@ -322,14 +324,13 @@ it("creates the agent after retry with the same request ID and does not send a g
   expect(name.value).toBe(original);
   expect((getByRole(root, "textbox", { name: "Purpose" }) as HTMLInputElement).value).toBe("Sort my inbox and draft my replies.");
   expect(await button("Model: Owned, OpenAI · API key")).toBeTruthy();
-  await click("Shuffle face");
   await click("Create agent");
   expect((await findByRole(root, "alert")).textContent).toBe("Remove the $env: or $secret: prefix.");
   await click("Retry");
   await waitFor(() => expect(location.pathname).toBe("/chat/alpha"));
   expect(new URLSearchParams(location.search).get("session")).toBe(firstChat?.sessionId);
   expect(drafts).toEqual([drafts[0], drafts[0]]);
-  expect(drafts[0]).toMatchObject({ model: { provider: "openai", model: "owned", source: "owned" }, name: original });
+  expect(drafts[0]).toMatchObject({ model: { provider: "openai", model: "owned", source: "owned" }, name: original, avatar: support ? null : 1 });
   expect(setupWrites).toEqual([expect.objectContaining({ wizardExited: true })]);
 });
 
@@ -365,6 +366,21 @@ it("retries the same submission after a reload with no models", async () => {
   lost.reply(response({ id: "alpha" }));
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(setupWrites).toHaveLength(1);
+});
+
+it("keeps an explicit ribbon draft when the setup gateway does not support it", async () => {
+  const avatar = { shape: "round", mood: "happy", color: "mint" };
+  const draft = { requestId: "e00d31de-0bcf-4835-9478-d067b8f57e93", name: "Save my ribbon", purpose: "", avatar, model: models.at(-1) };
+  sessionStorage.setItem("mage:desktop-setup-draft", JSON.stringify(draft));
+  const create = vi.fn();
+  overrides = (path, method, body) => {
+    if (path === "/api/agents" && method === "POST") { create(body); return response({ id: "alpha" }, 201); }
+  };
+  boot("/setup?step=agent");
+  await click("Retry");
+  expect((await findByRole(root, "alert")).textContent).toContain("This gateway does not support ribbon choices.");
+  expect(create).not.toHaveBeenCalled();
+  expect(JSON.parse(sessionStorage.getItem("mage:desktop-setup-draft") ?? "{}")).toMatchObject({ avatar });
 });
 
 const pendingLink = () => response({

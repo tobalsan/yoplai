@@ -51,6 +51,7 @@ describe("/capabilities API", () => {
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({
       version: 2,
+      ribbonAvatars: true,
       apps: { available: false },
       // only configured extensions load (heartbeat absent from config)
       extensions: { canvas: true, sessionHistory: true, deviceTools: true, webhooks: true, subagents: true, scheduler: true },

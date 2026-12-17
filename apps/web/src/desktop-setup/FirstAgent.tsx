@@ -1,7 +1,11 @@
+import { agentIdFromName, ribbonAvatarSchema, type RibbonAvatar } from "@mage/shared/ribbon-avatar";
+import { defaultRibbonAvatar, ribbonAvatarUrl } from "../lib/ribbon-avatar";
+import { RibbonAvatarDialog } from "../components/agent-management/RibbonAvatarDialog";
 import { For, Show, createMemo, createSignal, onCleanup } from "solid-js";
 import { AgentCraftingScreen, finishCrafting } from "../components/agent-management/AgentCraftingScreen";
 import { ManagedModelPicker } from "./ManagedModelPicker";
-import type { ModelChoice } from "../api/agent-management";
+import { avatarForGateway, UnsupportedRibbonAvatar, type ModelChoice } from "../api/agent-management";
+import { capabilities } from "../lib/capabilities";
 import { errorText, modelKey, request, resolveModelChoice, type Model } from "./api";
 
 const names = ["Jarvis", "Samantha", "MageBot", "AI Chief of Staff"];
@@ -16,7 +20,7 @@ const suggestions = [
 ];
 const rank = (source: string) => source === "owned" ? 0 : source === "environment" ? 2 : 1;
 
-type Draft = { sessionId?: string; turnId?: string; requestId: string; name: string; purpose: string; avatar: number; model: ModelChoice };
+type Draft = { sessionId?: string; turnId?: string; requestId: string; name: string; purpose: string; avatar: RibbonAvatar | number | null; model: ModelChoice };
 
 const draftKey = "mage:desktop-setup-draft";
 export const clearAgentDraft = () => sessionStorage.removeItem(draftKey);
@@ -24,7 +28,8 @@ export function readAgentDraft(): Draft | undefined {
   try {
     const draft = JSON.parse(sessionStorage.getItem(draftKey) ?? "null") as Draft | null;
     if (draft && typeof draft.requestId === "string" && typeof draft.name === "string" &&
-      typeof draft.purpose === "string" && Number.isInteger(draft.avatar) && draft.avatar >= 1 && draft.avatar <= 10 &&
+      typeof draft.purpose === "string" && (ribbonAvatarSchema.nullable().safeParse(draft.avatar).success ||
+        (typeof draft.avatar === "number" && Number.isInteger(draft.avatar) && draft.avatar >= 1 && draft.avatar <= 10)) &&
       typeof draft.model?.provider === "string" && typeof draft.model.model === "string") return draft;
   } catch { return undefined; }
 }
@@ -33,7 +38,10 @@ export function FirstAgent(props: { models: Model[]; onCreated: (id: string, ses
   const saved = readAgentDraft();
   const [name, setName] = createSignal(saved?.name ?? randomName());
   const [purpose, setPurpose] = createSignal(saved?.purpose ?? "");
-  const [avatar, setAvatar] = createSignal(saved?.avatar ?? Math.floor(Math.random() * 10) + 1);
+  const [avatar, setAvatar] = createSignal(typeof saved?.avatar === "object" ? saved.avatar : null);
+  const [customizing, setCustomizing] = createSignal(false);
+  const [createdId, setCreatedId] = createSignal<string>();
+  const previewId = () => createdId() ?? agentIdFromName(name());
   const defaultModel = props.models.filter((model) => model.default)
     .sort((a, b) => rank(a.source) - rank(b.source) || props.models.indexOf(a) - props.models.indexOf(b))[0];
   const initialModel = saved ? resolveModelChoice(props.models, saved.model) : defaultModel;
@@ -58,12 +66,13 @@ export function FirstAgent(props: { models: Model[]; onCreated: (id: string, ses
       const turnId = draft.turnId ?? crypto.randomUUID();
       draft = { ...draft, sessionId, turnId };
       sessionStorage.setItem(draftKey, JSON.stringify(draft));
-      const result = await request<{ id: string }>("agents", "POST", { requestId: draft.requestId, name: draft.name, purpose: draft.purpose, avatar: draft.avatar, model: draft.model });
+      const result = await request<{ id: string }>("agents", "POST", { requestId: draft.requestId, name: draft.name, purpose: draft.purpose, avatar: avatarForGateway(draft.avatar, capabilities.ribbonAvatars), model: draft.model });
       if (disposed) return;
+      setCreatedId(result.id);
       await finishCrafting(setDoneAt);
       if (!disposed) await props.onCreated(result.id, sessionId, turnId);
     } catch (cause) {
-      if (!disposed) { setError(errorText(cause)); setRetry(draft); }
+      if (!disposed) { setError(cause instanceof UnsupportedRibbonAvatar ? cause.message : errorText(cause)); setRetry(draft); }
     } finally {
       if (!disposed) { setCreating(undefined); props.onBusy(false); }
     }
@@ -80,12 +89,14 @@ export function FirstAgent(props: { models: Model[]; onCreated: (id: string, ses
   }}>
     <div class="setup-agent-grid">
       <div class="setup-preview">
-        <img src={`${import.meta.env.BASE_URL}avatars/default-${avatar()}.webp`} alt="Agent face" />
+        <img src={ribbonAvatarUrl(avatar() ?? defaultRibbonAvatar(previewId()))} alt="Avatar preview" />
         <strong>{name().trim()}</strong>
         <p title={purpose()}>{purpose()}</p>
-        <button type="button" class="setup-outline" disabled={!!creating()} onClick={() => {
-          change(); setAvatar((old) => ((old - 1 + 1 + Math.floor(Math.random() * 9)) % 10) + 1);
-        }}>Shuffle face</button>
+        <button type="button" class="setup-outline" disabled={!!creating()} onClick={() => setCustomizing(true)}>Customize avatar</button>
+        <Show when={customizing()}>
+          <RibbonAvatarDialog value={avatar()} defaultAvatar={defaultRibbonAvatar(previewId())}
+            onClose={() => setCustomizing(false)} onSave={(choice) => { change(); setAvatar(choice); setCustomizing(false); }} />
+        </Show>
       </div>
       <div class="setup-fields">
         <label>Name<input aria-required="true" maxlength={60} value={name()} disabled={!!creating()} onInput={(event) => { change(); setName(event.currentTarget.value); }} /></label>
@@ -101,7 +112,7 @@ export function FirstAgent(props: { models: Model[]; onCreated: (id: string, ses
       </div>
     </div>
     <Show when={error()}><p role="alert">{error()}</p></Show>
-    <Show when={creating()}>{(draft) => <AgentCraftingScreen name={draft().name} face={draft().avatar} doneAt={doneAt()} />}</Show>
+    <Show when={creating()}>{(draft) => <AgentCraftingScreen name={draft().name} agentId={previewId()} ribbon={avatar() ?? undefined} doneAt={doneAt()} />}</Show>
     <button class="setup-primary" type="submit" disabled={(!retry() && !model()) || !!creating()}>{retry() ? "Retry" : "Create agent"}</button>
   </form>;
 }

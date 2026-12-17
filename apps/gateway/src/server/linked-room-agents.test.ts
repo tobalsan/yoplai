@@ -67,6 +67,26 @@ it("shows a borrowed agent's description and avatar in the offer and in room det
   }
 }, 30_000);
 
+it("carries a ribbon choice across the device link and into a room", async () => {
+  const avatar = "ribbon:v1:round:happy:coral";
+  const { hub, desktop } = await linkedGateways({ irisYaml: `avatar: ${avatar}` });
+  try {
+    await vi.waitFor(async () => {
+      const response = await desktop.request("/api/rooms/borrowable-agents");
+      expect(await response.json()).toMatchObject({ items: expect.arrayContaining([{ id: "iris@ridge", name: "Iris", avatar }]) });
+    }, { timeout: 12_000, interval: 200 });
+    const creation = await desktop.request("/api/rooms", json("POST", { name: "Ribbon room", agentIds: ["iris@ridge"] }));
+    expect(creation.status).toBe(201);
+    const { id } = await creation.json() as { id: string };
+    expect(await (await desktop.request("/api/rooms/" + id)).json()).toMatchObject({
+      agents: [{ id: "iris@ridge", name: "Iris", avatar, borrowed: true }],
+    });
+  } finally {
+    await desktop.close();
+    await hub.close();
+  }
+}, 30_000);
+
 it("keeps extension runtime agents local when they cannot use shared room tools", async () => {
   const hub = await startDurableTestGateway({
     multiUser: true,

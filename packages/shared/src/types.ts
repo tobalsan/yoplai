@@ -363,7 +363,7 @@ const AgentConfigBaseSchema = z.object({
   name: z.string(),
   description: z.string().optional(),
   language: z.enum(["en", "fr"]).default("en"),
-  avatar: z.string().optional(), // emoji or image URL
+  avatar: z.string().optional(), // Emoji, image reference, or ribbon choice.
   // Legacy roles were ignored. Keep invalid values loadable and public text literal.
   role: z.string().optional().catch(undefined).transform((role) =>
     /^\$(?:env|secret):/.test(role?.trimStart() ?? "") ? undefined : role
@@ -2347,6 +2347,7 @@ export const CapabilitiesResponseSchema = z.object({
   version: z.number(),
   apps: z.object({ available: z.boolean() }).optional(),
   desktopSetup: z.boolean().optional(),
+  ribbonAvatars: z.boolean().optional(),
   extensions: z.record(z.string(), z.boolean()),
   agents: z.array(z.string()),
   multiUser: z.boolean(),

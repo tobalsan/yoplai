@@ -92,11 +92,7 @@ import { ChatSettingsMenu } from "./ChatSettingsMenu";
 import { Button } from "./ui/Button";
 import { agentActivity, agentExitPhase, markAgentRead } from "../lib/agent-activity";
 import { registerNova } from "../lib/nova";
-import { defaultAvatarUrl } from "../lib/default-avatar";
-
-function isEmoji(str: string): boolean {
-  return /^\p{Emoji}/u.test(str) && str.length <= 4;
-}
+import { AgentAvatarFill } from "./AgentAvatarFill";
 
 // Greeting one-liners for the empty-chat hero; one is picked at random
 // per new chat session.
@@ -1491,16 +1487,8 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
         <div class="agent-info">
           <div class="agent-avatar-wrap">
           <div class="agent-avatar">
-            <Show
-              when={agent()?.avatar}
-              fallback={<img src={defaultAvatarUrl(params.agentId)} alt="" class="avatar-img" />}
-            >
-              {(avatar) => isEmoji(avatar()) ? (
-                <span class="avatar-emoji">{avatar()}</span>
-              ) : (
-                <img src={avatar()} alt={agent()?.name} class="avatar-img" />
-              )}
-            </Show>
+            <AgentAvatarFill avatar={agent()?.avatar} agentId={params.agentId} class="avatar-img" emojiClass="avatar-emoji"
+              label={agent()?.avatar ? agent()?.name : undefined} state={agentWorking() ? "working" : "idle"} />
           </div>
           <Show when={agentWorking() || agentClosing()}>
             <span class="agent-energy" classList={{ closing: agentClosing() }} aria-hidden="true">
@@ -1637,24 +1625,10 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
       <div class="chat-body" role="region" aria-label="Chat transcript">
         <div class="hero-spacer hero-spacer-top" />
         <div class="hero hero-collapsible" classList={{ gone: heroGone() }} aria-hidden={linked() ? heroPhase() === "off" : undefined}>
-          <Show
-            when={agent()?.avatar}
-            fallback={
-              <div class="hero-avatar">
-                <img src={defaultAvatarUrl(params.agentId)} alt="" class="avatar-img" />
-              </div>
-            }
-          >
-            {(avatar) => (
-              <div class="hero-avatar">
-                {isEmoji(avatar()) ? (
-                  <span class="avatar-emoji">{avatar()}</span>
-                ) : (
-                  <img src={avatar()} alt={agent()?.name} class="avatar-img" />
-                )}
-              </div>
-            )}
-          </Show>
+          <div class="hero-avatar">
+            <AgentAvatarFill avatar={agent()?.avatar} agentId={params.agentId} class="avatar-img" emojiClass="avatar-emoji"
+              label={agent()?.avatar ? agent()?.name : undefined} state={agentWorking() ? "working" : "idle"} />
+          </div>
           <h1 class="hero-one-liner">{heroOneLiner()}</h1>
         </div>
 

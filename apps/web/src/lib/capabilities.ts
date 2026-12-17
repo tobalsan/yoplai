@@ -12,6 +12,7 @@ const defaultCapabilities: CapabilitiesResponse = {
   multiUser: false,
   branding: undefined,
   desktopSetup: false,
+  ribbonAvatars: false,
   enableCronMonitoring: false,
   relayLink: { available: false },
 };
@@ -37,6 +38,7 @@ export async function loadCapabilities(): Promise<CapabilitiesResponse> {
         ...data,
         branding: data.branding,
         desktopSetup: data.desktopSetup === true,
+        ribbonAvatars: data.ribbonAvatars === true,
         apps: data.apps ?? { available: false },
         enableCronMonitoring: data.enableCronMonitoring ?? false,
         relayLink: data.relayLink ?? { available: false },
@@ -108,6 +110,7 @@ export function setCapabilitiesForTests(
     localClis: value.localClis,
     branding: value.branding,
     desktopSetup: value.desktopSetup === true,
+    ribbonAvatars: value.ribbonAvatars === true,
     authMethods: value.authMethods,
     enableCronMonitoring: value.enableCronMonitoring ?? defaultCapabilities.enableCronMonitoring,
     relayLink: value.relayLink ?? defaultCapabilities.relayLink,
