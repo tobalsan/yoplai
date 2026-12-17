@@ -6,6 +6,7 @@ import { toolResultWithImages } from "../durable/tool-definition.js";
 import { isSafeChatProjectId, MAX_PROJECT_FILE_TEXT_CHARS, type ChatProjectStore } from "../chat-projects/store.js";
 import { isRawTextMimeType } from "../media/text-types.js";
 import { MAX_UPLOAD_SIZE_BYTES, resolveUploadMimeType, UploadTypeError } from "../media/upload.js";
+import { extractProjectFile } from "../chat-projects/extraction.js";
 import { projectNotesTail } from "../chat-projects/context-resolver.js";
 import { formatProjectFiles } from "../chat-projects/file-context.js";
 
@@ -64,6 +65,17 @@ export const roomFileTools = [
     },
   },
   {
+    name: "room_file_attach",
+    description: "Attach a binary or large file by path. For short text you write yourself, use room_file_create.",
+    parameters: {
+      type: "object", properties: {
+        path: { type: "string", description: "Absolute path or path relative to your workspace." },
+        name: { type: "string", description: "Optional room filename. Defaults to the source basename." },
+      },
+      required: ["path"],
+    },
+  },
+  {
     name: "room_file_update",
     description: "Replace the complete text of an existing room file while keeping its name and ID.",
     parameters: { type: "object", properties: { fileId, text }, required: ["fileId", "text"] },
@@ -110,6 +122,29 @@ function failure(error: string) {
   return { isError: true, error };
 }
 
+function validRoomFilename(name: string) {
+  return name.length > 0 && name.length <= 200 && !/[\\/]/.test(name) && !name.includes("\0");
+}
+
+export function roomAttachmentMetadata(name: unknown) {
+  const filename = typeof name === "string" ? name.trim() : "";
+  if (!validRoomFilename(filename)) throw new Error("Provide a filename of up to 200 characters.");
+  return { name: filename, mimeType: resolveUploadMimeType(undefined, filename) };
+}
+
+export const ROOM_FILE_CHUNK_BYTES = 256 * 1024;
+// Sources yield full chunks followed by the declared size's final remainder.
+export type RoomAttachment = { size: number; bytes: AsyncIterable<Uint8Array> };
+
+export async function attachRoomFile(
+  { id, store }: RoomProject, source: RoomAttachment, name: string, mayWrite: () => boolean,
+) {
+  const metadata = roomAttachmentMetadata(name);
+  const added = await store.addFileFromStream(id, metadata, source.bytes, mayWrite);
+  const file = added.status === "added" ? await extractProjectFile(store, id, added.file) : added.file;
+  return { id: file.id, name: file.name, status: added.status, ...(file.extractionError && { extractionError: file.extractionError }) };
+}
+
 export async function executeRoomFileTool(
   name: string,
   args: unknown,
@@ -145,7 +180,7 @@ export async function executeRoomFileTool(
         return { id: result.file.id, name: result.file.name };
       }
       const filename = typeof input?.name === "string" ? input.name.trim() : "";
-      if (!filename || filename.length > 200 || /[\\/]/.test(filename) || filename.includes("\0")) {
+      if (!validRoomFilename(filename)) {
         return failure("Provide a filename of up to 200 characters.");
       }
       let mimeType: string;

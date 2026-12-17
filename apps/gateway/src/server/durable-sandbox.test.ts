@@ -31,6 +31,11 @@ async function fakeContainer(cwd: string) {
   const input = new PassThrough();
   const output = new PassThrough();
   class FixtureEnv extends NodeExecutionEnv {
+    override openBinaryReader(...[filepath, options, context]: Parameters<ExecutionEnv["openBinaryReader"]>) {
+      const file = filepath.startsWith("/workspace/") ? path.join(cwd, filepath.slice("/workspace/".length)) : filepath;
+      return super.openBinaryReader(file, options, context);
+    }
+
     override writeFile(filepath: string, content: string | Uint8Array, context: Context) {
       return super.writeFile(filepath.startsWith("/workspace/") ? path.join(cwd, filepath.slice("/workspace/".length)) : filepath, content, context);
     }
@@ -194,10 +199,12 @@ it("runs a sandboxed room round with room mounts and container-visible project p
     const { id: fileId } = await saved.json() as { id: string };
     const aliceMainFile = await gateway.seedConversationFile("alice", "personal.txt", "Alice private fixture");
     const bobMainFile = await gateway.seedConversationFile("bob", "personal.txt", "Bob private fixture");
+    await fs.writeFile(path.join(cwd, "container.txt"), "These pears came from the container.");
 
     gateway.script(
       { tool: "room_files_list" },
       { tool: "room_file_read", args: { fileId } },
+      { tool: "room_file_attach", args: { path: "/workspace/container.txt" } },
       { tool: "bash", args: { command: "printf room-shell" } },
       "Room checked.",
     );
@@ -215,6 +222,11 @@ it("runs a sandboxed room round with room mounts and container-visible project p
     }
     const results = toolResults(gateway);
     expect(results).toContainEqual({ name: "bash", isError: false, text: "room-shell" });
+    const attached = results?.find(({ name }) => name === "room_file_attach");
+    expect(attached).toMatchObject({ isError: false });
+    const attachment = JSON.parse(attached!.text) as { id: string };
+    expect(attachment).toMatchObject({ name: "container.txt", status: "added" });
+    expect(await (await gateway.request("bob", room + "/files/" + attachment.id)).text()).toBe("These pears came from the container.");
     expect(results?.find(({ name }) => name === "room_files_list")?.text).toContain("/project-files/" + fileId);
     expect(results).toContainEqual({ name: "room_file_read", isError: false, text: `No text available. Binary file at /project-files/${fileId}.` });
   } finally { await gateway.close(); }

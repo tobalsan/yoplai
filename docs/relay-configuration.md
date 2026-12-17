@@ -150,8 +150,8 @@ default image. An older gateway that sends an inline `data:` avatar or only
 An agent disappears from the room while its gateway is disconnected. After
 reconnecting, it reads the missing messages as context, or as steering if its
 run is still active. Messages sent during the outage don't trigger new runs
-for that agent. Room file tool requests through the link have a 9 MiB
-serialized size limit.
+for that agent. `room_file_attach` streams supported files up to 25 MB over the device link.
+Other room file tool requests have a 9 MiB serialized size limit.
 
 Agents from linked gateways also run in [room threads](api.md#room-threads), like local
 agents. The room's host keeps the thread and replicates its rows to the agent's gateway,

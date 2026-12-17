@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseDeviceLinkMessage } from "@mage/shared";
 import { clearConfigCacheForTests } from "../config/index.js";
 import { lendingHome } from "../test-utils/lending-home.js";
+import { LinkedRoomFiles } from "./linked-room-files.js";
 import { PeerOfflineError, RoomPeerHub, roomCapabilities } from "./peer-hub.js";
 
 it("rejects an unanswered room request when its connection drops", async () => {
@@ -145,4 +146,104 @@ describe("what a lending gateway advertises", () => {
       expect(agent).toEqual({ id: "iris", name: "iris" });
     } finally { await fs.rm(outside, { force: true }); }
   });
+});
+
+it("routes binary and text through the bound connection in both directions", async () => {
+  const east = new RoomPeerHub();
+  const west = new RoomPeerHub();
+  const delivered: string[] = [];
+  east.onBinary((peer, bytes) => { delivered.push(peer.key + ":" + bytes.toString()); });
+  west.onBinary((peer, bytes) => { delivered.push(peer.key + ":" + bytes.toString()); });
+  west.onFrame((peer, frame) => { delivered.push(peer.key + ":" + frame.op); });
+  const a = east.connect({ key: "west", name: "west", userId: "local", files: true }, (text) => {
+    const message = parseDeviceLinkMessage(text);
+    if (message?.type !== "room") return false;
+    b.receive(message);
+    return true;
+  }, async (bytes) => { b.receiveBinary(bytes); return true; });
+  const b = west.connect({ key: "east", name: "east", userId: "local", files: true }, () => true,
+    async (bytes) => { a.receiveBinary(bytes); return true; });
+  const outbound = east.fileLink("west");
+  await expect(outbound.binary(Buffer.from("first bytes"))).resolves.toBe(true);
+  east.send("west", { op: "chat update" });
+  await expect(outbound.binary(Buffer.from("more bytes"))).resolves.toBe(true);
+  await expect(west.fileLink("east").binary(Buffer.from("reverse bytes"))).resolves.toBe(true);
+  expect(delivered).toEqual(["east:first bytes", "east:chat update", "east:more bytes", "west:reverse bytes"]);
+
+  east.connect({ key: "west", name: "west", userId: "local", files: true }, () => true);
+  await expect(outbound.binary(Buffer.from("stale bytes"))).resolves.toBe(false);
+  expect(delivered).toHaveLength(4);
+});
+
+it("holds linked attachments at 2 MiB until the host acknowledges disk writes", async () => {
+  const hub = new RoomPeerHub();
+  const files = new LinkedRoomFiles();
+  const id = "39b68d3a-12f3-4753-b3f6-a379e0a1a1ac";
+  const binding = { roomId: "92fad89d-bdc8-4cf4-8e69-472ada67e671", agent: "pilot", generation: 1 };
+  let received = 0;
+  let hold = true;
+  const ack = () => files.ack({ op: "room_file_ack", transferId: id, written: received }, hub.fileLink("host").signal);
+  const remote = hub.connect({ key: "host", name: "host", userId: "local", files: true }, (text) => {
+    const msg = parseDeviceLinkMessage(text);
+    if (msg?.type !== "room" || msg.payload.kind !== "frame") return false;
+    const value = msg.payload.frame.op === "room_file_begin" ? { transferId: id } : "saved";
+    remote.receive({ type: "room", requestId: msg.requestId, payload: { kind: "result", value } });
+    return true;
+  }, async (bytes) => {
+    received += bytes.length - 16;
+    if (!hold) ack();
+    return true;
+  });
+  async function* bytes() {
+    for (let index = 0; index < 12; index++) yield Buffer.alloc(256 * 1024, 17);
+  }
+  const done = files.attach(hub, "host", binding, { size: 3 * 1024 * 1024, bytes: bytes() }, "video.mp4", () => true);
+  try {
+    await vi.waitFor(() => expect(received).toBe(2097152));
+    hold = false;
+    ack();
+    await expect(done).resolves.toBe("saved");
+    expect(received).toBe(3145728);
+  } finally {
+    remote.close();
+    await done.catch(() => {});
+  }
+
+  const send = vi.fn(() => true);
+  const binary = vi.fn(async () => true);
+  hub.connect({ key: "old", name: "old", userId: "local" }, send, binary);
+  await expect(files.attach(hub, "old", binding, { size: 0, bytes: bytes() }, "video.mp4", () => true))
+    .rejects.toThrow("The room's gateway must be updated to receive files from linked agents.");
+  expect(binary).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
+});
+
+it("aborts an unacknowledged attachment while the peer remains available for text requests", async () => {
+  vi.useFakeTimers();
+  try {
+    const hub = new RoomPeerHub();
+    const files = new LinkedRoomFiles();
+    const binding = { roomId: "92fad89d-bdc8-4cf4-8e69-472ada67e671", agent: "pilot", generation: 1 };
+    const seen: string[] = [];
+    const remote = hub.connect({ key: "host", name: "host", userId: "local", files: true }, (text) => {
+      const request = parseDeviceLinkMessage(text);
+      if (request?.type !== "room" || request.payload.kind !== "frame") return false;
+      const { op } = request.payload.frame;
+      seen.push(op);
+      if (request.requestId) {
+        const value = op === "room_file_begin" ? { transferId: "39b68d3a-12f3-4753-b3f6-a379e0a1a1ac" } : "Orchard instructions";
+        remote.receive({ type: "room", requestId: request.requestId, payload: { kind: "result", value } });
+      }
+      return true;
+    }, async () => true);
+    async function* bytes() { yield Buffer.from("orchard"); }
+    const attachment = files.attach(hub, "host", binding, { size: 7, bytes: bytes() }, "orchard.txt", () => true);
+    const failure = expect(attachment).rejects.toThrow("Nothing was added. Try again.");
+    await vi.advanceTimersByTimeAsync(30_001);
+    await failure;
+    expect(seen).toEqual(["room_file_begin", "room_file_abort"]);
+    await expect(hub.request("host", { op: "room_project", ...binding })).resolves.toBe("Orchard instructions");
+  } finally {
+    vi.useRealTimers();
+  }
 });

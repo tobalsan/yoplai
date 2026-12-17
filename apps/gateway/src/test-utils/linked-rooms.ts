@@ -76,7 +76,7 @@ export async function startDesktop(origin: string, key: string, linkName: string
       await answer;
     };
     return {
-      close, links,
+      close, links, dataDir: path.join(home, ".mage"),
       request: (pathname: string, init?: RequestInit) => fetch("http://127.0.0.1:" + port + pathname, init),
       script: (...script: Steps) => loadScript(script),
       async callCount() {

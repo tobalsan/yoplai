@@ -5,6 +5,8 @@ import path from "node:path";
 import { getUserSessionsPath } from "@mage/extension-multi-user/isolation";
 import { isRawTextMimeType } from "../media/text-types.js";
 
+import { MAX_UPLOAD_SIZE_BYTES } from "../media/upload.js";
+
 export const MAX_PROJECT_FILE_TEXT_CHARS = 250_000;
 
 export type ChatProjectFile = { id: string; name: string; mimeType: string; size: number; createdAt: number; text?: string; extractionError?: string; extractionNote?: string; sha256?: string; sourceName?: string };
@@ -168,12 +170,44 @@ export class ChatProjectStore {
   }
 
   async addFileDeduped(id: string, file: ChatProjectFile, data: Buffer, mayWrite?: () => boolean): Promise<{ status: "added" | "already_in_project"; file: ChatProjectFile }> {
+    return this.commitDedupedFile(id, file, crypto.createHash("sha256").update(data).digest("hex"),
+      (target) => fs.writeFile(target, data), mayWrite);
+  }
+
+  async addFileFromStream(id: string, metadata: Pick<ChatProjectFile, "name" | "mimeType">, source: AsyncIterable<Uint8Array>, mayWrite: () => boolean) {
+    if (!this.exists(id)) throw new Error("Project not found");
+    const fileId = crypto.randomUUID();
+    const staging = path.join(path.dirname(this.file(id)), fileId + ".tmp");
+    const handle = await fs.open(staging, "wx", 0o600);
+    const hash = crypto.createHash("sha256");
+    let size = 0;
+    try {
+      try {
+        for await (const chunk of source) {
+          if (!mayWrite()) throw new Error("File write access changed");
+          size += chunk.length;
+          if (size > MAX_UPLOAD_SIZE_BYTES) throw new Error("File exceeds the 25MB upload limit.");
+          hash.update(chunk);
+          await handle.writeFile(chunk);
+        }
+      } finally {
+        await handle.close();
+      }
+      return await this.commitDedupedFile(id, { ...metadata, id: fileId, size, createdAt: Date.now() },
+        hash.digest("hex"), (target) => fs.rename(staging, target), mayWrite);
+    } finally {
+      await fs.rm(staging, { force: true });
+    }
+  }
+
+  private async commitDedupedFile(
+    id: string, file: ChatProjectFile, sha256: string, persist: (target: string) => Promise<void>, mayWrite?: () => boolean,
+  ): Promise<{ status: "added" | "already_in_project"; file: ChatProjectFile }> {
     if (!isSafeChatProjectId(file.id)) throw new Error("Invalid file id");
     return this.mutateFiles(id, async () => {
       if (!await this.get(id)) throw new Error("Project not found");
       const files = await this.listFiles(id);
       if (mayWrite?.() === false) throw new Error("File write access changed");
-      const sha256 = crypto.createHash("sha256").update(data).digest("hex");
       const existing = files.find((item) => item.sha256 === sha256 && item.sourceName === file.name);
       if (existing) return { status: "already_in_project", file: existing };
       let name = file.name;
@@ -185,8 +219,16 @@ export class ChatProjectStore {
       }
       const added = { ...file, name, sha256, sourceName: file.name };
       await fs.mkdir(this.filesDirectory(id), { recursive: true });
-      await fs.writeFile(path.join(this.filesDirectory(id), added.id), data);
-      await this.writeFiles(id, [...files, added]);
+      if (mayWrite?.() === false) throw new Error("File write access changed");
+      const target = path.join(this.filesDirectory(id), added.id);
+      await persist(target);
+      try {
+        if (mayWrite?.() === false) throw new Error("File write access changed");
+        await this.writeFiles(id, [...files, added]);
+      } catch (error) {
+        await fs.rm(target, { force: true });
+        throw error;
+      }
       return { status: "added", file: added };
     });
   }

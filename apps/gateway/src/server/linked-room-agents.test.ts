@@ -4,7 +4,7 @@ import type { FeedWindow } from "@mage/shared";
 import { expect, it, vi } from "vitest";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
 import { runtimeFixture } from "../test-utils/durable-runtime.js";
-import { deviceKey, json, linkedGateways, offered, startDesktop, threadRoom } from "../test-utils/linked-rooms.js";
+import { deviceKey, json, latch, linkedGateways, offered, startDesktop, threadRoom } from "../test-utils/linked-rooms.js";
 
 it("lists lending agents across the real device link", async () => {
   const { hub, desktop } = await linkedGateways();
@@ -316,3 +316,140 @@ it("keeps close, reopen and the digest with the host while an agent from a linke
     await hub.close();
   }
 }, 40_000);
+
+it("attaches GIF, HTML and a full-size MP4 from the borrowed agent's gateway", async () => {
+  const fixtures = {
+    "orchard.gif": Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64"),
+    "orchard.html": Buffer.from("<p>Harvest notes.</p>".padEnd(500 * 1024, " ")),
+    "orchard.mp4": Buffer.alloc(25 * 1024 * 1024, 0x7b),
+  };
+  const { hub, desktop } = await linkedGateways({ irisFiles: fixtures });
+  try {
+    await offered(desktop);
+    const creation = await desktop.request("/api/rooms", json("POST", { name: "Orchard files", agentIds: ["iris@ridge"] }));
+    expect(creation.status).toBe(201);
+    const { id } = await creation.json() as { id: string };
+    const room = "/api/rooms/" + id;
+    hub.script(...Object.keys(fixtures).map((path) => ({ tool: "room_file_attach", args: { path } })), "Shared orchard files.");
+    expect((await desktop.request(room + "/messages", json("POST", {
+      clientSendId: "attach", message: "@iris please share the orchard files.",
+    }))).status).toBe(200);
+    await vi.waitFor(async () => {
+      const feed = await desktop.request(room + "/feed");
+      expect(await feed.json()).toMatchObject({ items: expect.arrayContaining([expect.objectContaining({ text: "Shared orchard files." })]) });
+    }, { timeout: 25_000, interval: 200 });
+    const files = room + "/files";
+    const { items } = await (await desktop.request(files)).json() as { items: { id: string; name: keyof typeof fixtures }[] };
+    expect(items).toMatchObject([
+      { name: "orchard.gif", mimeType: "image/gif", size: 42, extracted: false },
+      { name: "orchard.html", mimeType: "text/html", size: 512000, extracted: true },
+      { name: "orchard.mp4", mimeType: "video/mp4", size: 26214400, extracted: false },
+    ]);
+    for (const file of items) {
+      const downloaded = await desktop.request(files + "/" + file.id);
+      expect(downloaded.status).toBe(200);
+      expect(Buffer.from(await downloaded.arrayBuffer()).equals(fixtures[file.name])).toBe(true);
+    }
+  } finally {
+    await desktop.close();
+    await hub.close();
+  }
+}, 45_000);
+
+it("delivers room chat mid-attachment and retries cleanly after a disconnect", async () => {
+  const movie = Buffer.alloc(25 * 1024 * 1024, 0x7b);
+  const { hub, desktop, transport } = await linkedGateways({ switchable: true, irisFiles: { "orchard.mp4": movie } });
+  const firstChunk = latch();
+  const release = latch();
+  const currentLink = hub.roomPeers.fileLink.bind(hub.roomPeers);
+  const pause = vi.spyOn(hub.roomPeers, "fileLink").mockImplementation((key) => {
+    const link = currentLink(key);
+    return {
+      ...link,
+      async binary(bytes) {
+        const accepted = await link.binary(bytes);
+        firstChunk.resolve();
+        await release.promise;
+        return accepted;
+      },
+    };
+  });
+  try {
+    await offered(desktop);
+    const creation = await desktop.request("/api/rooms", json("POST", { name: "Orchard files", agentIds: ["iris@ridge"] }));
+    expect(creation.status).toBe(201);
+    const { id } = await creation.json() as { id: string };
+    const room = "/api/rooms/" + id;
+    const { ChatProjectStore } = await import("../chat-projects/store.js");
+    const directory = path.dirname(new ChatProjectStore(desktop.dataDir).filesDirectory(id));
+    const entries = async () => (await fs.readdir(directory, { recursive: true })).sort();
+    const before = await entries();
+    const attach = { tool: "room_file_attach", args: { path: "orchard.mp4" } };
+    hub.script(attach, "Attachment attempt ended.");
+    const post = (clientSendId: string, message: string) => desktop.request(room + "/messages", json("POST", { clientSendId, message }));
+    expect((await post("attach", "@iris share the recording.")).status).toBe(200);
+    await firstChunk.promise;
+    expect((await post("during", "The harvest starts Tuesday.")).status).toBe(200);
+    await vi.waitFor(() => {
+      expect(hub.roomMessage(id, "r_2")?.detail).toMatchObject({ text: "The harvest starts Tuesday." });
+    });
+    expect(await (await desktop.request(room + "/files")).json()).toEqual({ items: [] });
+
+    transport!.setOnline(false);
+    await vi.waitFor(() => expect(hub.roomPeers.peers()).toHaveLength(0));
+    release.resolve();
+    await vi.waitFor(() => {
+      const results = hub.requests.flatMap(({ messages }) => messages).filter((message) => message.role === "toolResult");
+      expect(results).toContainEqual(expect.objectContaining({
+        toolName: "room_file_attach", isError: true, content: [expect.objectContaining({ text: expect.stringContaining("Nothing was added. Try again.") })],
+      }));
+    });
+    expect(await (await desktop.request(room + "/files")).json()).toEqual({ items: [] });
+
+    await vi.waitFor(async () => expect(await entries()).toEqual(before));
+    pause.mockRestore();
+    transport!.setOnline(true);
+    await offered(desktop);
+    hub.script(attach, "Recording shared.");
+    expect((await post("retry", "@iris retry the recording.")).status).toBe(200);
+    await vi.waitFor(async () => {
+      const { items } = await (await desktop.request(room + "/files")).json() as { items: { id: string; name: string }[] };
+      expect(items).toMatchObject([{ id: expect.any(String), name: "orchard.mp4", size: 26214400 }]);
+    }, { timeout: 15_000, interval: 200 });
+  } finally {
+    release.resolve();
+    pause.mockRestore();
+    await desktop.close();
+    transport?.close();
+    await hub.close();
+  }
+}, 40_000);
+
+it("attaches from the dialing gateway to a room host that lends no agents", async () => {
+  const { hub, desktop } = await linkedGateways({ lends: false });
+  try {
+    const bytes = "Picked six pears.";
+    await fs.writeFile(path.join(desktop.dataDir, "agents", "scout", "summary.txt"), bytes);
+    const agentId = "scout@orchard-desktop";
+    await vi.waitFor(async () => {
+      const offer = await hub.request("alice", "/api/rooms/borrowable-agents");
+      expect(await offer.json()).toMatchObject({ items: expect.arrayContaining([expect.objectContaining({ id: agentId })]) });
+    }, { timeout: 12_000, interval: 200 });
+    const creation = await hub.request("alice", "/api/rooms", json("POST", { name: "Orchard files", agentIds: [agentId] }));
+    expect(creation.status).toBe(201);
+    const { id } = await creation.json() as { id: string };
+    const room = "/api/rooms/" + id;
+    await desktop.script({ tool: "room_file_attach", args: { path: "summary.txt" } }, "Summary attached.");
+    expect((await hub.request("alice", room + "/messages", json("POST", {
+      clientSendId: "attach", message: "@scout please attach the summary.",
+    }))).status).toBe(200);
+    await vi.waitFor(async () => {
+      const { items } = await (await hub.request("alice", room + "/files")).json() as { items: { id: string }[] };
+      expect(items).toMatchObject([{ name: "summary.txt", mimeType: "text/plain", size: 17, extracted: true }]);
+      expect(await (await hub.request("alice", room + "/files/" + items[0]!.id)).text()).toBe(bytes);
+    }, { timeout: 15_000, interval: 200 });
+  } finally {
+    await desktop.close();
+    await hub.close();
+  }
+}, 35_000);

@@ -77,10 +77,19 @@ export class DeviceRegistry {
     let connection: DeviceConnection | undefined;
     const closeWith = (code: number, reason: string) => socket.close(code, reason);
 
-    socket.on("message", (raw) => {
+    socket.on("message", (raw, isBinary) => {
       if (!isAuthorized()) {
         connection?.rooms?.close();
         socket.close(DEVICE_CLOSE_UNAUTHORIZED, "Credential no longer valid");
+        return;
+      }
+      if (isBinary) {
+        if (!connection?.rooms || this.connections.get(userId) !== connection ||
+            rooms?.canUseRooms?.() === false || !Buffer.isBuffer(raw)) {
+          closeWith(DEVICE_CLOSE_INVALID_MESSAGE, "Invalid device link message");
+        } else {
+          connection.rooms.receiveBinary(raw);
+        }
         return;
       }
       const message = parseDeviceLinkMessage(raw.toString());
@@ -111,9 +120,10 @@ export class DeviceRegistry {
         const hello = { type: "hello", protocolVersion: DEVICE_PROTOCOL_VERSION };
         const remoteRooms = message.rooms;
         if (rooms && remoteRooms && rooms.canUseRooms?.() !== false) {
+          const canSend = () => socket.readyState === socket.OPEN && this.connections.get(userId) === connection &&
+            isAuthorized() && rooms.canUseRooms?.() !== false;
           const send = (text: string) => {
-            if (socket.readyState !== socket.OPEN || this.connections.get(userId) !== connection ||
-                !isAuthorized() || rooms.canUseRooms?.() === false) return false;
+            if (!canSend()) return false;
             socket.send(text);
             return true;
           };
@@ -122,7 +132,10 @@ export class DeviceRegistry {
             connection!.rooms = rooms.hub.connect({
               ...remoteRooms, key: userId, userId, name: roomDeviceName(message.deviceName),
               canAccessAgent: rooms.canAccessAgent,
-            }, send);
+            }, send, (bytes) => new Promise((resolve) => {
+              if (!canSend()) { resolve(false); return; }
+              socket.send(bytes, { compress: false }, (error) => resolve(!error && canSend()));
+            }));
           }).catch(() => { send(JSON.stringify(hello)); });
         } else {
           socket.send(JSON.stringify(hello));

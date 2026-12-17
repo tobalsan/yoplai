@@ -11,6 +11,7 @@ import { requireActorExecution, type ExtensionRuntime } from "../extensions/runt
 import { createSubagentToolScope } from "../extensions/subagent-tool-scope.js";
 import { executeExtensionAgentTool, getExtensionAgentTools } from "../extensions/tools.js";
 import { getMcpAppView, mageFileView } from "../mcp-apps/capture.js";
+import { withRoomFileSource } from "./room-file-source.js";
 import { roomFileTools, roomNotesTool } from "../rooms/file-tools.js";
 import type { RuntimeTool } from "../runtime-tools/server.js";
 import type { RoomStore } from "../rooms/store.js";
@@ -129,6 +130,19 @@ export function createDurableTools(
       if (!roomProject) return { isError: true, error: "Tool is no longer available." };
       signal?.throwIfAborted();
       const mayWrite = () => roomMembership(id) === true && !signal?.aborted;
+      if (canonicalName === "room_file_attach") {
+        try {
+          return await withRoomFileSource(args, {
+            workspace: agent.workspaceDir ?? agent.workspace,
+            conversationFiles: principal.conversationFiles.hostPath,
+            sandbox: sandboxFileAccess?.(),
+            sandboxRequired: agent.sandbox?.enabled === true,
+            signal,
+          }, (source, name) => roomProject.attach(source, name, mayWrite, signal));
+        } catch (error) {
+          return { isError: true, error: error instanceof Error ? error.message : "Could not attach the file." };
+        }
+      }
       return roomProject.execute(canonicalName, args, agent.name, mayWrite);
     }
     if (kind === "core") {
