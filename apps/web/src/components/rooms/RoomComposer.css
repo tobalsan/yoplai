@@ -47,7 +47,7 @@
   flex: none; width: 34px; height: 34px; display: grid; place-items: center; border: 0; border-radius: 50%;
   background: transparent; color: var(--text-secondary); font-size: 15px; cursor: pointer;
 }
-.room-comp-icon:hover:not(:disabled) { background: var(--bg-raised); color: var(--text-primary); }
+.room-comp-icon:hover:not(:disabled, .drop-target) { background: var(--bg-raised); color: var(--text-primary); }
 .room-comp-icon:disabled { opacity: .4; cursor: default; }
 .room-comp-hint { max-width: 720px; margin: 7px auto 0; padding: 0 16px; font-size: 12px; color: var(--text-tertiary); }
 .room-comp-note { max-width: 720px; margin: 7px auto 0; padding: 0 16px; font-size: 13px; color: var(--text-secondary); }
@@ -72,3 +72,5 @@
   .room-comp-wrap { padding: 0 12px 12px; }
   .room-comp-menu { width: calc(100vw - 24px); }
 }
+
+.room-comp-wrap :is(.drop-banner, .upload-error, .pending-attachments) { max-width: 720px; margin-inline: auto; }

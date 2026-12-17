@@ -11,11 +11,13 @@ import { parseDurableWebSend, type WebSender } from "../durable/contract.js";
 import { ingressFence } from "../durable-mode/fence.js";
 import type { DurableWeb } from "../durable/web.js";
 import { feedWindowQuery } from "../server/feed-query.js";
+import type { RoomMessageAttachment } from "./projection.js";
 import { canUseRooms, roomPerson } from "./access.js";
 import { RoomAgentConflict, type RoomAgentInput, type RoomStore, type RoomSummary } from "./store.js";
 import { AVATAR_MIME_TYPES, MAX_AVATAR_BYTES } from "../server/agent-avatar.js";
-import { lentAvatar, PeerOfflineError, type RoomPeer, type RoomPeerHub } from "./peer-hub.js";
+import { lentAvatar, PeerOfflineError, ROOM_FRAME_BYTES, type RoomPeer, type RoomPeerHub } from "./peer-hub.js";
 
+const roomFileRefs = z.array(z.object({ fileId: z.string().min(1) }));
 const accessMode = z.enum(["read", "write"]);
 const sharing = z.object({ shares: z.array(z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("user"), id: z.string().min(1), mode: accessMode }).strict(),
@@ -372,13 +374,31 @@ export function createRoomRoutes(deps: {
   async function memberMessage(c: Context, rooms: RoomStore, room: RoomSummary, userId: string) {
     const body = await c.req.json().catch(() => null);
     if (!body || typeof body !== "object" || Array.isArray(body)) return c.json({ error: "Invalid room message" }, 400);
-    const parsed = parseDurableWebSend(body, { allowAttachments: false });
+    const { attachments: fileRefs, ...send } = body;
+    const refs = roomFileRefs.optional().safeParse(fileRefs);
+    if (!refs.success) return c.json({ error: "Invalid room file references" }, 400);
+    const parsed = parseDurableWebSend(send, { allowAttachments: false });
     if (!parsed.ok) return c.json({ error: parsed.error }, 400);
     if ("stop" in parsed) return c.json({ error: "Rooms do not support stop commands" }, 400);
+    const attachments: RoomMessageAttachment[] = [];
+    if (refs.data?.length) {
+      const files = await rooms.projects(room.ownerUserId).listFiles(room.id);
+      if (!rooms.mayAccess(room.id, userId)) return notFound(c);
+      const byId = new Map(files.map((file) => [file.id, file]));
+      for (const fileId of new Set(refs.data.map((ref) => ref.fileId))) {
+        const file = byId.get(fileId);
+        if (!file) return c.json({ error: "Unknown room file" }, 400);
+        attachments.push({ fileId, filename: file.name, mimeType: file.mimeType });
+      }
+      // Leave space for the row and its linked-room frame. Only message text can be truncated by replication.
+      if (Buffer.byteLength(JSON.stringify(attachments)) > ROOM_FRAME_BYTES / 2) {
+        return c.json({ error: "Too many room file references" }, 400);
+      }
+    }
     const author = await deps.getSender(c);
     if (!rooms.mayAccess(room.id, userId)) return notFound(c);
     if (rooms.isArchived(room.id)) return c.json({ error: "Room is archived" }, 409);
-    return { author, producerId: "web:" + author.id + ":" + parsed.input.clientSendId, message: parsed.input.message };
+    return { author, producerId: "web:" + author.id + ":" + parsed.input.clientSendId, message: parsed.input.message, attachments };
   }
 
   async function submitMessage(c: Context, rooms: RoomStore, room: RoomSummary, userId: string, threadId?: string) {
@@ -397,7 +417,7 @@ export function createRoomRoutes(deps: {
         if (error instanceof UserFacingError) return c.json({ error: error.message }, 403);
         throw error;
       }
-      const { row, duplicate } = rooms.append(room.id, input.producerId, input.author, input.message, { kind: "user" }, threadId);
+      const { row, duplicate } = rooms.append(room.id, input.producerId, input.author, input.message, { kind: "user", attachments: input.attachments }, threadId);
       return c.json({ id: row.id, seq: row.seq, duplicate });
     } finally {
       release();

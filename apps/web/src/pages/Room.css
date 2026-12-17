@@ -301,3 +301,5 @@
   .room-toolbar-thread { display: block; }
   .room-toolbar-hash:has(+ .room-toolbar-name-in-thread) { display: none; }
 }
+
+.room-view .message.user .user-thumbs { justify-content: flex-start; margin: 4px 0 8px; }

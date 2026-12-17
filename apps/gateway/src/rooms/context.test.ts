@@ -66,3 +66,17 @@ it("renews with rows before the first undispatched input plus this agent's own a
   expect(roomRenewalTranscript(rows, "pilot", 3).map(({ id, role }) => [id, role]))
     .toEqual([["r_1", "user"], ["r_2", "assistant"], ["r_4", "assistant"]]);
 });
+
+it("tells agents how to open the room files in live and historical context", () => {
+  const rows = [event(1, "Alice", "@pilot Check the files", {
+    mentions: ["pilot"],
+    attachments: [
+      { fileId: "file-1", filename: "pears.png", mimeType: "image/png" },
+      { fileId: "file-2", filename: "notes.md", mimeType: "text/markdown" },
+    ],
+  })];
+  const text = "@pilot Check the files\nAttachments (room files): pears.png [fileId file-1], notes.md [fileId file-2]. Open them with room_file_read.";
+  expect(roomInput(rows, "pilot")?.content).toBe("[from Alice via web]\n" + text);
+  expect(roomHandoffTranscript(rows, "pilot")[0]?.text).toBe(text);
+  expect(roomRenewalTranscript(rows, "pilot", 2)[0]?.text).toBe(text);
+});

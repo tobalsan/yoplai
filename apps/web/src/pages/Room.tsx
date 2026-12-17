@@ -4,13 +4,14 @@ import type { FeedItem, FeedWindow } from "@mage/shared/types";
 import { getDurableMode, useDurableMode } from "../api/durable-mode";
 import { subscribeToRoomFeed } from "../api/feed";
 import { archiveRoom, fetchRoom, fetchRoomFeed, fetchRoomFiles, fetchRoomMessage, fetchRoomRecipients, markRoomRead, postRoomMessage,
-  roomAgentMention, roomHref, saveRoomSharing, uploadRoomFile, type RoomRef, type RoomScope, type RoomThread } from "../api/rooms";
+  roomAgentMention, roomFileHref, roomHref, saveRoomSharing, uploadRoomFile, type RoomRef, type RoomScope, type RoomThread } from "../api/rooms";
 import { RoomMessageContent, type RoomRunSelection } from "../components/rooms/MentionPill";
 import { RoomAgentAvatar, RoomFaces, RoomPersonAvatar } from "../components/rooms/RoomAgentAvatar";
 import { isSingleUser, useRequester } from "../lib/requester";
 import { PageToolbar } from "../components/PageToolbar";
 import { createAppViews } from "../components/chat/appViews";
 import { createFeedWindow, FEED_PAGE_SIZE } from "../components/chat/feed-window";
+import { UserImageThumbnails } from "../components/chat/UserImageThumbnails";
 import { createFeedDetails, FeedTranscript } from "../components/chat/FeedTranscript";
 import { DashboardAccessDialog } from "../components/DashboardAccessDialog";
 import { ChatSidePanel } from "../components/chat/ChatSidePanel";
@@ -22,7 +23,9 @@ import { impersonationStatus } from "../components/ImpersonationBanner";
 import { namesSentence } from "../lib/names-sentence";
 import { copyTranscriptCode } from "../components/chat/RunTranscript";
 import { RoomPanel } from "../components/rooms/RoomPanel";
-import { RoomComposer } from "../components/rooms/RoomComposer";
+import { createRoomDraft, RoomComposer } from "../components/rooms/RoomComposer";
+import { createChatAttachmentRuntime, type PendingFile } from "../lib/chat-runtime";
+import { createFileDrop } from "../components/chat/file-drop";
 import { Button } from "../components/ui/Button";
 import { refreshRooms, removeSidebarRoom, sidebarRooms } from "../lib/rooms";
 import { createRoomDirectory, type RoomAgentProfile } from "../lib/room-agents";
@@ -91,11 +94,19 @@ function RoomView(props: { room: RoomRef }) {
   };
   // The thread opened from each message, to show its link there and to offer no second thread.
   const threadAt = createMemo(() => new Map(roomThreads().flatMap((thread) => thread.fork ? [[thread.fork.messageId, thread] as const] : [])));
-  // Unsent text stays with its tab.
-  const unsent = new Map<string, string>();
-  // The thread a draft already created when its first message failed to post: a retry reuses it.
-  let startedByDraft: { id: string } | undefined;
-  createEffect(() => { if (!threads.hasDraft()) startedByDraft = undefined; });
+  // Each pane keeps its own text and attachments when the user changes tabs.
+  function newDraft() {
+    return { text: createRoomDraft(), files: createChatAttachmentRuntime(), startedThread: undefined as { id: string } | undefined };
+  }
+  const unsent = new Map<string, ReturnType<typeof newDraft>>();
+  const uploaded = new WeakMap<PendingFile, string>();
+  const [chatColumn, setChatColumn] = createSignal<HTMLElement>();
+  onCleanup(() => { for (const draft of unsent.values()) draft.files.clearFiles(); });
+  createEffect(() => {
+    if (threads.hasDraft()) return;
+    unsent.get("draft")?.files.clearFiles();
+    unsent.delete("draft");
+  });
   // A tab the member closed here is no news. A thread that closes under the view (idle sweep, another member) is.
   const closedHere = new Set<string>();
   const barThreads = { ...threads, async close(thread: Parameters<typeof threads.close>[0]) {
@@ -174,6 +185,26 @@ function RoomView(props: { room: RoomRef }) {
       else showToast("Files added to the room.", "success");
     } finally { setUploading(false); }
   }
+  async function sendWithFiles(scope: () => RoomScope | Promise<RoomScope>, id: string, message: string, selected: PendingFile[]) {
+    const results = await Promise.allSettled(selected.map(async (item) => {
+      const fileId = uploaded.get(item) ?? (await uploadRoomFile(room, item.file)).id;
+      uploaded.set(item, fileId);
+      return { fileId };
+    }));
+    const failed = selected.filter((_, index) => results[index]?.status === "rejected");
+    if (failed.length) {
+      if (failed.length < selected.length) void refreshFiles();
+      const error = "Could not upload " + failed.map(({ name }) => name).join(", ") + ".";
+      showToast(error, "error");
+      throw new Error(error);
+    }
+    const attachments = results.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
+    const target = await scope();
+    await postRoomMessage(target, id, message, attachments.length ? attachments : undefined);
+    if (attachments.length) void refreshFiles();
+    return target;
+  }
+
   let stopFeed: (() => void) | undefined;
   let insertMention: ((agent: RoomAgentProfile) => void) | undefined;
   let read = 0;
@@ -272,33 +303,46 @@ function RoomView(props: { room: RoomRef }) {
     </Show>
     <Show when={detail()} fallback={<Show when={!detailError()}><p role="status">Loading room…</p></Show>}>
       {(context) => <div class="chat-view hero-sent room-view">
-        <main class="chat-main">
+        <main class="chat-main" ref={setChatColumn}>
           <DurableThreadTabs threads={barThreads} />
           <Show when={paneKey()} keyed
             fallback={<p role="status" class="room-thread-loading">Loading thread…</p>}>{(_generation) => {
             const threadId = untrack(() => { const current = pane(); return current === "room" || current === "draft" ? undefined : current; });
             const paneName = untrack(pane);
             const scope: RoomScope = { ...room, threadId };
+            const draft = unsent.get(paneName) ?? newDraft();
+            unsent.set(paneName, draft);
+            const drop = createFileDrop({
+              root: chatColumn,
+              canAttach: () => !context().archived && (profiles().length > 0 || context().hasAgents === true) &&
+                !impersonationStatus()?.active && !draft.files.uploadingFiles(),
+              refusal: () => draft.files.uploadingFiles() ? "Wait for the current upload to finish before attaching files." : "",
+              onFiles: draft.files.attachFiles,
+              onRefusal: draft.files.setUploadError,
+              composerSelector: ".room-comp-wrap",
+            });
+            const historyDrop = () => drop.isFileDragActive() && drop.activeDropZone() === "history";
             if (paneName === "draft") {
               // An empty draft has no agents at work.
               setRoomStatus({});
               return <>
-              <div class="chat-body room-body"><div class="messages room-messages" aria-label="New thread" /></div>
+              <div class="chat-body room-body"><div class="messages room-messages" classList={{ "drop-target": historyDrop() }} aria-label="New thread" /></div>
               <Show when={!context().archived} fallback={archivedNotice(context())}>
-              <RoomComposer agents={profiles()} hasAgents={context().hasAgents} roomName={context().name} uploading={false}
-                placeholder={"Start a thread in " + context().name} initialText={unsent.get(paneName)} onTextChange={(text) => unsent.set(paneName, text)}
+              <RoomComposer agents={profiles()} hasAgents={context().hasAgents} roomName={context().name} files={draft.files} draft={draft.text} drop={drop}
+                placeholder={"Start a thread in " + context().name}
                 registerInsert={(insert) => { insertMention = insert; }}
-                onSend={async (message, id) => {
-                  if (!startedByDraft) {
+                onSend={async (message, id, selected) => {
+                  const target = await sendWithFiles(async () => {
+                    if (lifetime.signal.aborted || unsent.get(paneName) !== draft) throw new Error("The draft was closed.");
                     let failure = "";
-                    startedByDraft = await threads.createFromDraft((error) => { failure = error; });
-                    if (!startedByDraft) throw new Error(failure || "Could not start the thread.");
+                    draft.startedThread ??= await threads.createFromDraft((error) => { failure = error; });
+                    if (!draft.startedThread) throw new Error(failure || "Could not start the thread.");
+                    return { ...room, threadId: draft.startedThread.id };
+                  }, id, message, selected);
+                  if (unsent.get(paneName) === draft) {
+                    if (threads.draftActive()) threads.select(target.threadId);
+                    threads.closeDraft();
                   }
-                  // A failed post leaves the draft and its text for a retry, without a second thread.
-                  await postRoomMessage({ ...room, threadId: startedByDraft.id }, id, message);
-                  unsent.delete(paneName);
-                  threads.select(startedByDraft.id);
-                  threads.closeDraft();
                   threads.refresh(true);
                 }} />
               </Show>
@@ -415,7 +459,7 @@ function RoomView(props: { room: RoomRef }) {
             const reveal = createScrollReveal();
             return <>
               <div class="chat-body room-body">
-                <div class="messages room-messages" classList={{ scrolling: reveal.scrolling() }} ref={scroller} aria-label={threadId ? "Thread feed" : "Room feed"} onClick={(event) => void copyTranscriptCode(event)}
+                <div class="messages room-messages" classList={{ scrolling: reveal.scrolling(), "drop-target": historyDrop() }} ref={scroller} aria-label={threadId ? "Thread feed" : "Room feed"} onClick={(event) => void copyTranscriptCode(event)}
                   onScroll={(event) => {
                     reveal.onScroll();
                     if (scrollFrame) return;
@@ -447,8 +491,14 @@ function RoomView(props: { room: RoomRef }) {
                           name: profiles().find((agent) => agent.id === request().agentId)?.name ?? request().agentId })}>
                         <i class="fa-solid fa-list-ul" aria-hidden="true" />
                       </button>}</Show>}
-                    userContent={(item) => <RoomMessageContent room={scope} item={item()} agents={profiles()}
-                      status={feed.roomStatus()} viewerId={viewerId()} owner={context().role === "owner"} onOpenRun={setPanel} />} />
+                    resolveUserAttachmentUrl={(file) => roomFileHref(room, file.fileId!)}
+                    userContent={(item, images) => <>
+                      <UserImageThumbnails images={images.thumbs()} onError={images.fail} resolveUrl={images.resolveUrl} />
+                      <Show when={images.text()}>
+                        {(text) => <RoomMessageContent room={scope} item={item()} text={text()} agents={profiles()}
+                          status={feed.roomStatus()} viewerId={viewerId()} owner={context().role === "owner"} onOpenRun={setPanel} />}
+                      </Show>
+                    </>} />
                   <Show when={feed.status() === "error"}>
                     <Button onClick={() => setAttempt((value) => value + 1)}>Retry</Button>
                   </Show>
@@ -490,12 +540,12 @@ function RoomView(props: { room: RoomRef }) {
                 </div>
               </div>
               <Show when={!context().archived} fallback={archivedNotice(context())}>
-              <RoomComposer agents={profiles()} hasAgents={context().hasAgents} roomName={context().name} uploading={uploading()} registerInsert={(insert) => { insertMention = insert; }}
+              <RoomComposer agents={profiles()} hasAgents={context().hasAgents} roomName={context().name} files={draft.files} draft={draft.text} drop={drop} registerInsert={(insert) => { insertMention = insert; }}
                 registerReply={(reply) => { replyToAgent = reply; }}
-                placeholder={threadId ? "Reply in thread" : undefined} initialText={unsent.get(paneName)} onTextChange={(text) => unsent.set(paneName, text)}
-                onAttach={threadId ? undefined : () => input.click()} onAddAgent={context().role === "owner" ? () => setPanel("room") : undefined}
-                onSend={async (message, id) => {
-                  await postRoomMessage(scope, id, message);
+                placeholder={threadId ? "Reply in thread" : undefined}
+                onAddAgent={context().role === "owner" ? () => setPanel("room") : undefined}
+                onSend={async (message, id, selected) => {
+                  await sendWithFiles(() => scope, id, message, selected);
                   if (threadId) threads.refresh(true);
                   if (!connected && !feedLifetime.signal.aborted && !feed.lost()) {
                     feed.disconnected();

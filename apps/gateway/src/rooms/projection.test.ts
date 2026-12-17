@@ -28,3 +28,15 @@ it("projects the stored tool-call count of an agent answer, defaulting to 0", ()
   expect(projectRoomMessage({ ...row, ref: { conversationId: 1, answerId: 9, toolCalls: 3 } })).toMatchObject({ toolCallCount: 3 });
   expect(projectRoomMessage({ ...row, ref: { conversationId: 1, answerId: 9 } })).toMatchObject({ toolCallCount: 0 });
 });
+
+it("projects room file references and their filenames in the feed", () => {
+  expect(projectRoomMessage({
+    id: "r_6", roomId: "orchard", seq: 6, producerId: "web:fixture:files",
+    authorId: "fixture", authorName: "Alice", audience: "room:orchard",
+    text: "See the harvest", timestamp: 1234,
+    attachments: [{ fileId: "file-1", filename: "pears.png", mimeType: "image/png" }],
+  })).toMatchObject({
+    text: "See the harvest\n\nAttachments: pears.png",
+    attachments: [{ fileId: "file-1", filename: "pears.png", mimeType: "image/png" }],
+  });
+});

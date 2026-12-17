@@ -1,3 +1,5 @@
+import { createFileDrop } from "./chat/file-drop";
+import { PendingAttachments } from "./chat/PendingAttachments";
 import { DURABLE_MAIN_SESSION_ID, isDurableChatId, targetsDurableMain } from "@mage/shared/types";
 import { AgentSettingsSidebar } from "./agent-management/AgentSettingsSidebar";
 import { createDiscardPrompt } from "./agent-management/discard";
@@ -132,7 +134,6 @@ const HERO_ONE_LINERS = [
 const pickHeroOneLiner = () =>
   HERO_ONE_LINERS[Math.floor(Math.random() * HERO_ONE_LINERS.length)];
 
-type DropZone = "history" | "composer" | "attach";
 
 export { ThinkingLine } from "./chat/ChatBlocks";
 
@@ -311,10 +312,6 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
   // The gateway of a captured dashboard comes from the resolved agent, never from an ID suffix or a tool result.
   const chatGateway = () => (agent.loading || agent.error ? undefined : agent()?.gateway);
   const [durableSendNotice, setDurableSendNotice] = createSignal<{ scope: string; message: string }>();
-  const [isFileDragActive, setIsFileDragActive] = createSignal(false);
-  const [activeDropZone, setActiveDropZone] = createSignal<DropZone | null>(
-    null
-  );
   const [searchParams, setSearchParams] = useSearchParams();
   const sessionKey = () => getSessionKey(params.agentId);
   const durableMain = createMemo(() => agent()?.id === params.agentId && modeEnabled() &&
@@ -450,7 +447,6 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
   const setInput = (text: string) => composer().setText(text);
   const pendingFiles = () => composer().files.pendingFiles();
   const uploadingFiles = () => composer().files.uploadingFiles();
-  const uploadError = () => composer().files.uploadError();
   const setUploadError = (message: string) => composer().files.setUploadError(message);
   // The Draft tab belongs to this view, so a run visit disposes it just like closing the tab.
   createEffect(on(() => threads.hasDraft() ? draftScope() : undefined, (scope) => {
@@ -794,7 +790,6 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
   let messagesContainerRef: HTMLDivElement | undefined;
   let textareaRef: HTMLTextAreaElement | undefined;
   let fileInputRef: HTMLInputElement | undefined;
-  let fileDragDepth = 0;
 
   const showThinkingLevel = () => agent()?.authMode === "oauth" && canUseFullView();
 
@@ -1029,30 +1024,6 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
     return "";
   };
 
-  const isFileDragEvent = (event: DragEvent) =>
-    Array.from(event.dataTransfer?.types ?? []).includes("Files");
-
-  const getDropZone = (target: EventTarget | null): DropZone | null => {
-    const element = target instanceof Element ? target : null;
-    if (!element) return null;
-    if (element.closest(".attach-btn")) return "attach";
-    if (element.closest(".input-pill") || element.closest(".input-area")) {
-      return "composer";
-    }
-    if (element.closest(".messages")) return "history";
-    return null;
-  };
-
-  const resetFileDragState = () => {
-    fileDragDepth = 0;
-    setIsFileDragActive(false);
-    setActiveDropZone(null);
-  };
-
-  const updateDropZoneFromEvent = (event: DragEvent) => {
-    setActiveDropZone(getDropZone(event.target));
-  };
-
   const resizeTextarea = () => {
     if (!textareaRef) return;
     textareaRef.style.height = "auto";
@@ -1072,7 +1043,14 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
 
   const clearPendingFiles = () => composer().files.clearFiles();
   const addPendingFiles = (files: FileList | File[]) => composer().files.attachFiles(files);
-  const removePendingFile = (id: string) => composer().files.removeFile(id);
+  const drop = createFileDrop({
+    root: () => chatViewRef,
+    canAttach: canAttachFiles,
+    refusal: getFileDropError,
+    onFiles: addPendingFiles,
+    onRefusal: setUploadError,
+  });
+  const { isFileDragActive, activeDropZone } = drop;
 
   createEffect(() => {
     const window = feed();
@@ -1095,69 +1073,6 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
 
   onCleanup(() => {
     if (autoScrollFrame !== undefined) cancelAnimationFrame(autoScrollFrame);
-    resetFileDragState();
-  });
-
-  createEffect(() => {
-    if (canAttachFiles()) return;
-    resetFileDragState();
-  });
-
-  createEffect(() => {
-    const root = chatViewRef;
-    if (!root) return;
-
-    const handleRootDragEnter = (event: Event) => {
-      const dragEvent = event as DragEvent;
-      if (!isFileDragEvent(dragEvent) || !canAttachFiles()) return;
-      dragEvent.preventDefault();
-      fileDragDepth += 1;
-      setIsFileDragActive(true);
-      updateDropZoneFromEvent(dragEvent);
-    };
-
-    const handleRootDragOver = (event: Event) => {
-      const dragEvent = event as DragEvent;
-      if (!isFileDragEvent(dragEvent)) return;
-      if (!canAttachFiles()) return;
-      dragEvent.preventDefault();
-      if (dragEvent.dataTransfer) dragEvent.dataTransfer.dropEffect = "copy";
-      setIsFileDragActive(true);
-      updateDropZoneFromEvent(dragEvent);
-    };
-
-    const handleRootDragLeave = (event: Event) => {
-      const dragEvent = event as DragEvent;
-      if (!isFileDragEvent(dragEvent) || fileDragDepth === 0) return;
-      fileDragDepth = Math.max(0, fileDragDepth - 1);
-      if (fileDragDepth === 0) resetFileDragState();
-    };
-
-    const handleRootDrop = (event: Event) => {
-      const dragEvent = event as DragEvent;
-      if (!isFileDragEvent(dragEvent)) return;
-      dragEvent.preventDefault();
-      const files = dragEvent.dataTransfer?.files;
-      const dropError = getFileDropError();
-      resetFileDragState();
-      if (dropError) {
-        setUploadError(dropError);
-        return;
-      }
-      if (!files || files.length === 0) return;
-      addPendingFiles(files);
-    };
-
-    root.addEventListener("dragenter", handleRootDragEnter, true);
-    root.addEventListener("dragover", handleRootDragOver, true);
-    root.addEventListener("dragleave", handleRootDragLeave, true);
-    root.addEventListener("drop", handleRootDrop, true);
-    onCleanup(() => {
-      root.removeEventListener("dragenter", handleRootDragEnter, true);
-      root.removeEventListener("dragover", handleRootDragOver, true);
-      root.removeEventListener("dragleave", handleRootDragLeave, true);
-      root.removeEventListener("drop", handleRootDrop, true);
-    });
   });
 
   const threadSendRetries = new Map<string, { text: string; fileKey?: string; id: string }>();
@@ -1385,16 +1300,6 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
     if (result.error) setUploadError(result.error);
     if (result.status === "already_finished") showToast("Run already finished.");
   };
-
-  const fileDropHint = createMemo(() => {
-    if (!isFileDragActive()) return "";
-    if (activeDropZone() === "history") return "Drop files into the chat.";
-    if (activeDropZone() === "composer") {
-      return "Drop files to attach them to your next message.";
-    }
-    if (activeDropZone() === "attach") return "Drop files on + to attach.";
-    return "Drop files to attach them.";
-  });
 
   const startFreshChat = (agentId: string) => {
     appViews.close();
@@ -1697,40 +1602,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
         <Show when={feedChat()?.subagents} keyed>{(chat) =>
           <SubagentRunningStrip chat={chat} onShow={(id) => void jumpToSubagentDispatch(id)} />
         }</Show>
-        <Show when={isFileDragActive()}>
-        <div class="drop-banner">{fileDropHint()}</div>
-      </Show>
-      <Show when={uploadError() || durableSendError()}>
-        {(error) => <div class="upload-error">{error()}</div>}
-      </Show>
-      <Show when={pendingFiles().length > 0}>
-        <div class="pending-attachments">
-          <For each={pendingFiles()}>
-            {(item) => (
-              <div class="attachment-pill">
-                <Show when={item.previewUrl}>
-                  {(url) => <img class="attachment-thumb" src={url()} alt="" />}
-                </Show>
-                <span class="attachment-name" title={item.name}>
-                  {item.name}
-                </span>
-                <button
-                  type="button"
-                  class="attachment-remove"
-                  aria-label={`Remove ${item.name}`}
-                  disabled={uploadingFiles()}
-                  onClick={() => removePendingFile(item.id)}
-                >
-                  x
-                </button>
-              </div>
-            )}
-          </For>
-          <Show when={uploadingFiles()}>
-            <span class="uploading-label">Uploading...</span>
-          </Show>
-        </div>
-      </Show>
+        <PendingAttachments files={composer().files} drop={drop} error={durableSendError()} />
 
       <Show when={annotations.notes().length > 0}>
         <ul class="annotation-notes" aria-label="Dashboard notes">

@@ -4,6 +4,10 @@ import { roomAgentMention } from "../../api/rooms";
 import type { RoomAgentProfile } from "../../lib/room-agents";
 import { Button } from "../ui/Button";
 import { RoomAgentAvatar } from "./RoomAgentAvatar";
+import { FILE_INPUT_ACCEPT } from "../../lib/attachments";
+import type { createChatAttachmentRuntime, PendingFile } from "../../lib/chat-runtime";
+import { PendingAttachments } from "../chat/PendingAttachments";
+import type { createFileDrop } from "../chat/file-drop";
 import "./RoomComposer.css";
 
 const rowHeight = 44;
@@ -23,22 +27,27 @@ function Name(props: { text: string; typed: string }) {
   </Show>;
 }
 
+export function createRoomDraft() {
+  const [text, setText] = createSignal("");
+  const draft: { text: typeof text; setText: typeof setText; attempt?: { text: string; fileKey: string; id: string } } = { text, setText };
+  return draft;
+}
+
 export function RoomComposer(props: {
   agents: RoomAgentProfile[];
   hasAgents?: boolean;
   registerInsert: (insert: (agent: RoomAgentProfile) => void) => void;
   registerReply?: (reply: (agent: RoomAgentProfile) => void) => void;
-  onSend: (text: string, clientSendId: string) => Promise<void>;
-  /** Without it the composer offers no attach button (threads take no attachments). */
-  onAttach?: () => void;
-  uploading: boolean;
+  onSend: (text: string, clientSendId: string, files: PendingFile[]) => Promise<void>;
+  files: ReturnType<typeof createChatAttachmentRuntime>;
+  drop?: ReturnType<typeof createFileDrop>;
   roomName: string;
   placeholder?: string;
-  /** Unsent text to start with, and a way to keep it when the view switches to another thread. */
-  initialText?: string;
-  onTextChange?: (text: string) => void;
+  draft?: ReturnType<typeof createRoomDraft>;
   onAddAgent?: () => void;
 }) {
+  const attachments = props.files;
+  let fileInput!: HTMLInputElement;
   let textarea!: HTMLTextAreaElement;
   let field!: HTMLDivElement;
   let mirror: HTMLDivElement | undefined;
@@ -46,14 +55,14 @@ export function RoomComposer(props: {
   let list: HTMLDivElement | undefined;
   let measure!: HTMLSpanElement;
   const listId = createUniqueId();
-  const [message, setMessage] = createSignal(props.initialText ?? "");
-  createEffect(() => props.onTextChange?.(message()));
+  const unsent = props.draft ?? createRoomDraft();
+  const { text: message, setText: setMessage } = unsent;
   const [composing, setComposing] = createSignal(false);
   const [freshMention, setFreshMention] = createSignal("");
   const [cursor, setCursor] = createSignal(0);
   const [picking, setPicking] = createSignal(false);
   const [highlighted, setHighlighted] = createSignal(0);
-  const [sending, setSending] = createSignal(false);
+  const sending = () => attachments.uploadingFiles();
   const [error, setError] = createSignal("");
   const canSend = () => props.agents.length > 0 || props.hasAgents === true;
   const agentIds = createMemo(() => props.agents.map((agent) => agent.id));
@@ -68,7 +77,6 @@ export function RoomComposer(props: {
     return { mentions, tail: text.slice(end) };
   });
   const paintingMentions = () => draft().mentions.length > 0 && !composing();
-  let attempt: { text: string; id: string } | undefined;
   const token = () => message().slice(0, cursor()).match(/(?<!\w)@([A-Za-z0-9_-]*)$/);
   const query = () => token()?.[1] ?? "";
   const options = createMemo(() => {
@@ -145,18 +153,24 @@ export function RoomComposer(props: {
   async function send(event: SubmitEvent) {
     event.preventDefault();
     const text = message().trim();
-    if (!text || sending() || !canSend()) return;
-    if (attempt?.text !== text) attempt = { text, id: crypto.randomUUID() };
-    setSending(true);
+    const files = attachments.pendingFiles();
+    if ((!text && !files.length) || sending() || !canSend()) return;
+    const fileKey = files.map(({ id }) => id).join(",");
+    const previous = unsent.attempt;
+    const attempt = previous?.text === text && previous.fileKey === fileKey ? previous : { text, fileKey, id: crypto.randomUUID() };
+    unsent.attempt = attempt;
+    attachments.setUploadingFiles(true);
+    attachments.setUploadError("");
     setError("");
     try {
-      await props.onSend(text, attempt.id);
+      await props.onSend(text || "Attached file(s).", attempt.id, files);
+      attachments.clearFiles();
       if (message().trim() === text) setMessage("");
       setPicking(false);
-      attempt = undefined;
+      unsent.attempt = undefined;
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not send message.");
-    } finally { setSending(false); }
+    } finally { attachments.setUploadingFiles(false); }
   }
 
   function keydown(event: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) {
@@ -188,7 +202,16 @@ export function RoomComposer(props: {
         <Button onClick={props.onAddAgent}>Add an agent to start</Button>
       </Show>
     }>
-      <div class="room-comp" ref={pill}>
+      <PendingAttachments files={attachments} drop={props.drop} />
+      <input type="file" ref={fileInput} hidden multiple accept={FILE_INPUT_ACCEPT} aria-label="Choose attachments"
+        disabled={sending()} onChange={(event) => {
+          if (!sending() && event.currentTarget.files?.length) attachments.attachFiles(event.currentTarget.files);
+          event.currentTarget.value = "";
+        }} />
+      <div class="room-comp" ref={pill} classList={{ "drop-target": props.drop?.activeDropZone() === "composer" }}>
+        <Show when={props.drop?.activeDropZone() === "composer"}>
+          <div class="input-drop-hint">Drop files to attach</div>
+        </Show>
         <span class="room-comp-measure" ref={measure} aria-hidden="true" />
         <Show when={open()}>
           <div ref={list} id={listId} class="room-comp-menu" role="listbox" aria-label="Agents in this room"
@@ -209,11 +232,10 @@ export function RoomComposer(props: {
             }</For>
           </div>
         </Show>
-        <Show when={props.onAttach}>
-          <button type="button" class="room-comp-icon" aria-label="Attach files" onClick={props.onAttach} disabled={props.uploading}>
-            <i class="fa-solid fa-paperclip" aria-hidden="true" />
-          </button>
-        </Show>
+        <button type="button" class="room-comp-icon attach-btn" aria-label="Attach files" onClick={() => fileInput.click()}
+          classList={{ "drop-target": props.drop?.activeDropZone() === "attach" }} disabled={sending()}>
+          <i class="fa-solid fa-paperclip" aria-hidden="true" />
+        </button>
         <div class="room-comp-field" ref={field} classList={{ "room-comp-painted": paintingMentions() }}>
           <Show when={draft().mentions.length > 0}>
             <div class="room-comp-mirror" ref={mirror} aria-hidden="true">
@@ -243,7 +265,7 @@ export function RoomComposer(props: {
             onBlur={() => setPicking(false)}
             onKeyDown={keydown} />
         </div>
-        <button type="submit" class="room-comp-icon" aria-label="Send" disabled={!message().trim() || sending()}>
+        <button type="submit" class="room-comp-icon" aria-label="Send" disabled={sending() || (!message().trim() && !attachments.pendingFiles().length)}>
           <i class={sending() ? "fa-solid fa-spinner fa-spin" : "fa-solid fa-arrow-right"} aria-hidden="true" />
         </button>
       </div>
@@ -251,7 +273,6 @@ export function RoomComposer(props: {
         <p class="room-comp-hint">Agents only reply when you @mention them. Everything else is context they read.</p>
       </Show>
     </Show>
-    <Show when={props.uploading}><p class="room-comp-note" role="status">Uploading files…</p></Show>
     <Show when={error()}><p class="room-comp-note room-comp-error" role="alert">{error()}</p></Show>
   </form>;
 }

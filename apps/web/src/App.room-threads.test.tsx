@@ -420,7 +420,7 @@ it("keeps each tab's unsent text", async () => {
   fireEvent.click(page.getByRole("tab", { name: "Crate sizes" }));
   await waitFor(() => expect(composer().placeholder).toBe("Reply in thread"));
   expect(composer().value).toBe("");
-  expect(page.queryByRole("button", { name: "Attach files" })).toBeNull();
+  expect(page.getByRole("button", { name: "Attach files" })).toBeTruthy();
   fireEvent.input(composer(), { target: { value: "thread draft" } });
   fireEvent.click(page.getByRole("tab", { name: "Room" }));
   await waitFor(() => expect(composer().value).toBe("room draft"));
@@ -536,4 +536,86 @@ it("retries a draft's first message in the thread it already created, even after
   fireEvent.click(page.getByRole("button", { name: "Send" }));
   await waitFor(() => expect(posts).toHaveLength(2));
   expect(created).toBe(1);
+});
+
+it("keeps a failed draft and retries only the failed upload before creating its thread", async () => {
+  const uploads: string[] = [];
+  const posts: unknown[] = [];
+  let started = 0;
+  let offline = true;
+  routes((url, init) => {
+    if (url === path + "/files" && init?.method === "POST") {
+      const file = (init.body as FormData).get("file") as File;
+      uploads.push(file.name);
+      if (offline && file.name === "notes.txt") return Response.json({ error: "Offline" }, { status: 503 });
+      return Response.json({ id: file.name === "notes.txt" ? "notes-id" : "plan-id" }, { status: 201 });
+    }
+    if (url === path + "/files") return Response.json({ items: [] });
+    if (url === path + "/threads" && init?.method === "POST") {
+      started++;
+      return Response.json(thread("th_9"), { status: 201 });
+    }
+    if (url === path + "/threads/th_9/messages") {
+      const { message, attachments } = body(init);
+      posts.push({ message, attachments });
+      return Response.json({ id: "t_1", seq: 1, duplicate: false });
+    }
+  });
+  dispose = render(() => <App />, root);
+  const page = within(root);
+  fireEvent.click(await page.findByRole("button", { name: "New thread" }));
+  const message = () => page.getByRole<HTMLTextAreaElement>("combobox", { name: "Message" });
+  fireEvent.input(message(), { target: { value: "Review these files" } });
+  fireEvent.change(page.getByLabelText("Choose attachments"), { target: { files: [
+    new File(["plan"], "plan.txt", { type: "text/plain" }),
+    new File(["notes"], "notes.txt", { type: "text/plain" }),
+  ] } });
+  fireEvent.click(page.getByRole("button", { name: "Send" }));
+  expect(await page.findByText("Could not upload notes.txt.", { selector: ".room-comp-error" })).toBeTruthy();
+  expect(started).toBe(0);
+  expect(posts).toEqual([]);
+
+  fireEvent.click(page.getByRole("tab", { name: "Room" }));
+  expect(page.queryByRole("button", { name: "Remove plan.txt" })).toBeNull();
+  fireEvent.click(page.getByRole("tab", { name: "Draft" }));
+  expect(message().value).toBe("Review these files");
+  expect(page.getByRole("button", { name: "Remove plan.txt" })).toBeTruthy();
+  expect(page.getByRole("button", { name: "Remove notes.txt" })).toBeTruthy();
+
+  offline = false;
+  fireEvent.click(page.getByRole("button", { name: "Send" }));
+  await waitFor(() => expect(posts).toEqual([
+    { message: "Review these files", attachments: [{ fileId: "plan-id" }, { fileId: "notes-id" }] },
+  ]));
+  expect(uploads).toEqual(["plan.txt", "notes.txt", "notes.txt"]);
+  expect(started).toBe(1);
+});
+
+it("does not start a discarded draft after its upload finishes", async () => {
+  let completeUpload!: (response: Response) => void;
+  let threadStarts = 0;
+  routes((url, init) => {
+    if (url === path + "/files" && init?.method === "POST") {
+      return new Promise((resolve) => { completeUpload = resolve; });
+    }
+    if (url === path + "/threads" && init?.method === "POST") {
+      threadStarts++;
+      return Response.json(thread("th_9"), { status: 201 });
+    }
+  });
+  dispose = render(() => <App />, root);
+  const page = within(root);
+  fireEvent.click(await page.findByRole("button", { name: "New thread" }));
+  fireEvent.change(page.getByLabelText("Choose attachments"), { target: { files: [
+    new File(["discarded"], "discarded.txt", { type: "text/plain" }),
+  ] } });
+  fireEvent.click(page.getByRole("button", { name: "Send" }));
+  await page.findByText("Uploading...", { exact: true });
+  fireEvent.click(page.getByRole("button", { name: "Close draft" }));
+  fireEvent.click(page.getByRole("button", { name: "New thread" }));
+  expect(page.queryByRole("button", { name: "Remove discarded.txt" })).toBeNull();
+  completeUpload(Response.json({ id: "discarded-id" }, { status: 201 }));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(threadStarts).toBe(0);
+  expect(page.getByPlaceholderText("Start a thread in Orchard")).toBeTruthy();
 });

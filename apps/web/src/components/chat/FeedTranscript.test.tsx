@@ -7,6 +7,7 @@ import { RunViewer } from "./RunViewer";
 import type { FeedDetail, FeedItem, FeedLive, FeedPart, FeedToolCall } from "@mage/shared/types";
 import type { HistoryViewMode } from "../../api/types";
 import { createFeedDetails, FeedTranscript, feedAppViewCalls } from "./FeedTranscript";
+import { UserImageThumbnails } from "./UserImageThumbnails";
 import { createFeedWindow } from "./feed-window";
 import { createAppViews, viewKey } from "./appViews";
 import { createChatSubagents } from "./chat-subagents";
@@ -740,4 +741,24 @@ it("shows a room completion with a status and duration and no disclosure control
   expect(root.textContent).toContain("Subagent North tally failed");
   expect(root.textContent).toContain("0m 12s");
   expect(queryByRole(root, "button", { name: /north tally|copy run id/i })).toBeNull();
+});
+
+it("gives a custom user row the room thumbnails followed by its caption and document names", () => {
+  const chat = mount(async () => { throw new Error("no stored detail"); }, "simple", true, {
+    resolveUserAttachmentUrl: (image) => "/api/rooms/orchard/files/" + image.fileId,
+    userContent: (_item, images) => <>
+      <UserImageThumbnails images={images?.thumbs() ?? []} onError={(file) => images?.fail(file)}
+        resolveUrl={images?.resolveUrl} />
+      <p>{images?.text() ?? _item().text}</p>
+    </>,
+  });
+  chat.frame([sent("Check the orchard.\n\nAttachments: tree.png, notes.md", [
+    { fileId: "room-tree", filename: "tree.png", mimeType: "image/png" },
+    { fileId: "room-notes", filename: "notes.md", mimeType: "text/markdown" },
+  ])]);
+  const image = getByRole(root, "img", { name: "tree.png" });
+  expect(image.getAttribute("src")).toBe("/api/rooms/orchard/files/room-tree");
+  expectOrder(image, getByText(root, "Check the orchard. Attachments: notes.md"));
+  fireEvent.error(image);
+  expect(getByText(root, "Check the orchard. Attachments: tree.png, notes.md")).toBeTruthy();
 });
