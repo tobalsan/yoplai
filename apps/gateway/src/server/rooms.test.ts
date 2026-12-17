@@ -551,3 +551,59 @@ it("adds archiving to a rooms database created before it existed", async () => {
     await gateway.close();
   }
 });
+
+it("posts only this room's uploaded files and preserves the stored names after deletion", async () => {
+  const gateway = await startDurableTestGateway({ enableDurableMode: false });
+  try {
+    const room = "/api/rooms/" + (await createProject(gateway, "local", "Orchard")).id;
+    const other = "/api/rooms/" + (await createProject(gateway, "local", "Other")).id;
+    const upload = new FormData();
+    upload.set("file", new File(["Pear forecast"], "brief.txt", { type: "text/plain" }));
+    const response = await gateway.request("local", room + "/files", { method: "POST", body: upload });
+    expect(response.status).toBe(201);
+    const { id } = await response.json() as { id: string };
+    const post = (scope: string, fileId: string) => gateway.request("local", scope + "/messages", jsonPost({
+      clientSendId: "harvest-file", message: "Forecast", attachments: [{ fileId, filename: "wrong.txt", mimeType: "image/png" }],
+    }));
+    expect((await post(room, "missing")).status).toBe(400);
+    expect((await post(other, id)).status).toBe(400);
+    expect((await post(room, id)).status).toBe(200);
+    expect((await gateway.request("local", room + "/files/" + id, { method: "DELETE" })).status).toBe(200);
+    await gateway.restart();
+    expect(await (await gateway.request("local", room + "/feed")).json()).toMatchObject({
+      items: [{ text: "Forecast\n\nAttachments: brief.txt", attachments: [{ fileId: id, filename: "brief.txt", mimeType: "text/plain" }] }],
+    });
+  } finally {
+    await gateway.close();
+  }
+});
+
+it("opens a legacy room and thread log without attachment metadata", async () => {
+  const gateway = await startDurableTestGateway({ enableDurableMode: false });
+  try {
+    const room = "/api/rooms/" + (await createProject(gateway, "local", "Orchard")).id;
+    const send = (scope: string, clientSendId: string, message: string) =>
+      gateway.request("local", scope + "/messages", jsonPost({ clientSendId, message }));
+    expect((await send(room, "old-room", "Old room note")).status).toBe(200);
+    const created = await gateway.request("local", room + "/threads", jsonPost({}));
+    expect(created.status).toBe(201);
+    const thread = room + "/threads/" + (await created.json() as { id: string }).id;
+    expect((await send(thread, "old-thread", "Old thread note")).status).toBe(200);
+    const db = new Database(path.join(gateway.home, "rooms.sqlite"));
+    try {
+      db.exec("ALTER TABLE room_log DROP COLUMN attachments; ALTER TABLE room_thread_log DROP COLUMN attachments;");
+    } finally {
+      db.close();
+    }
+    await gateway.restart();
+    for (const [scope, oldText] of [[room, "Old room note"], [thread, "Old thread note"]]) {
+      expect((await send(scope!, "new", "New note")).status).toBe(200);
+      const { items } = await (await gateway.request("local", scope + "/feed")).json() as {
+        items: { text: string; attachments?: unknown }[];
+      };
+      expect(items.map(({ text, attachments }) => [text, attachments])).toEqual([[oldText, undefined], ["New note", undefined]]);
+    }
+  } finally {
+    await gateway.close();
+  }
+});

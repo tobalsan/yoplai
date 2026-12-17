@@ -697,3 +697,33 @@ it("streams a thread feed over WebSocket with frames that name the room and the 
     await gateway.close();
   }
 }, 30_000);
+
+it("validates room file ownership and projects stored metadata in the thread feed", async () => {
+  const gateway = await startDurableTestGateway({ enableDurableMode: false });
+  try {
+    const room = await roomFor(gateway, "local");
+    const other = await roomFor(gateway, "local");
+    async function upload(scope: string, name: string) {
+      const body = new FormData();
+      body.set("file", new File(["Pear forecast"], name, { type: "text/plain" }));
+      const response = await gateway.request("local", scope + "/files", { method: "POST", body });
+      expect(response.status).toBe(201);
+      return (await response.json() as { id: string }).id;
+    }
+    const localId = await upload(room.path, "forecast.txt");
+    const foreignId = await upload(other.path, "foreign.txt");
+    const created = await post(gateway, "local", room.path + "/threads", {}, 201);
+    const thread = room.path + "/threads/" + created.id;
+    const message = (fileId: string) => ({
+      clientSendId: "file-send", message: "Forecast", attachments: [{ fileId }],
+    });
+    await post(gateway, "local", thread + "/messages", message("unknown"), 400);
+    await post(gateway, "local", thread + "/messages", message(foreignId), 400);
+    await post(gateway, "local", thread + "/messages", message(localId));
+    expect((await feed(gateway, "local", thread)).items).toMatchObject([
+      { text: "Forecast\n\nAttachments: forecast.txt", attachments: [{ fileId: localId, filename: "forecast.txt", mimeType: "text/plain" }] },
+    ]);
+  } finally {
+    await gateway.close();
+  }
+}, 20_000);

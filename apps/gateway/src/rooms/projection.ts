@@ -1,5 +1,7 @@
 import type { ChannelSurface, FeedItem, RoomMention, SubagentCompletion } from "@mage/shared";
 
+export type RoomMessageAttachment = { fileId: string; filename: string; mimeType: string };
+
 export type RoomMessage = {
   roomId: string;
   seq: number;
@@ -9,6 +11,7 @@ export type RoomMessage = {
   authorName: string;
   audience: string;
   text: string;
+  attachments?: RoomMessageAttachment[];
   timestamp: number;
   surface?: ChannelSurface | null;
   authorKind?: "user" | "agent" | "digest" | "subagent";
@@ -32,6 +35,9 @@ export function projectRoomMessage(row: RoomMessage): FeedItem {
   if (row.authorKind === "digest") {
     return { id, role: "user", text, timestamp, sender: row.authorName };
   }
-  return { id, role: "user", text, timestamp, sender: row.authorName, senderId: row.authorId, surface: row.surface ?? "web",
+  const attachments = row.attachments?.length ? row.attachments : undefined;
+  const body = attachments ? text + "\n\nAttachments: " + attachments.map((file) => file.filename).join(", ") : text;
+  return { id, role: "user", text: body, timestamp, sender: row.authorName, senderId: row.authorId, surface: row.surface ?? "web",
+    ...(attachments && { attachments }),
     ...(row.mentionStates?.length && { mentions: row.mentionStates }) };
 }

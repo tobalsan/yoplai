@@ -11,6 +11,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Added
 
+- Room members can attach files to messages in rooms and threads. The files appear in the conversation and in Room files, and mentioned agents can open them.
+
 - Preview HTML mockups in rooms with a Source toggle and open CSV exports as spreadsheet tables.
 
 - Async subagents can report privately to their parent in a room or room thread. The room shows a completion card and the parent’s follow-up. Upgrade linked gateways together to support the new room row.

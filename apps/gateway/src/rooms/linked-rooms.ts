@@ -41,6 +41,7 @@ const rowSchema = z.object({
   mentionStates: z.array(z.object({
     agentId: z.string(), state: z.enum(["received", "working", "ended", "replied"]), replyId: z.string().optional(),
   })).optional(),
+  attachments: z.array(z.object({ fileId: z.string(), filename: z.string(), mimeType: z.string() })).optional(),
   replyTo: z.array(z.string()).optional(),
 });
 const pullResult = z.object({ rows: z.array(rowSchema) });

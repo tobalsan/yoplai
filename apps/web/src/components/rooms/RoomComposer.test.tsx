@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { fireEvent, within } from "@testing-library/dom";
 import { render } from "solid-js/web";
+import { createChatAttachmentRuntime } from "../../lib/chat-runtime";
 import { RoomComposer } from "./RoomComposer";
 import type { RoomAgentProfile } from "../../lib/room-agents";
 
@@ -18,8 +19,8 @@ beforeEach(() => {
   root = document.createElement("div");
   document.body.append(root);
   onSend.mockClear();
-  dispose = render(() => <RoomComposer agents={agents} registerInsert={() => {}} onSend={onSend} onAttach={() => {}}
-    uploading={false} roomName="Tax" />, root);
+  dispose = render(() => <RoomComposer agents={agents} registerInsert={() => {}} onSend={onSend}
+    files={createChatAttachmentRuntime()} roomName="Tax" />, root);
 });
 afterEach(() => { dispose?.(); root.remove(); });
 
@@ -123,11 +124,10 @@ it("opens at input start and after a newline, not after a word char", () => {
 it("prepends the borrowed agent's mention, preserves the draft and focuses the end", () => {
   const iris = { id: "iris@remote", name: "Iris", wireId: "iris@remote", borrowed: true };
   let reply: ((agent: RoomAgentProfile) => void) | undefined;
-  const onTextChange = vi.fn();
   dispose?.();
   dispose = render(() => <RoomComposer agents={[iris]} registerInsert={() => {}}
-    registerReply={(action) => { reply = action; }} onTextChange={onTextChange}
-    onSend={onSend} uploading={false} roomName="Tax" />, root);
+    registerReply={(action) => { reply = action; }}
+    onSend={onSend} files={createChatAttachmentRuntime()} roomName="Tax" />, root);
 
   reply?.(iris);
   expect(box().value).toBe("@iris ");
@@ -139,7 +139,6 @@ it("prepends the borrowed agent's mention, preserves the draft and focuses the e
   expect(box().value).toBe("@iris please check @");
   expect(box().selectionStart).toBe(20);
   expect(menu()).toBeNull();
-  expect(onTextChange).toHaveBeenLastCalledWith("@iris please check @");
 
   type("please ask @IRIS", 3);
   box().blur();
@@ -155,10 +154,33 @@ it("paints only the mentions that can be delivered, preserving literal draft tex
     { id: "Ray", name: "Ray", wireId: "Ray" },
     { id: "ray", name: "ray", wireId: "ray" },
     { id: "iris@remote", name: "Iris", wireId: "iris@remote", borrowed: true },
-  ]} registerInsert={() => {}} onSend={onSend} uploading={false} roomName="Tax" />, root);
+  ]} registerInsert={() => {}} onSend={onSend} files={createChatAttachmentRuntime()} roomName="Tax" />, root);
 
   type("@Ray @ray @RAY @bob a@ray @IRIS <hello>\n");
   const highlights = Array.from(root.querySelectorAll(".room-comp-mention"));
   expect(highlights.map((span) => span.textContent)).toEqual(["@Ray", "@ray", "@IRIS"]);
   expect(highlights[0].parentElement?.textContent).toBe("@Ray @ray @RAY @bob a@ray @IRIS <hello>\n");
+});
+
+it("queues picked files, lets me remove them, and sends a file without text", async () => {
+  const ui = within(root);
+  const picker = vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => {});
+  try {
+    fireEvent.click(ui.getByRole("button", { name: "Attach files" }));
+    expect(picker).toHaveBeenCalledOnce();
+    const keep = new File(["Pear forecast"], "brief.txt", { type: "text/plain" });
+    fireEvent.change(ui.getByLabelText("Choose attachments"), { target: { files: [
+      keep, new File(["Discard"], "discard.txt", { type: "text/plain" }),
+    ] } });
+    expect(ui.getByText("brief.txt")).toBeTruthy();
+    expect(onSend).not.toHaveBeenCalled();
+    fireEvent.click(ui.getByRole("button", { name: "Remove discard.txt" }));
+    expect(ui.queryByText("discard.txt")).toBeNull();
+    fireEvent.click(ui.getByRole("button", { name: "Send" }));
+    await vi.waitFor(() => expect(onSend).toHaveBeenCalledWith(
+      "Attached file(s).", expect.any(String), [expect.objectContaining({ file: keep, name: "brief.txt" })],
+    ));
+  } finally {
+    picker.mockRestore();
+  }
 });

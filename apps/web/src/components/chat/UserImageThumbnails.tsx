@@ -5,6 +5,7 @@ import { ChatReadOnlyContext, FileAttachmentList, UserText } from "./ChatBlocks"
 import { Viewer, type ViewerItem } from "../viewer/Viewer";
 import "./UserImageThumbnails.css";
 
+export type UserAttachmentUrl = (file: UserAttachment) => string;
 export type UserAttachment = { filename: string; mimeType: string; fileId?: string };
 
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
@@ -31,10 +32,10 @@ export function createUserImages(attachments: () => UserAttachment[] | undefined
 }
 
 /** Row of clickable thumbnails; a click opens the viewer on that image, arrows stay within this message. */
-export function UserImageThumbnails(props: { images: UserAttachment[]; onError: (file: UserAttachment) => void }) {
+export function UserImageThumbnails(props: { images: UserAttachment[]; onError: (file: UserAttachment) => void; resolveUrl?: UserAttachmentUrl }) {
   // Snapshot at click time so a late load failure cannot shrink the gallery under an open viewer.
   const [open, setOpen] = createSignal<{ items: ViewerItem[]; index: number }>();
-  const url = (file: UserAttachment) => "/api/media/download/" + file.fileId;
+  const url = (file: UserAttachment) => props.resolveUrl?.(file) ?? "/api/media/download/" + file.fileId;
   return (
     <Show when={props.images.length}>
       <div class="user-thumbs">

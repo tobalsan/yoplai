@@ -270,6 +270,7 @@ type UserMessage = Extract<FeedItem, { role: "user" }>;
 export function RoomMessageContent(props: {
   room: RoomScope;
   item: UserMessage;
+  text?: string;
   agents: RoomAgentProfile[];
   status: Pick<FeedWindow, "roomRuns" | "roomQueued">;
   viewerId?: string;
@@ -343,7 +344,7 @@ export function RoomMessageContent(props: {
     void reconcile(3);
   });
   const agentOf = (id: string) => props.agents.find((agent) => agent.id === id);
-  const text = createMemo(() => props.item.text);
+  const text = createMemo(() => props.text ?? props.item.text);
   const agentIds = createMemo(() => [...mentions().keys()], undefined, {
     equals: (previous, next) => previous.length === next.length && previous.every((id, index) => id === next[index]),
   });

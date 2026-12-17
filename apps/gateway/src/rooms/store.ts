@@ -7,7 +7,7 @@ import type { FeedSelector } from "../durable/feed.js";
 import type { RoomDeliveryRoute } from "../durable/delivery.js";
 import { snapshotDatabase } from "../durable-mode/backup.js";
 import type { WebSender } from "../durable/contract.js";
-import { projectRoomMessage, type RoomMessage } from "./projection.js";
+import { projectRoomMessage, type RoomMessage, type RoomMessageAttachment } from "./projection.js";
 import { ChatProjectStore, isSafeChatProjectId } from "../chat-projects/store.js";
 import { canUseRooms } from "./access.js";
 import type { LinkedRooms } from "./linked-rooms.js";
@@ -77,13 +77,14 @@ function checkAgentNames(agents: ReturnType<typeof agentInput>[]) {
 type ChannelMention = { agentId: string; delivery: RoomDeliveryRoute; message: ChannelMessage; history?: string };
 
 type RoomAuthor =
-  | { kind: "user"; mentions?: string[]; surface?: ChannelSurface; channel?: ChannelMention }
+  | { kind: "user"; attachments?: RoomMessageAttachment[]; mentions?: string[]; surface?: ChannelSurface; channel?: ChannelMention }
   | { kind: "agent"; agentId: string; ref: NonNullable<RoomMessage["ref"]>; replyTo?: string[]; report?: true }
   | { kind: "subagent"; agentId: string; completion: SubagentCompletion }
   | { kind: "digest" };
 
-type StoredMessage = Omit<RoomMessage, "mentions" | "ref" | "mentionStates" | "replyTo" | "completion"> & {
+type StoredMessage = Omit<RoomMessage, "mentions" | "ref" | "mentionStates" | "replyTo" | "completion" | "attachments"> & {
   completion: string | null;
+  attachments: string | null;
   mentions: string;
   ref: string | null;
   mentionStates?: string;
@@ -120,10 +121,10 @@ export type RoomEvent =
   | { type: "agentStatus"; roomId: string; threadId?: string; agentId?: string; messageIds?: string[] }
   | { type: "roomDeleted"; roomId: string; memberships: RoomMembership[] };
 
-function decode({ mentions, ref, mentionStates, replyTo, completion, ...row }: StoredMessage): RoomMessage {
+function decode({ mentions, ref, mentionStates, replyTo, completion, attachments, ...row }: StoredMessage): RoomMessage {
   const states = mentionStates ? JSON.parse(mentionStates) as RoomMention[] : undefined;
   return {
-    ...row, ...(completion && { completion: JSON.parse(completion) }), mentions: JSON.parse(mentions), ref: ref === null ? null : JSON.parse(ref),
+    ...row, ...(attachments && { attachments: JSON.parse(attachments) }), ...(completion && { completion: JSON.parse(completion) }), mentions: JSON.parse(mentions), ref: ref === null ? null : JSON.parse(ref),
     mentionStates: states?.map(({ agentId, state, replyId }) => ({ agentId, state, ...(replyId && { replyId }) })),
     replyTo: replyTo ? JSON.parse(replyTo) : undefined,
   };
@@ -142,6 +143,7 @@ function migrate(db: Database.Database) {
     for (const log of ["room_log", "room_thread_log"]) {
       const columns = db.pragma(`table_info(${log})`) as { name: string }[];
       if (!columns.some(({ name }) => name === "completion")) db.exec(`ALTER TABLE ${log} ADD COLUMN completion TEXT`);
+      if (!columns.some(({ name }) => name === "attachments")) db.exec(`ALTER TABLE ${log} ADD COLUMN attachments TEXT`);
     }
     const memberColumns = db.pragma("table_info(room_members)") as { name: string }[];
     if (!memberColumns.some(({ name }) => name === "mode")) {
@@ -840,8 +842,8 @@ export class RoomStore {
   }
 
   private insertLog(row: Omit<StoredMessage, "mentionStates" | "replyTo">, threadId?: string) {
-    const columns = "roomId, seq, id, producerId, authorId, authorName, audience, text, timestamp, authorKind, agentId, ref, mentions, surface, completion";
-    const values = "@roomId, @seq, @id, @producerId, @authorId, @authorName, @audience, @text, @timestamp, @authorKind, @agentId, @ref, @mentions, @surface, @completion";
+    const columns = "roomId, seq, id, producerId, authorId, authorName, audience, text, timestamp, authorKind, agentId, ref, mentions, surface, completion, attachments";
+    const values = "@roomId, @seq, @id, @producerId, @authorId, @authorName, @audience, @text, @timestamp, @authorKind, @agentId, @ref, @mentions, @surface, @completion, @attachments";
     const db = this.open();
     if (threadId === undefined) db.prepare(`INSERT INTO room_log (${columns}) VALUES (${values})`).run(row);
     else db.prepare(`INSERT INTO room_thread_log (threadId, ${columns}) VALUES (@threadId, ${values})`).run({ ...row, threadId });
@@ -857,10 +859,11 @@ export class RoomStore {
       for (const row of rows) {
         if (row.roomId !== roomId || row.seq > seq + 1) break;
         if (row.seq <= seq) continue;
-        const { mentions, ref, completion } = row;
+        const { mentions, ref, completion, attachments } = row;
         this.insertLog({
           ...row, authorKind: row.authorKind ?? "user", agentId: row.agentId ?? null, surface: row.surface ?? null,
           mentions: JSON.stringify(mentions ?? []), ref: ref ? JSON.stringify(ref) : null, completion: completion ? JSON.stringify(completion) : null,
+          attachments: attachments?.length ? JSON.stringify(attachments) : null,
         });
         const addMention = db.prepare("INSERT INTO room_mentions (roomId, messageId, agentId, state, replyId) VALUES (?, ?, ?, ?, ?)");
         for (const agentId of new Set(mentions ?? [])) {
@@ -901,10 +904,11 @@ export class RoomStore {
       for (const row of rows) {
         if (row.roomId !== roomId || row.seq > seq + 1) break;
         if (row.seq <= seq) continue;
-        const { mentions, ref, completion } = row;
+        const { mentions, ref, completion, attachments } = row;
         this.insertLog({
           ...row, authorKind: row.authorKind ?? "user", agentId: row.agentId ?? null, surface: row.surface ?? null,
           mentions: JSON.stringify(mentions ?? []), ref: ref ? JSON.stringify(ref) : null, completion: completion ? JSON.stringify(completion) : null,
+          attachments: attachments?.length ? JSON.stringify(attachments) : null,
         }, thread.threadId);
         const addMention = db.prepare(
           "INSERT INTO room_thread_mentions (roomId, threadId, messageId, agentId, state, replyId) VALUES (?, ?, ?, ?, ?, ?)");
@@ -969,6 +973,7 @@ export class RoomStore {
         authorKind: metadata.kind,
         surface: metadata.kind === "user" ? metadata.surface ?? null : null,
         agentId: metadata.kind === "agent" || metadata.kind === "subagent" ? metadata.agentId : null,
+        attachments: metadata.kind === "user" && metadata.attachments?.length ? JSON.stringify(metadata.attachments) : null,
         completion: metadata.kind === "subagent" ? JSON.stringify(metadata.completion) : null,
         ref: metadata.kind === "agent" ? JSON.stringify(metadata.ref) : null,
         mentions: JSON.stringify(metadata.kind === "user"

@@ -153,3 +153,27 @@ it("refuses a thread that belongs to another room, on the host and on the replic
   expect(refused).toHaveBeenCalledWith("[rooms] Linked room notification failed", "room_thread_log", expect.any(Error));
   refused.mockRestore();
 });
+
+it("keeps room file references on live room rows and thread rows caught up after reconnect", async () => {
+  const pair = linkedPair();
+  const { host, home } = pair;
+  pair.connect();
+  const threadId = await hostedThread(pair);
+  await vi.waitFor(() => expect(host.store.agentsForRoom(roomA)).toEqual(["iris@home"]));
+
+  host.store.append(roomA, "live-file", owner, "@iris See the map", {
+    kind: "user", attachments: [{ fileId: "map-id", filename: "map.png", mimeType: "image/png" }],
+  });
+  await vi.waitFor(() => expect(home.store.events(roomA, 0, 99)[0]?.attachments).toEqual([
+    { fileId: "map-id", filename: "map.png", mimeType: "image/png" },
+  ]));
+
+  pair.disconnect();
+  host.store.append(roomA, "missed-file", owner, "@iris See the notes", {
+    kind: "user", attachments: [{ fileId: "notes-id", filename: "notes.md", mimeType: "text/markdown" }],
+  }, threadId);
+  pair.connect();
+  await vi.waitFor(() => expect(home.store.events(roomA, 0, 99, threadId)[0]?.attachments).toEqual([
+    { fileId: "notes-id", filename: "notes.md", mimeType: "text/markdown" },
+  ]));
+});

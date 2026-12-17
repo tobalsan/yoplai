@@ -1,4 +1,4 @@
-import { UserImageThumbnails, createUserImages } from "./UserImageThumbnails";
+import { UserImageThumbnails, createUserImages, type UserAttachmentUrl } from "./UserImageThumbnails";
 import { createEffect, createMemo, createSignal, For, Index, onCleanup, Show, type Accessor, type JSX } from "solid-js";
 import { A } from "@solidjs/router";
 import { isNoReply } from "@mage/shared/no-reply";
@@ -623,7 +623,9 @@ export function FeedTranscript(props: TranscriptProps & {
   onReopenThread?: (threadId: string) => void;
   reopenable?: (threadId: string) => boolean;
   threadActionBusy?: boolean;
-  userContent?: (item: Accessor<Extract<FeedItem, { role: "user" }>>) => JSX.Element;
+  resolveUserAttachmentUrl?: UserAttachmentUrl;
+  userContent?: (item: Accessor<Extract<FeedItem, { role: "user" }>>,
+    images: ReturnType<typeof createUserImages> & { resolveUrl?: UserAttachmentUrl }) => JSX.Element;
   /** Room feeds: a sender head (avatar, name, time) above each message instead of the chat footer. */
   userAvatar?: (item: Extract<FeedItem, { role: "user" }>) => JSX.Element;
   isViewer?: (item: Extract<FeedItem, { role: "user" }>) => boolean;
@@ -868,10 +870,10 @@ export function FeedTranscript(props: TranscriptProps & {
         <Show when={transcript().days.get(key)}>{(day) => <div class="feed-day" role="separator" aria-label={day()}>{day()}</div>}</Show>
         <Show when={user()}>
           {(message) => { const images = createUserImages(() => message().attachments, () => message().text); const text = images.text; return <>
-            <Show when={!props.userContent}><UserImageThumbnails images={images.thumbs()} onError={images.fail} /></Show>
+            <Show when={!props.userContent}><UserImageThumbnails images={images.thumbs()} onError={images.fail} resolveUrl={props.resolveUserAttachmentUrl} /></Show>
             <div class="message user no-anim" classList={{ "image-only": !props.userContent && images.thumbs().length > 0 && !text() }}>
               <Show when={props.userContent || text()}>
-                {props.userContent ? <div class="content">{props.userContent(message)}</div> : <UserText text={text()} />}
+                {props.userContent ? <div class="content">{props.userContent(message, { ...images, resolveUrl: props.resolveUserAttachmentUrl })}</div> : <UserText text={text()} />}
               </Show>
               <div class="message-time">
                 <Show when={props.userAvatar} fallback={<>

@@ -5,6 +5,12 @@ function authorName(row: RoomMessage) {
   return row.authorKind === "digest" ? "Thread digest" : row.authorName;
 }
 
+function textWithRoomFiles(row: RoomMessage) {
+  if (!row.attachments?.length) return row.text;
+  const files = row.attachments.map(({ filename, fileId }) => `${filename} [fileId ${fileId}]`).join(", ");
+  return `${row.text}\nAttachments (room files): ${files}. Open them with room_file_read.`;
+}
+
 function visibleTo(rows: RoomMessage[], agentId: string) {
   return rows.filter((row) => row.agentId !== agentId || (row.authorKind !== "agent" && row.authorKind !== "subagent"));
 }
@@ -21,7 +27,7 @@ export function roomInput(rows: RoomMessage[], agentId: string, history?: Readon
     anchor: mentionIds[0],
     mentionIds,
     content: events.map((row) =>
-      "[from " + authorName(row).replace(/[\r\n[\]]/g, " ") + " via " + (row.surface ?? "web") + "]\n" + row.text +
+      "[from " + authorName(row).replace(/[\r\n[\]]/g, " ") + " via " + (row.surface ?? "web") + "]\n" + textWithRoomFiles(row) +
       (history?.has(row.seq) ? "\n\n" + history.get(row.seq) : "")).join("\n\n"),
   };
 }
@@ -43,7 +49,7 @@ export function roomRenewalTranscript(rows: RoomMessage[], agentId: string, firs
 function toTranscript(rows: RoomMessage[]): TranscriptEntry[] {
   return rows.map((row) => ({
     id: row.id, role: row.authorKind === "agent" ? "assistant" : "user",
-    timestamp: row.timestamp, text: row.text, author: { name: authorName(row) },
+    timestamp: row.timestamp, text: textWithRoomFiles(row), author: { name: authorName(row) },
     ...(row.surface && { surface: row.surface }), ...(row.authorKind === "digest" && { digest: true as const }),
   }));
 }

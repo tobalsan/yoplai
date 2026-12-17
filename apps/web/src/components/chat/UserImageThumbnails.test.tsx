@@ -3,7 +3,7 @@ import { getByRole, queryByRole } from "@testing-library/dom";
 import { render } from "solid-js/web";
 import type { FileBlock } from "@mage/shared";
 import { ChatReadOnlyContext } from "./ChatBlocks";
-import { LegacyUserMessage } from "./UserImageThumbnails";
+import { LegacyUserMessage, UserImageThumbnails } from "./UserImageThumbnails";
 
 let dispose: (() => void) | undefined;
 afterEach(() => dispose?.());
@@ -33,4 +33,12 @@ it("keeps an outbound image as a name, and read-only views name-only", () => {
   expect(queryByRole(root, "button")).toBeNull();
   expect(root.textContent).toContain("tile.png");
   expect(root.querySelector("code")?.textContent).toBe("tile");
+});
+
+it("loads a room thumbnail at the URL supplied by its caller", () => {
+  const root = document.createElement("div");
+  dispose = render(() => <UserImageThumbnails
+    images={[{ fileId: "actual-file", filename: "tile.png", mimeType: "image/png" }]}
+    resolveUrl={(image) => "/api/rooms/orchard/files/" + image.fileId} onError={() => {}} />, root);
+  expect(getByRole(root, "img", { name: "tile.png" }).getAttribute("src")).toBe("/api/rooms/orchard/files/actual-file");
 });
