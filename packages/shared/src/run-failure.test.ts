@@ -107,6 +107,15 @@ describe("classifyRunFailure", () => {
 });
 
 describe("runFailureMessage", () => {
+  it("localizes the quota notice when the next turn can switch providers", () => {
+    expect(runFailureMessage("quota", "en", { retryOnAnotherProvider: true })).toBe(
+      "This AI provider reached its usage limit. Please send your message again to continue on another provider."
+    );
+    expect(runFailureMessage("quota", "fr", { retryOnAnotherProvider: true })).toBe(
+      "La limite d'utilisation de ce fournisseur IA a été atteinte. Veuillez renvoyer votre message pour continuer avec un autre fournisseur."
+    );
+  });
+
   it("uses the fixed English and French catalog", () => {
     expect(runFailureMessage("rate_limit", "en")).toBe(
       "The AI service is temporarily rate-limited. Please try again in a few minutes."

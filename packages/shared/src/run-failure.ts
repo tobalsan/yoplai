@@ -101,7 +101,7 @@ export function classifyRunFailure(
 export function runFailureMessage(
   kind: RunFailureKind,
   lang: "en" | "fr",
-  _ctx?: { toolName?: string }
+  ctx?: { toolName?: string; retryOnAnotherProvider?: boolean }
 ): string {
   switch (kind) {
     case "rate_limit":
@@ -110,6 +110,11 @@ export function runFailureMessage(
         ? "Le service IA est temporairement saturé. Merci de réessayer dans quelques minutes."
         : "The AI service is temporarily rate-limited. Please try again in a few minutes.";
     case "quota":
+      if (ctx?.retryOnAnotherProvider) {
+        return lang === "fr"
+          ? "La limite d'utilisation de ce fournisseur IA a été atteinte. Veuillez renvoyer votre message pour continuer avec un autre fournisseur."
+          : "This AI provider reached its usage limit. Please send your message again to continue on another provider.";
+      }
       return lang === "fr"
         ? "Le quota du service IA pour cet espace est épuisé. Votre administrateur a été prévenu."
         : "The AI service quota for this workspace is exhausted. Your administrator has been notified.";

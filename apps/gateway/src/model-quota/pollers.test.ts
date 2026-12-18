@@ -553,6 +553,14 @@ describe("host quota polling lifecycle", () => {
     expect(
       fetcher.mock.calls.filter(([url]) => String(url).includes("anthropic"))
     ).toHaveLength(2);
+    const headerAt = Date.now() / 1000;
+    store.record(claude, "headers", claude.windows, headerAt);
+    fetcher.mockImplementationOnce(async () => Response.json({
+      five_hour: { utilization: 100, resets_at: "2026-11-01T19:00:00Z" },
+    }));
+    await pollers.refresh("anthropic");
+    expect(fetcher.mock.calls.filter(([url]) => String(url).includes("anthropic"))).toHaveLength(3);
+    expect(store.get(claude)?.windows).toContainEqual(expect.objectContaining({ kind: "five-hour", usedPercent: 100 }));
     pollers.stop();
   });
 
@@ -1481,4 +1489,42 @@ describe("CLI OAuth login fallback", () => {
     expect(store.list().map((login) => login.accountRef)).toEqual(["host"]);
     pollers.stop();
   });
+});
+
+it("refreshes only the requested OAuth provider immediately", async () => {
+  const { store, readCredential, fetcher, pollers } = setup();
+  readCredential.mockReturnValue({ type: "oauth", access });
+  await pollers.refresh("openai-codex");
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(store.list()).toEqual([expect.objectContaining({
+    provider: "openai-codex", status: "known", windows: [expect.objectContaining({ usedPercent: 21 })],
+  })]);
+});
+
+
+it("shares scheduled polling's in-flight guard and backoff with forced refresh", async () => {
+  const { fetcher, pollers } = setup();
+  let complete!: (response: Response) => void;
+  let entered!: () => void;
+  const fetching = new Promise<void>((resolve) => { entered = resolve; });
+  fetcher.mockImplementationOnce(() => {
+    entered();
+    return new Promise((resolve) => { complete = resolve; });
+  });
+  const start = pollers.start(true);
+  try {
+    await fetching;
+    await pollers.refresh("openai-codex");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    complete(new Response(null, { status: 429, headers: { "Retry-After": "60" } }));
+    await start;
+    await pollers.refresh("openai-codex");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    await pollers.refresh("openai-codex");
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  } finally {
+    pollers.stop();
+  }
 });

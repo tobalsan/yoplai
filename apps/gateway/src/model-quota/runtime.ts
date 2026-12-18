@@ -149,6 +149,14 @@ export function startModelQuotaPollers(enabled: boolean): void {
   void pollers.start(true);
 }
 
+export async function refreshProviderQuota(provider: string | undefined): Promise<void> {
+  try {
+    await pollers?.refresh(provider);
+  } catch {
+    // On-demand polling is best effort.
+  }
+}
+
 /** Starts or stops polling whenever a config reload flips `modelQuota.enabled`. */
 export function followModelQuotaConfig(): void {
   unfollowConfig ??= onLoadedConfig((config) => {

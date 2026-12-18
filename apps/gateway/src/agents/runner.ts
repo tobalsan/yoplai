@@ -65,13 +65,20 @@ import { maybeGenerateToolLabel } from "../maintenance/tool-labels.js";
 import { notifyProviderQuota } from "./quota-notification.js";
 import { deleteSession, getAllSessionsForAgent, getSession, isLiveSessionHiddenFrom } from "./sessions.js";
 import { HeldReply, hasHeldReply } from "./reply-review.js";
-import { routeSession, shouldDeferRouting, type SessionRoutingDependencies } from "../model-routing/session-router.js";
+import { nextTurnBypassTarget, routeSession, shouldDeferRouting, type SessionRoutingDependencies } from "../model-routing/session-router.js";
+
+import { refreshProviderQuota } from "../model-quota/runtime.js";
+import { isPoolExhausted, providerPool } from "../model-routing/pool.js";
+import { readRoutingQuota } from "../model-routing/quota-reader.js";
+
+const QUOTA_REFRESH_WAIT_MS = 2_000;
 
 export type InternalRunAgentParams = SharedRunAgentParams & {
   userId?: string;
   extensionRuntime?: ExtensionRuntime;
   deferredTurn?: boolean;
   routingDependencies?: SessionRoutingDependencies;
+  refreshProviderQuota?: typeof refreshProviderQuota;
   resolvedSession?: {
     sessionId: string;
     sessionKey?: string;
@@ -79,6 +86,41 @@ export type InternalRunAgentParams = SharedRunAgentParams & {
     isNew: boolean;
   };
 };
+
+async function canRetryQuotaFailure(
+  provider: string | undefined,
+  context: () => Parameters<typeof nextTurnBypassTarget>[0],
+  deps: SessionRoutingDependencies | undefined,
+  refresh: typeof refreshProviderQuota,
+): Promise<boolean> {
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      Promise.resolve().then(() => refresh(provider)),
+      new Promise<void>((resolve) => { timeout = setTimeout(resolve, QUOTA_REFRESH_WAIT_MS); }),
+    ]);
+  } catch {
+    // A refresh failure can still leave a usable local reading.
+  } finally {
+    clearTimeout(timeout);
+  }
+
+  try {
+    const readQuota = deps?.readQuota ?? readRoutingQuota;
+    let quota: Awaited<ReturnType<typeof readQuota>> | undefined;
+    const target = await nextTurnBypassTarget(context(), {
+      readQuota: async (input) => {
+        quota = await readQuota(input);
+        return quota;
+      },
+    });
+    const failedPool = providerPool(provider);
+    const targetPool = providerPool(target?.provider);
+    return !!quota && !!failedPool && !!targetPool && targetPool !== failedPool && !isPoolExhausted(quota[targetPool]);
+  } catch {
+    return false;
+  }
+}
 
 export type InternalRunAgentResult = SharedRunAgentResult;
 
@@ -691,7 +733,14 @@ export async function runAgent(
     if (!aborted && !abortController.signal.aborted && !(err instanceof Error && err.name === "AbortError")) {
       const userMessage = getUserFacingErrorMessage(err);
       const kind = userMessage === undefined ? classifyRunFailure(err, errMessage) : "generic";
-      const text = userMessage ?? (isUnavailableModelSourceMessage(errMessage) ? errMessage : runFailureMessage(kind, agent.language ?? "en"));
+      const retryOnAnotherProvider = kind === "quota" && await canRetryQuotaFailure(
+        (effectiveModel ?? agent.model).provider,
+        () => routingContext(features.modelRouting),
+        params.routingDependencies,
+        params.refreshProviderQuota ?? refreshProviderQuota,
+      );
+      const text = userMessage ?? (isUnavailableModelSourceMessage(errMessage) ? errMessage
+        : runFailureMessage(kind, agent.language ?? "en", { retryOnAnotherProvider }));
       await lifecycle.writeFailureNotice({ kind, text });
       answerPersisted = true;
       emit({ type: "error", message: params.turnId ? text : errMessage, kind, userMessage: text });

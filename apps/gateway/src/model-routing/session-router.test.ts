@@ -248,3 +248,62 @@ describe("durable routing telemetry", () => {
   });
 
 });
+
+const storedLock = {
+  version: 1, kind: "routed", mode: "enforce", provider: "openai-codex", model: "gpt",
+  effort: "high", category: "work", score: 0.9, tableVersion: "fixture-v1",
+  pool: "chatgpt", reason: "preference", decidedAt: "2026-01-01T00:00:00.000Z",
+};
+const lockedPick = { model: { provider: "openai-codex", model: "gpt" }, effort: "high", suppressFallback: true };
+const claudePick = { model: { provider: "anthropic", model: "claude" }, effort: "medium", suppressFallback: true };
+
+it("bypasses an exhausted enforced lock for one turn and resumes it after reset", async () => {
+  const { routeSession } = await import("./session-router.js");
+  const { appendSessionMeta } = await import("../history/store.js");
+  await appendSessionMeta(agent.id, "session", "modelRoute", storedLock);
+  const turn = { ...context(), config: { ...config, mode: "enforce" as const } };
+  let exhausted = true;
+  const deps = { classifier, readQuota: async () => ({
+    claude: { status: "known" as const, exhausted: false },
+    chatgpt: { status: "known" as const, exhausted },
+  }) };
+
+  expect(await routeSession(turn, deps)).toEqual(claudePick);
+  exhausted = false;
+  expect(await routeSession(turn, deps)).toEqual(lockedPick);
+  const persisted = await entries();
+  expect(persisted.filter((entry) => entry.key === "modelRoute").map((entry) => entry.value)).toEqual([storedLock]);
+  expect(persisted.filter((entry) => entry.key === "modelRouteAttempt")).toEqual([]);
+  expect(classifier.checkWorkRequest).not.toHaveBeenCalled();
+  expect(classifier.classifyCategory).not.toHaveBeenCalled();
+});
+
+
+it.each([
+  { name: "unknown alternative", claude: { status: "unknown" }, expected: claudePick },
+  { name: "both exhausted", claude: { status: "known", exhausted: true }, expected: {} },
+  { name: "usual lock", lock: { kind: "usual", pool: undefined }, expected: {} },
+  { name: "missing category", lock: { category: "retired" }, expected: {} },
+  { name: "unknown lock quota", chatgpt: { status: "unknown" }, expected: lockedPick },
+  { name: "stale lock quota", chatgpt: { status: "unknown", reason: "stale" }, expected: lockedPick },
+  { name: "shadow lock", lock: { mode: "shadow" }, expected: {} },
+  { name: "shadow mode", mode: "shadow", expected: {} },
+  { name: "routing off", mode: "off", expected: {} },
+] as const)("handles a stored lock with $name without writing routing metadata", async (scenario) => {
+  const { routeSession } = await import("./session-router.js");
+  const { appendSessionMeta } = await import("../history/store.js");
+  const lock = { ...storedLock, ...("lock" in scenario ? scenario.lock : {}) };
+  await appendSessionMeta(agent.id, "session", "modelRoute", lock);
+  const mode: typeof config.mode = ("mode" in scenario ? scenario.mode : undefined) ?? "enforce";
+  const turn = { ...context(), config: { ...config, mode } };
+  const readQuota = async () => ({
+    claude: scenario.claude ?? { status: "known" as const, exhausted: false },
+    chatgpt: scenario.chatgpt ?? { status: "known" as const, exhausted: true },
+  });
+  expect(await routeSession(turn, { classifier, readQuota })).toEqual(scenario.expected);
+  const persisted = await entries();
+  expect(persisted.filter((entry) => entry.key === "modelRoute").map((entry) => entry.value)).toEqual([lock]);
+  expect(persisted.filter((entry) => entry.key === "modelRouteAttempt")).toEqual([]);
+  expect(classifier.checkWorkRequest).not.toHaveBeenCalled();
+  expect(classifier.classifyCategory).not.toHaveBeenCalled();
+});

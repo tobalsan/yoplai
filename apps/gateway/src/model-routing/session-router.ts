@@ -6,7 +6,7 @@ import { logInfo, logWarn } from "../logging.js";
 import { buildRoutingAttempt, readRoutingAttempt, type RoutingAttempt } from "./attempt.js";
 import { createRoutingClassifier, type WorkRequestResult, type CategoryResult } from "./classifier.js";
 import { readRoutingQuota, type RoutingQuota, type QuotaFacts } from "./quota-reader.js";
-import { selectPool, type Pool } from "./pool.js";
+import { isPoolExhausted, providerPool, selectPool, type Pool } from "./pool.js";
 import { agentSupports } from "../sdk/runtime-features.js";
 
 type RoutingContext = {
@@ -66,6 +66,45 @@ function applyLock(context: RoutingContext, lock: RouteLock): RoutingDecision {
     ...(override ? { model: { provider: lock.provider, model: lock.model } } : {}) };
 }
 
+function decideBypass(config: ModelRoutingConfig, lock: RouteLock, pool: Pool, quota: RoutingQuota): RoutingDecision | undefined {
+  if (!isPoolExhausted(quota[pool])) return undefined;
+  const otherPool = pool === "claude" ? "chatgpt" : "claude";
+  const pick = lock.kind === "routed" && !isPoolExhausted(quota[otherPool])
+    ? config.table.find((row) => row.id === lock.category)?.[otherPool]
+    : undefined;
+  if (!pick) return {};
+  return { model: { provider: pick.provider, model: pick.model }, effort: pick.effort, suppressFallback: true };
+}
+
+async function readLockBypass(context: RoutingContext, lock: RouteLock, deps: SessionRoutingDependencies) {
+  const config = context.config;
+  if (config?.mode !== "enforce" || lock.mode !== "enforce") return undefined;
+  const pool = lock.pool ?? providerPool(lock.provider);
+  if (!pool) return undefined;
+  try {
+    const quota = await (deps.readQuota ?? readRoutingQuota)({
+      agent: context.agent, sessionOwnerId: context.sessionOwnerId, now: Date.now(),
+    });
+    const decision = decideBypass(config, lock, pool, quota);
+    return decision && { decision, pool };
+  } catch {
+    // An unavailable reading cannot establish exhaustion.
+    return undefined;
+  }
+}
+
+export async function nextTurnBypassTarget(context: RoutingContext, deps: SessionRoutingDependencies = {}) {
+  if (!eligible(context) || context.config?.mode !== "enforce") return undefined;
+  try {
+    const stored = await readSessionMeta(context.agent.id, context.sessionId, "modelRoute", context.sessionOwnerId);
+    if (stored === undefined) return undefined;
+    const bypass = await readLockBypass(context, RouteLockSchema.parse(stored), deps);
+    if (bypass) return bypass.decision.model ?? context.agent.model;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Only called when another turn actually joins; idle turns need no extra read. */
 export async function shouldDeferRouting(context: RoutingContext): Promise<boolean> {
   if (!eligible(context)) return false;
@@ -95,16 +134,18 @@ export async function routeSession(context: RoutingContext, deps: SessionRouting
   let pool: Pool | undefined;
   let pick: ModelRoutingPick | undefined;
   let seq = 1;
-  const report = (reason: string, lock?: RouteLock) => logInfo("[model-routing] decision", {
+  const report = (reason: string, lock?: RouteLock, lockedPool = lock?.pool) => logInfo("[model-routing] decision", {
     agentId: context.agent.id, sessionId: context.sessionId, mode: config.mode,
     kind: lock?.kind, category: lock?.category, score: lock?.score,
-    tableVersion: lock?.tableVersion ?? config.version, pool: lock?.pool, reason, latencyMs: Date.now() - started,
+    tableVersion: lock?.tableVersion ?? config.version, pool: lockedPool, reason, latencyMs: Date.now() - started,
   });
   try {
     const stored = await readSessionMeta(context.agent.id, context.sessionId, "modelRoute", context.sessionOwnerId);
     if (stored !== undefined) {
       selectedLock = RouteLockSchema.parse(stored);
-      result = applyLock(context, selectedLock);
+      const bypass = await readLockBypass(context, selectedLock, deps);
+      if (bypass) report("lock-bypass-5h-exhausted", selectedLock, bypass.pool);
+      result = bypass?.decision ?? applyLock(context, selectedLock);
       return result;
     }
     // Informational only: an earlier non-awaited append may still be pending.

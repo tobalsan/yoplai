@@ -14,7 +14,7 @@ export async function notifyProviderQuota(
   override?: RequiredModelConfig
 ): Promise<void> {
   const { provider, model } = override ?? agent.model;
-  logError("[agent] provider quota exhausted", undefined, { provider, model, agentId: agent.id });
+  logError("[agent] provider quota exhausted", "Provider usage limit reached", { provider, model, agentId: agent.id });
   const config = loadConfig();
   const channel = config.notifications?.adminChannel;
   if (!channel) return;
