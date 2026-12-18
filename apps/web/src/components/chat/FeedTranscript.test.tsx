@@ -301,6 +301,17 @@ it("places a live-only nested file after its stored parent and before the next t
     card, getByRole(root, "button", { name: /check[ _]weather/i }));
 });
 
+it("shows how long a settled Durable tool call worked", async () => {
+  const call = { ...scan, startedAt: started, endedAt: started + 12_000, result: { text: "Orchard scanned." } };
+  const detail: FeedDetail = {
+    id: "m_2", text: "The orchard is ready.", timestamp: finished, reasoning: [], toolCalls: [call],
+    parts: [{ type: "tool", call }],
+  };
+  const { frame } = mount(async () => detail, "simple");
+  frame([{ id: "m_2", role: "assistant", timestamp: finished, text: detail.text, toolCallCount: 1 }]);
+  await waitFor(() => getByRole(root, "button", { name: "Worked for 12s · 1 tool call" }));
+});
+
 it("uses the existing flat display for a Room answer with an empty parts list", async () => {
   const detail: FeedDetail = {
     id: "m_2", text: "The orchard is ready.", timestamp: started, reasoning: [], toolCalls: [scan], parts: [],

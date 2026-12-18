@@ -9,9 +9,14 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ## [Unreleased]
 
+### Added
+
+- Durable chat and room traces show tool timing and short CLI tool output previews.
+
 ### Fixed
 
 - Markdown links with blocked or empty destinations display as plain text.
+- CLI extension progress no longer appears as model reasoning in Durable chats.
 
 ### Removed
 

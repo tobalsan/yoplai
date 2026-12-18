@@ -36,6 +36,8 @@ it.each([false, true])("streams a held CLI trace without draft text (later text:
   const result = projectLive(live, [], { [task]: { state: "held", hiddenTools: ["hold_bookkeeping"] } },
     new Set(["turn_plan"]), () => undefined);
   const tool = { ...call, status: laterText ? "done" : "running" };
+  expect(result.toolCalls[0]).not.toHaveProperty("startedAt");
+  expect(result.toolCalls[0]).not.toHaveProperty("endedAt");
   expect(result).toEqual({ text: "", reasoning: ["Check the wick."], toolCalls: [tool], parts: [
     { type: "thinking", thinking: "Check the wick." }, { type: "tool", call: tool },
   ] });
@@ -45,16 +47,47 @@ it("streams held Pi thinking and Durable tool slots but not uncommitted calls or
   const decisions = { [task]: { state: "held" } } satisfies Record<string, ReviewDecision>;
   const round = entry(10, AssistantEntry.kind, { model: [fauxAssistantMessage([
     fauxToolCall("check_wick", { lamp: 1 }, { id: "wick" }),
-  ], { stopReason: "toolUse" })] });
+  ], { stopReason: "toolUse", timestamp: 100 })] });
   const records = projectRecords([round], decisions, new Set(), "en");
   const live = liveGeneration([...trace, draft], false);
   live.tools = [{ callId: "wick", name: "check_wick", status: "running" }];
-  const tool = { ...call, status: "running" };
+  const tool = { ...call, status: "running", startedAt: 100 };
   expect(projectLive(live, records, decisions, new Set(), () => undefined)).toEqual({
     text: "", reasoning: ["Check the wick."], toolCalls: [tool], parts: [
       { type: "thinking", thinking: "Check the wick." }, { type: "tool", call: tool },
     ],
   });
+});
+
+it.each([
+  { duration: { durationMs: 40 }, start: 130 },
+  { duration: {}, start: 100 },
+])("preserves Pi tool timing in live chats and settled chat and room traces ($start)", ({ duration, start }) => {
+  const decisions = { [task]: { state: "stream", answeredAt: 200 } } satisfies Record<string, ReviewDecision>;
+  const round = entry(10, AssistantEntry.kind, { model: [fauxAssistantMessage([
+    fauxToolCall("check_wick", { lamp: 1 }, { id: "wick" }),
+    fauxToolCall("check_oil", {}, { id: "oil" }),
+  ], { stopReason: "toolUse", timestamp: 100 })] });
+  const result = entry(11, ToolResultEntry.kind, { model: [{
+    role: "toolResult", toolCallId: "wick", toolName: "check_wick", timestamp: 170,
+    isError: false, content: [], ...duration,
+  }] });
+  const records = projectRecords([round, result], decisions, new Set(), "en");
+  const live = liveGeneration([], false);
+  live.tools = [
+    { callId: "wick", name: "check_wick", status: "done", entry: result.id },
+    { callId: "oil", name: "check_oil", status: "running" },
+  ];
+  const expected = [
+    { id: "wick", status: "done", startedAt: start, endedAt: 170 },
+    { id: "oil", status: "running", startedAt: 100 },
+  ];
+  const streamed = projectLive(live, records, decisions, new Set(), () => undefined).toolCalls;
+  const settled = feedDetail(records, "m_10")!.toolCalls;
+  for (const calls of [streamed, settled, projectRunRounds(records)[0].toolCalls]) {
+    expect(calls).toMatchObject(expected);
+    expect(calls[1]).not.toHaveProperty("endedAt");
+  }
 });
 
 it.each<ReviewDecision | undefined>([
@@ -107,7 +140,7 @@ it("projects stored runtime rows in order, keeping narration even when a tool na
     { id: "legacy", name: "open_lantern", arguments: {}, timestamp: 100, afterThinking: 0 },
     { id: "quiet", name: "hidden_tool", arguments: {}, timestamp: 101, afterThinking: 0 },
     { type: "text", text: "Checking the wick.", afterThinking: 0 },
-    { id: "wick", name: "check_wick", arguments: {}, timestamp: 102, afterThinking: 1 },
+    { id: "wick", name: "check_wick", arguments: {}, timestamp: 102, endedAt: 107, outputPreview: "Wick trimmed.", afterThinking: 1 },
   ] });
   const answer = entry(11, AssistantEntry.kind, {
     model: [{ ...fauxAssistantMessage([
@@ -116,7 +149,14 @@ it("projects stored runtime rows in order, keeping narration even when a tool na
     ], { timestamp: 110 }), api: RUNTIME_API }],
   });
   const records = projectRecords([rows, answer], { [task]: { state: "stream" } }, new Set(["hidden_tool"]), "en");
-  expect(feedDetail(records, "m_11")!.parts!.map((part) =>
+  const detail = feedDetail(records, "m_11")!;
+  const expected = [
+    { id: "legacy", startedAt: 100, endedAt: 100, result: { text: "" } },
+    { id: "wick", startedAt: 102, endedAt: 107, result: { text: "Wick trimmed." } },
+  ];
+  expect(detail.toolCalls).toMatchObject(expected);
+  expect(projectRunRounds(records)[0].toolCalls).toMatchObject(expected);
+  expect(detail.parts!.map((part) =>
     part.type === "tool" ? "tool:" + part.call.id : part.type === "text" ? "text:" + part.text : "thinking")).toEqual([
     "text:Opening it.", "tool:legacy", "text:Checking the wick.", "thinking", "tool:wick", "text:Lit.",
   ]);
