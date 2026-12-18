@@ -11,6 +11,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- Durable Slack agents receive files attached to channel and group DM mentions and replies in unlocked threads.
+
 - Slack bots stay online when saved progress is unreadable. Progress files are replaced atomically and aren't rewritten on idle recovery checks.
 
 ## v0.31.0 — Mage, subagents and richer Rooms

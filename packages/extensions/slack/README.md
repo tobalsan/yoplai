@@ -64,7 +64,9 @@ Send Markdown (`.md`, `.markdown`), text, CSV, JSON or Slack code snippets in a
 DM or thread to give the agent the complete file. Snippets with other extensions
 or no extension are saved as text with `.txt` appended to their display name.
 Images (JPEG, PNG, GIF, WebP), PDF, Word, Excel and PowerPoint (`.pptx`, `.ppt`)
-are also supported, up to 25MB per file. SVG remains web-only.
+are also supported, up to 25MB per file. SVG remains web-only. In Durable mode,
+attach files when mentioning the agent in an unbound channel or group DM, or
+when replying in a thread the agent has unlocked.
 
 If a text file cannot be downloaded or saved, the bot posts an error and passes
 along any available preview clearly marked as truncated. Other files in the

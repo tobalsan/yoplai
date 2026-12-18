@@ -1,5 +1,7 @@
 import type { ChannelCommand, ChannelInput, ChannelMessageInput, DeliverySink, ExtensionContext } from "@mage/shared";
 import { once } from "node:events";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
 
@@ -320,6 +322,47 @@ function mention(kind: "channel" | "group", text: string, timestamp: number, thr
     message: { id, timestamp }, mentioned: true, text,
   };
 }
+
+it("delivers an image from a Slack channel mention and deduplicates a second delivery", async () => {
+  const gateway = await startSharedGateway();
+  try {
+    const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII=";
+    const inbound = join(gateway.home, "media", "inbound");
+    const path = join(inbound, "trellis.png");
+    await mkdir(inbound, { recursive: true });
+    await writeFile(path, Buffer.from(pixel, "base64"));
+    const input = {
+      ...mention("channel", "Check this trellis.", Date.UTC(2026, 10, 29)),
+      attachments: [{ path, mimeType: "image/png", filename: "trellis.png" }],
+    };
+    gateway.script("The trellis is ready.");
+    expect(await gateway.submit(input)).toMatchObject({ status: "admitted", duplicate: false });
+    expect(await gateway.submit(input)).toEqual({ status: "admitted", duplicate: true });
+    await vi.waitFor(() => expect(gateway.posts).toHaveLength(1));
+    expect(gateway.requests).toHaveLength(1);
+    expect(gateway.requests[0]?.messages.filter(({ role }) => role === "user").at(-1)?.content).toEqual(expect.arrayContaining([
+      { type: "text", text: expect.stringContaining("Check this trellis.") },
+      { type: "image", mimeType: "image/png", data: pixel },
+    ]));
+  } finally { await gateway.close(); }
+});
+
+it("admits an attachment-only Slack group mention and inlines the document", async () => {
+  const gateway = await startSharedGateway();
+  try {
+    const inbound = join(gateway.home, "media", "inbound");
+    const path = join(inbound, "garden.txt");
+    await mkdir(inbound, { recursive: true });
+    await writeFile(path, "Set aside two bags of peat.");
+    gateway.script("I read the garden note.");
+    expect(await gateway.submit({
+      ...mention("group", "", Date.UTC(2026, 10, 29)),
+      attachments: [{ path, mimeType: "text/plain", filename: "garden.txt" }],
+    })).toMatchObject({ status: "admitted", duplicate: false });
+    await vi.waitFor(() => expect(gateway.posts).toHaveLength(1));
+    expect(JSON.stringify(gateway.requests[0]?.messages.filter(({ role }) => role === "user"))).toContain("Set aside two bags of peat.");
+  } finally { await gateway.close(); }
+});
 
 it.each(["slack", "discord"] as const)("sets the first %s mention as the history floor even when it was in a thread", async (surface) => {
   const now = Date.UTC(2026, 10, 29);
