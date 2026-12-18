@@ -8314,7 +8314,7 @@ describe("ChatView abort handling", () => {
     enableAppViews();
     const stylesheet = document.createElement("style");
     const fs = await import("node:fs/promises");
-    stylesheet.textContent = await fs.readFile("apps/web/src/components/chat/ChatView.css", "utf8");
+    stylesheet.textContent = await fs.readFile("apps/web/src/components/chat/styles/chat-side-panel.css", "utf8");
     document.head.appendChild(stylesheet);
     vi.stubGlobal("innerWidth", 1280);
     let availableWidth = 1200;
