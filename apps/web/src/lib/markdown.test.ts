@@ -4,6 +4,39 @@ import { describe, expect, it } from "vitest";
 import { renderMarkdown } from "./markdown";
 
 describe("renderMarkdown", () => {
+  it("renders links with stripped or empty destinations as plain text", () => {
+    const container = document.createElement("div");
+    container.innerHTML = renderMarkdown([
+      "[doc.md](file:///Users/example/doc.md)",
+      "[bad](javascript:alert(1))",
+      "[editor](vscode://file/x)",
+      "[empty]()",
+    ].join(" "));
+
+    expect(container.querySelector("a")).toBeNull();
+    expect(container.textContent?.trim()).toBe("doc.md bad editor empty");
+  });
+
+  it("preserves allowed destinations and their new-tab targets", () => {
+    const container = document.createElement("div");
+    container.innerHTML = renderMarkdown([
+      "[Secure](https://example.test/secure)",
+      "[Web](http://example.test/web)",
+      "[Email](mailto:contact@example.test)",
+      "[Attachment](/api/media/download/chart.png)",
+    ].join(" "));
+
+    expect(Array.from(container.querySelectorAll("a"), (link) => [
+      link.getAttribute("href"),
+      link.getAttribute("target"),
+    ])).toEqual([
+      ["https://example.test/secure", "_blank"],
+      ["http://example.test/web", "_blank"],
+      ["mailto:contact@example.test", "_blank"],
+      ["/api/media/download/chart.png", "_blank"],
+    ]);
+  });
+
   it("keeps literal link labels, titles and destinations in their DOM fields", () => {
     const container = document.createElement("div");
     container.innerHTML = renderMarkdown(

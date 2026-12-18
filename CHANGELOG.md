@@ -9,6 +9,10 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ## [Unreleased]
 
+### Fixed
+
+- Markdown links with blocked or empty destinations display as plain text.
+
 ### Removed
 
 - Removed the per-chat thinking level dropdown and the `/think` command (including `/t`). Use the agent’s Reasoning setting to set the chat thinking level. Chat sends ignore the legacy `thinkLevel` field.
