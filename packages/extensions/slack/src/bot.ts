@@ -632,6 +632,39 @@ async function collectSlackAttachments(params: {
   };
 }
 
+function createSlackMessageAttachmentCollector() {
+  const ttlMs = 10 * 60 * 1000;
+  const maxEntries = 5000;
+  const entries = new Map<string, { expiresAt: number; result: ReturnType<typeof collectSlackAttachments> }>();
+
+  return (team: string, params: Parameters<typeof collectSlackAttachments>[0]) => {
+    const { data } = params;
+    if (!data.files?.length) return collectSlackAttachments(params);
+
+    const now = Date.now();
+    for (const [key, entry] of entries) {
+      if (entry.expiresAt > now) break;
+      entries.delete(key);
+    }
+
+    const key = `${team}:${data.channel}:${data.ts}`;
+    const existing = entries.get(key);
+    if (existing) return existing.result;
+
+    // Cache the promise so both Slack deliveries share an in-flight download.
+    const result = collectSlackAttachments(params).catch((error: unknown) => {
+      if (entries.get(key)?.result === result) entries.delete(key);
+      throw error;
+    });
+    entries.set(key, { expiresAt: now + ttlMs, result });
+    if (entries.size > maxEntries) {
+      const oldest = entries.keys().next();
+      if (!oldest.done) entries.delete(oldest.value);
+    }
+    return result;
+  };
+}
+
 function withContentSuffix(content: string, suffix: string): string {
   const trimmed = content.trim();
   if (!suffix) return trimmed;
@@ -965,6 +998,7 @@ async function handleSlackMessage(
   // unhandled failure (see the two call sites below), never when an error
   // was already caught and reported to the user.
   releaseEvent: () => void = () => {},
+  collectAttachments: typeof collectSlackAttachments = collectSlackAttachments,
   submitDm?: (text: string, collectFiles: () => ReturnType<typeof collectSlackAttachments>) => Promise<boolean>,
 ): Promise<void> {
   // Detect bang commands on raw text before any normalization/mention gating.
@@ -988,7 +1022,7 @@ async function handleSlackMessage(
   };
   const fileThreadTs = data.thread_ts ?? data.ts;
   let collected: ReturnType<typeof collectSlackAttachments> | undefined;
-  const collectFiles = () => collected ??= collectSlackAttachments({
+  const collectFiles = () => collected ??= collectAttachments({
     data, client, botToken: target.config.token ?? "", threadTs: fileThreadTs,
   });
   const dm = submitDm && data.channel_type === "im" && !target.proactiveReply
@@ -1629,6 +1663,7 @@ function wireSlackBot(w: SlackBotWiring): SlackBot {
   // user message under different event_ids, so a shared store would let one
   // bot's claim suppress every other bot's copy.
   const deduper = createSlackEventDeduper();
+  const collectMessageAttachments = createSlackMessageAttachmentCollector();
   const busyNotice = createBusyNoticePolicy();
   let cleanupBroadcasts: (() => void) | null = null;
   let progressRecovery: ReturnType<typeof setInterval> | undefined;
@@ -1725,6 +1760,12 @@ function wireSlackBot(w: SlackBotWiring): SlackBot {
 
   const isBound = (team: string | undefined, channelId: string) => !!team &&
     getSlackContext().isChannelBound?.({ surface: "slack", workspace: team, channelId }) === true;
+  const collectLegacyAttachments = (body: unknown, data: MessageData): typeof collectSlackAttachments => {
+    const team = toSlackEventIdentity(body, data).team ?? getCachedSlackWorkspace(client);
+    if (!team || data.channel_type === "im") return collectSlackAttachments;
+    return (params) => collectMessageAttachments(team, params);
+  };
+
   const submitPlaceMessage = async (data: MessageData, target: SlackMessageTarget, body: unknown, eventClient: SlackWebClient) => {
     const { channel, user, ts } = data;
     const cachedTeam = getCachedSlackWorkspace(client);
@@ -1791,9 +1832,15 @@ function wireSlackBot(w: SlackBotWiring): SlackBot {
     const unlocked = threadUnlock && !realMention && !command && !bangText && !!thread && !data.bot_id && user !== botUserId &&
       !!threadKey && (ownRoot || durableMentionedThreads.has(threadKey));
     const mentioned = realMention || unlocked;
+    const files = mentioned && !bound && !externallyShared && data.files?.length
+      ? await collectMessageAttachments(team, {
+        data, client: eventClient, botToken: target.config.token ?? "", threadTs: thread ?? ts,
+      })
+      : undefined;
     const result = await ctx.submitChannelInput({
       ...input, kind, surface: "slack", text, mentioned, message: { id: ts, timestamp: Number(ts) * 1000 },
       ...(threadRoot && { threadRoot }),
+      ...(files && { attachments: files.attachments, attachmentPreview: files.contentSuffix || undefined }),
       requestId: `slack:${team}:${channel}:${ts}`, externallyShared,
       actor: { ...input.actor, name: name ?? user },
     });
@@ -1832,6 +1879,7 @@ function wireSlackBot(w: SlackBotWiring): SlackBot {
       busyNotice,
       () => claimSlackMessageEvent(deduper, body, data, target.logPrefix),
       () => releaseSlackMessageEvent(deduper, body, data),
+      collectLegacyAttachments(body, data),
       async (text, collectFiles) => {
         const ctx = getSlackContext();
         if ((!ctx.submitChannelInput && !ctx.submitChannelCommand) || !data.user ||
@@ -1901,7 +1949,8 @@ function wireSlackBot(w: SlackBotWiring): SlackBot {
       botUserId,
       busyNotice,
       () => claimSlackMessageEvent(deduper, body, data, target.logPrefix),
-      () => releaseSlackMessageEvent(deduper, body, data)
+      () => releaseSlackMessageEvent(deduper, body, data),
+      collectLegacyAttachments(body, data)
     );
   });
 
