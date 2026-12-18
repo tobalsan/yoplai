@@ -34,14 +34,13 @@ export function createDeadlineBashTool(
         Number.isFinite(requested) &&
         requested > 0
           ? requested
-          : 300;
+          : 300; // Matches the gateway ToolDeadlines default.
       if (available <= 0) {
         throw new Error("timeout reduced to 0s: turn time limit");
       }
       const reduced = budget > available;
       const note = `timeout reduced to ${Number(available.toFixed(3))}s: turn time limit`;
-      // Missing/invalid timeouts retain native behavior unless the turn limit wins.
-      args[1] = { ...args[1], ...(reduced ? { timeout: available } : {}) };
+      args[1] = { ...args[1], timeout: Math.min(budget, available) };
       try {
         const result = await native.execute(...args);
         return reduced
