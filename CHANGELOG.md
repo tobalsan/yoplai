@@ -13,6 +13,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 - Sandboxed Bash commands default to a 300-second tool timeout so a hung command can fail without ending the agent's run.
 
+- Agents can save writable shared skills by name. Name conflicts and userless multi-user saves return HTTP 409 and 403 respectively.
+
 - Durable Slack agents receive files attached to channel and group DM mentions and replies in unlocked threads.
 
 - Slack bots stay online when saved progress is unreadable. Progress files are replaced atomically and aren't rewritten on idle recovery checks.

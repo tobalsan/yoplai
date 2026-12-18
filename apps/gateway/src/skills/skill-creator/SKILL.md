@@ -14,7 +14,7 @@ metadata:
 
 This built-in adapts the upstream skill for Mage Pi agents. The upstream local-checkout scripts and eval viewer are not included. Do not invoke `scripts.*`, `eval-viewer`, `claude -p`, packaging, browser-opening, or host-specific installation instructions below. Instead, run agreed examples with the tools available in this chat, show the outputs directly, and gather feedback here. The interview, writing guidance, evaluation schemas and specialist agent guides remain useful.
 
-Save the finished skill with `skill_save` using its canonical name and all skill files. When editing a shared skill, pass its `skillId`; write access allows content edits only. The tool saves directly into the requesting user's Skills page. Never install the finished skill into a workspace or global skills directory.
+Save the finished skill with `skill_save` using its canonical name and all skill files. When editing a shared skill you can write, save under its canonical name. Write access allows content edits only, and `skillId` is optional. The tool returns a link to the saved skill. Never install the finished skill into a workspace or global skills directory.
 
 A skill for creating new skills and iteratively improving them.
 
@@ -418,9 +418,9 @@ Take `best_description` from the JSON output and update the skill's SKILL.md fro
 
 ### Save in Mage
 
-When the user is satisfied, call `skill_save` with `name` and `files: [{ path, content, encoding: "utf8" }]`. Include a root `SKILL.md` with the same name and a non-empty description, plus every referenced resource. Use `encoding: "base64"` for binary files. Pass `skillId` when updating an existing shared skill. Keep the name unchanged.
+When the user is satisfied, call `skill_save` with `name` and `files: [{ path, content, encoding: "utf8" }]`. Include a root `SKILL.md` with the same name and a non-empty description, plus every referenced resource. Use `encoding: "base64"` for binary files. Update a writable shared skill using its existing canonical name. `skillId` is optional.
 
-Tell the user the skill is available under Your skills, initially off, and link to the Skills page returned by the tool. Updates keep sharing and enable settings and record a version. If the tool refuses a userless or Team-mode run, ask the user to continue in a personal chat.
+Link to the Skills page returned by the tool. New skills appear under Your skills and start off. Updates keep sharing and enable settings and record a version. If the tool refuses a userless or Team-mode run, ask the user to continue in a personal chat.
 
 ---
 
@@ -446,7 +446,7 @@ Repeating one more time the core loop here for emphasis:
   - Create benchmark.json and run `eval-viewer/generate_review.py` to help the user review them
   - Run quantitative evals
 - Repeat until you and the user are satisfied
-- Call `skill_save` to save the final skill directly into the requesting user's Skills page, then share the returned link.
+- Call `skill_save` to save the final skill, then share the returned link.
 
 Track the interview, draft, user review and final `skill_save` call so the finished skill reaches the user.
 
