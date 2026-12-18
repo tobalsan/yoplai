@@ -803,9 +803,11 @@ export function AgentSidebar(props: AgentSidebarProps) {
           text-align: left;
           cursor: pointer;
         }
-        .chat-project-header:hover,
+        .chat-project-header:hover {
+          background: var(--hover);
+        }
         .chat-project-header.active {
-          background: var(--bg-raised);
+          background: var(--selected);
         }
         .chat-project-header:focus-visible {
           outline: 2px solid var(--text-secondary);
@@ -1003,9 +1005,11 @@ export function AgentSidebar(props: AgentSidebarProps) {
           cursor: pointer;
         }
 
-        .session-row:hover,
+        .session-row:hover {
+          background: var(--hover);
+        }
         .session-row.active {
-          background: var(--bg-raised);
+          background: var(--selected);
         }
 
         .session-avatar {
@@ -1014,8 +1018,8 @@ export function AgentSidebar(props: AgentSidebarProps) {
           border-radius: 999px;
           display: inline-grid;
           place-items: center;
-          background: var(--accent-bg, rgba(59, 130, 246, 0.14));
-          color: var(--accent);
+          background: var(--primary-bg);
+          color: var(--primary);
           font-size: 11px;
           font-weight: 700;
           flex-shrink: 0;
@@ -1094,7 +1098,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
         }
 
         .session-tooltip b {
-          color: var(--accent);
+          color: var(--primary);
           font-size: 10px;
         }
 

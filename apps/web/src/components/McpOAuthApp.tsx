@@ -126,7 +126,7 @@ export const MCP_OAUTH_APP_STYLES = `
 .mcp-oauth-step p { margin: 0; font-size: 13px; }
 .mcp-oauth-url { display: flex; align-items: center; gap: 10px; min-width: 0; border: 1px solid var(--border-default); border-radius: 8px; padding: 8px 10px; background: var(--bg-base); }
 .mcp-oauth-url .edit-agent-ext-icon { flex: none; }
-.mcp-oauth-url code, .mcp-oauth-redirect code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; }
+.mcp-oauth-url code, .mcp-oauth-redirect code { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
 .mcp-oauth-url code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mcp-ext-dialog button.mcp-oauth-link { border: 0; background: none; padding: 0; color: #1a73e8; }
 .mcp-oauth-lead span, .mcp-oauth-muted, .mcp-oauth-hint, .mcp-oauth-note { color: var(--text-secondary); }

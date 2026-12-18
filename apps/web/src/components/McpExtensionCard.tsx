@@ -78,7 +78,7 @@ export const MCP_EXTENSION_STYLES = `
 .edit-agent-ext-actions { display: flex; flex-wrap: wrap; justify-content: end; gap: 8px; }
 .edit-agent-ext-action { display: inline-flex; align-items: center; gap: 6px; line-height: 16px; text-decoration: none; white-space: nowrap; }
 .edit-agent-ext-action:hover { border-color: var(--text-tertiary); }
-.edit-agent-ext-action:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.edit-agent-ext-action:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .edit-agent-ext-action svg { width: 14px; height: 14px; flex: none; color: var(--text-secondary); }
 .edit-agent-ext-icon.mcp-ext-icon-filled { padding: 0; }
 .mcp-ext-icon-filled .edit-agent-ext-icon-img { object-fit: cover; }

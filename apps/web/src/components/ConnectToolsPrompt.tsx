@@ -526,7 +526,7 @@ const CONNECT_PROMPT_STYLES = `
     cursor: pointer;
     white-space: nowrap;
   }
-  .connect-prompt-action:hover { border-color: var(--accent); }
+  .connect-prompt-action:hover { border-color: var(--primary); }
   .connect-prompt-action:disabled { cursor: progress; opacity: 0.7; }
   .connect-prompt-action:disabled:hover { border-color: var(--border-default); }
   .connect-prompt-spinner {
@@ -542,14 +542,14 @@ const CONNECT_PROMPT_STYLES = `
   }
   @keyframes connect-prompt-spin { to { transform: rotate(360deg); } }
   .connect-prompt-browse { margin: 16px 0 0; color: var(--text-secondary); font-size: 0.85rem; }
-  .connect-prompt-browse a { color: var(--accent); }
+  .connect-prompt-browse a { color: var(--primary); }
   .connect-prompt-footer { display: flex; justify-content: flex-end; margin-top: 18px; }
   .connect-prompt-continue {
     padding: 8px 20px;
     border: none;
     border-radius: 10px;
-    background: var(--accent);
-    color: #fff;
+    background: var(--primary);
+    color: var(--on-ink);
     font-weight: 600;
     cursor: pointer;
   }

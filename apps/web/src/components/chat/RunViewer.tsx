@@ -67,7 +67,7 @@ export function RunViewer(props: { agentId: string; run: string }) {
       .run-heading h1 { margin: 4px 0 0; color: var(--text-primary); font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
       .run-back { flex: none; display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; border: 1px solid var(--border-default); border-radius: 8px; color: var(--text-primary); font-size: 13px; text-decoration: none; }
       .run-back:hover { background: var(--surface-2); }
-      .run-back:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+      .run-back:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
       .run-back i { font-size: 12px; color: var(--text-secondary); }
       @media (max-width: 768px) { .run-banner { padding-inline: 16px; } }
     `}</style>

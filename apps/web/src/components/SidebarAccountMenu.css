@@ -167,7 +167,7 @@
 .account-menu-identity-link:hover,
 .account-menu-identity-link:focus-visible { background: var(--bg-raised); }
 .account-menu-identity-link .sidebar-account-body { flex: 1; }
-.sidebar-account-invite { color: var(--accent); }
+.sidebar-account-invite { color: var(--primary); }
 .account-menu-identity-chevron {
   color: var(--text-tertiary);
   font-size: 10px;

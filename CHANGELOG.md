@@ -15,6 +15,10 @@ Breaking changes are marked **⚠ BREAKING**.
 
 - Durable chat and room traces show tool timing and short CLI tool output previews.
 
+### Changed
+
+- **⚠ BREAKING**: A `theme.css` that sets `--accent` to restyle primary should rename it to `--primary`; `--accent` now sets the orange brand accent.
+
 ### Fixed
 
 - Markdown links with blocked or empty destinations display as plain text.

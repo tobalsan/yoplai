@@ -46,7 +46,7 @@
 }
 .ribbon-tiles img { width: min(100%, 88px); height: 64px; object-fit: contain; }
 .ribbon-tiles input:hover + span { background-color: var(--bg-raised); }
-.ribbon-tiles input:checked + span { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.ribbon-tiles input:checked + span { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary) inset; }
 .ribbon-option input:focus-visible + span { outline: 2px solid var(--text-primary); outline-offset: 2px; }
 .ribbon-swatches { display: flex; flex-wrap: wrap; }
 .ribbon-swatches .ribbon-option { width: 44px; height: 44px; place-items: center; border-radius: 8px; }

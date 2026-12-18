@@ -833,7 +833,7 @@ export function ChatProject() {
         }
 
         .project-title-input:focus-visible {
-          outline: 2px solid rgba(59, 130, 246, 0.6);
+          outline: 2px solid var(--focus-ring);
           outline-offset: 1px;
         }
 
@@ -1289,7 +1289,7 @@ export function ChatProject() {
         }
 
         .project-editor-textarea:focus-visible {
-          outline: 2px solid rgba(59, 130, 246, 0.6);
+          outline: 2px solid var(--focus-ring);
           outline-offset: 2px;
         }
 

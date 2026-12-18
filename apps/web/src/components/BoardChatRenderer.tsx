@@ -500,7 +500,7 @@ export function BoardChatLog(props: {
         }
 
         .board-msg-markdown code {
-          font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+          font-family: var(--mono);
           font-size: 0.92em;
         }
 
@@ -552,7 +552,7 @@ export function BoardChatLog(props: {
           line-height: 1.6;
           color: var(--text-primary);
           background: var(--bg-base);
-          font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+          font-family: var(--mono);
         }
 
         .board-log-thinking .board-log-summary {
@@ -615,7 +615,7 @@ export function BoardChatLog(props: {
           border-radius: 999px;
           background: color-mix(in srgb, var(--text-primary) 6%, transparent);
           color: var(--text-secondary);
-          font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+          font-family: var(--mono);
           font-size: 11px;
         }
 
@@ -626,7 +626,7 @@ export function BoardChatLog(props: {
           text-overflow: ellipsis;
           white-space: nowrap;
           color: var(--text-secondary);
-          font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+          font-family: var(--mono);
           font-size: 12px;
         }
 
@@ -651,7 +651,7 @@ export function BoardChatLog(props: {
           white-space: pre-wrap;
           word-break: break-word;
           color: var(--text-secondary);
-          font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+          font-family: var(--mono);
           font-size: 12.5px;
           line-height: 1.62;
         }

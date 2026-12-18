@@ -80,7 +80,7 @@ export function LegacyChatViewer(props: { agentId: string; sessionId: string; du
       .legacy-chat-status { margin: 0; padding: 16px max(18px, calc((100% - var(--transcript-width)) / 2 + 18px)); }
       .legacy-chat-status[role="alert"] { color: var(--tone-error); }
       .legacy-chat .messages { padding-bottom: 36px; transition: none; }
-      .legacy-chat .legacy-message-highlight { border-radius: var(--radius-md); outline: 2px solid var(--accent); outline-offset: 4px; }
+      .legacy-chat .legacy-message-highlight { border-radius: var(--radius-md); outline: 2px solid var(--focus-ring); outline-offset: 4px; }
       @media (max-width: 768px) {
         .legacy-chat-banner, .legacy-chat-status { padding-left: 64px; }
       }

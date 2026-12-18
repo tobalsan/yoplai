@@ -33,8 +33,7 @@
 }
 .canvas-monitor-history-meta {
   color: var(--text-secondary);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
-    "Liberation Mono", "Courier New", monospace;
+  font-family: var(--mono);
   font-size: 11px;
   margin-bottom: 6px;
   overflow: hidden;
@@ -71,8 +70,7 @@
 .canvas-monitor-history-markdown code,
 .canvas-monitor-history-markdown pre,
 .canvas-monitor-history-mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
-    "Liberation Mono", "Courier New", monospace;
+  font-family: var(--mono);
   font-size: 12px;
 }
 .canvas-monitor-history-markdown code {

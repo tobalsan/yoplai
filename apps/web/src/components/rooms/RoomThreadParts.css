@@ -23,7 +23,7 @@
 
 .room-thread-link .room-thread-link-faces { --faces-ring: var(--row-bg); }
 .room-thread-link .room-thread-link-faces > * + * { margin-left: -5px; }
-.room-thread-link-count { color: var(--accent-text, var(--accent)); font-weight: 600; white-space: nowrap; }
+.room-thread-link-count { color: var(--primary-text, var(--primary)); font-weight: 600; white-space: nowrap; }
 
 .room-thread-link-meta {
   display: inline-flex;
@@ -36,7 +36,7 @@
   white-space: nowrap;
 }
 
-.room-thread-link-meta.live { color: var(--accent-text, var(--accent)); }
+.room-thread-link-meta.live { color: var(--primary-text, var(--primary)); }
 .room-thread-link-meta > span { overflow: hidden; text-overflow: ellipsis; }
 
 .room-thread-link-go {

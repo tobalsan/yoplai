@@ -25,24 +25,32 @@ type Loaded = { kind: "image" | "pdf"; url: string } | { kind: "markdown" | "doc
   | { kind: "xlsx" | "csv"; sheets: Awaited<ReturnType<typeof readRoomSpreadsheet>> };
 
 /** Reads the document colours off the page: the sandboxed frame cannot inherit custom properties. */
-function previewDocument(body: string, kind: "markdown" | "docx") {
+async function previewDocument(body: string, kind: "markdown" | "docx") {
+  const faces = await Promise.all([
+    import("../../../public/fonts/0xProto-Regular.woff2?inline"),
+    import("../../../public/fonts/0xProto-Bold.woff2?inline"),
+  ]).then((fonts) => fonts.map(({ default: url }, index) =>
+    `@font-face { font-family: "0xProto"; src: url("${url}") format("woff2"); font-weight: ${index === 0 ? 400 : 700}; font-display: swap; }`,
+  ).join("\n")).catch(() => "");
   const style = getComputedStyle(document.documentElement);
+  const mono = style.getPropertyValue("--mono").trim();
   const token = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback;
   const ink = token("--text-primary", "#111827");
   const muted = token("--text-muted", "#6b6b6b");
   const line = token("--border-default", "#d4d4d4");
   return `<!doctype html><html><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'${kind === "docx" ? "; img-src data:" : ""}">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:${kind === "docx" ? "; img-src data:" : ""}">
 <style>
+${faces}
 html { background: ${token("--bg-surface", "#fff")}; color: ${ink}; }
 body { margin: 0; padding: 24px; font: 15px/1.6 ${style.fontFamily || "system-ui, sans-serif"}; overflow-wrap: anywhere; }
 h1, h2, h3, h4 { line-height: 1.25; margin: 1.4em 0 .5em; }
 h1:first-child, h2:first-child, h3:first-child, p:first-child { margin-top: 0; }
-a[href] { color: ${token("--accent", "#2563eb")}; }
+a[href] { color: ${token("--primary", "#2563eb")}; }
 img { max-width: 100%; height: auto; }
 ul, ol { padding-inline-start: 1.5em; }
 blockquote { margin: 1em 0; padding-left: 14px; border-left: 3px solid ${line}; color: ${muted}; }
-code, pre { font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: ${token("--bg-raised", "#ebebeb")}; border-radius: 4px; }
+code, pre { font: 13px/1.5 ${mono}; background: ${token("--bg-raised", "#ebebeb")}; border-radius: 4px; }
 code { padding: 1px 5px; } pre { padding: 12px; overflow: auto; } pre code { padding: 0; background: none; }
 table { border-collapse: collapse; } th, td { border: 1px solid ${line}; padding: 6px 10px; } hr { border: 0; border-top: 1px solid ${line}; }
 </style></head><body>${body}</body></html>`;
@@ -64,7 +72,7 @@ async function load(room: RoomRef, file: ChatProjectFile, kind: Exclude<RoomFile
     return { kind, html: htmlPreviewDocument(text), text };
   }
   if (kind === "text") return { kind, text: await response.text() };
-  if (kind === "markdown") return { kind, html: previewDocument(renderMarkdown(await response.text(), { filesAsText: true }), kind) };
+  if (kind === "markdown") return { kind, html: await previewDocument(renderMarkdown(await response.text(), { filesAsText: true }), kind) };
   if (kind === "docx") {
     const arrayBuffer = await response.arrayBuffer();
     signal.throwIfAborted();
@@ -73,7 +81,7 @@ async function load(room: RoomRef, file: ChatProjectFile, kind: Exclude<RoomFile
     const { value } = await convertToHtml({ arrayBuffer }, { includeEmbeddedStyleMap: false });
     signal.throwIfAborted();
     const body = DOMPurify.sanitize(value, { USE_PROFILES: { html: true }, FORBID_ATTR: ["href"] });
-    return { kind, html: previewDocument(body, kind) };
+    return { kind, html: await previewDocument(body, kind) };
   }
   if (kind === "csv") {
     const text = await response.text();

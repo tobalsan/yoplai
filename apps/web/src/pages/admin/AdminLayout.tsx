@@ -29,7 +29,7 @@ export default function AdminLayout(props: {
           scrollbar-color: transparent transparent;
           transition: scrollbar-color 300ms ease;
           background:
-            radial-gradient(circle at top right, color-mix(in srgb, var(--accent) 10%, transparent), transparent 24%),
+            radial-gradient(circle at top right, color-mix(in srgb, var(--primary) 10%, transparent), transparent 24%),
             var(--bg-primary);
         }
 

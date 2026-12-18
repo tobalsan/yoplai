@@ -116,11 +116,11 @@ it("renders Markdown in a script-less sandboxed frame, with raw HTML shown as te
   expect((window as unknown as { hacked?: boolean }).hacked).toBeUndefined();
 });
 
-it("blocks everything but inline styles inside the Markdown frame", async () => {
+it("allows inline styles and embedded fonts inside the Markdown frame", async () => {
   open(file("notes.md"), "![tracker](https://example.com/pixel.png)");
   const frame = await findByTitle(dialog(), "Preview of notes.md") as HTMLIFrameElement;
   const doc = new DOMParser().parseFromString(frame.srcdoc, "text/html");
-  expect(doc.querySelector("meta[http-equiv='Content-Security-Policy']")?.getAttribute("content")).toBe("default-src 'none'; style-src 'unsafe-inline'");
+  expect(doc.querySelector("meta[http-equiv='Content-Security-Policy']")?.getAttribute("content")).toBe("default-src 'none'; style-src 'unsafe-inline'; font-src data:");
   expect(doc.querySelector("img")).toBeNull();
 });
 
@@ -188,7 +188,7 @@ it("renders a Word document at the size cap in a sandbox with embedded images an
   expect(doc.querySelector("a")?.textContent).toBe("Draft link");
   expect(doc.querySelector("[href], script")).toBeNull();
   expect(doc.body.textContent).toContain("<script>example</script>");
-  expect(doc.querySelector("meta[http-equiv='Content-Security-Policy']")?.getAttribute("content")).toBe("default-src 'none'; style-src 'unsafe-inline'; img-src data:");
+  expect(doc.querySelector("meta[http-equiv='Content-Security-Policy']")?.getAttribute("content")).toBe("default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:");
   expect(fetched).toHaveBeenCalledOnce();
 });
 

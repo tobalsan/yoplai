@@ -40,7 +40,7 @@
 }
 .durable-thread-item.selected {
   color: var(--text-primary);
-  border-bottom-color: var(--accent);
+  border-bottom-color: var(--primary);
 }
 .durable-thread-drop-before::before,
 .durable-thread-drop-after::after {
@@ -49,7 +49,7 @@
   top: 4px;
   bottom: 4px;
   width: 2px;
-  background: var(--accent);
+  background: var(--primary);
   pointer-events: none;
 }
 .durable-thread-drop-before::before {
@@ -102,7 +102,7 @@
   font-weight: 600;
   color: var(--text-primary);
   background: var(--bg-base);
-  border: 1px solid var(--accent);
+  border: 1px solid var(--primary);
   border-radius: 4px;
   outline: none;
 }
@@ -575,16 +575,16 @@
   color: var(--text-primary);
 }
 .durable-thread-confirm-btn.delete {
-  background: var(--danger-solid);
-  color: #fff;
+  background: var(--danger);
+  color: var(--on-danger);
   min-width: 58px;
   justify-content: center;
 }
 .durable-thread-confirm-btn.delete:enabled:hover {
-  background: color-mix(in oklch, var(--danger-solid) 88%, black);
+  background: color-mix(in oklch, var(--danger) 88%, var(--surface));
 }
 .durable-thread-confirm-btn.delete:enabled:active {
-  background: color-mix(in oklch, var(--danger-solid) 80%, black);
+  background: color-mix(in oklch, var(--danger) 80%, var(--surface));
 }
 .durable-thread-confirm-btn:focus-visible,
 .durable-thread-confirm-btn.delete:focus {
@@ -651,11 +651,11 @@
   }
 }
 .durable-thread-pop mark {
-  background: color-mix(in oklch, var(--accent) 22%, transparent);
+  background: color-mix(in oklch, var(--primary) 22%, transparent);
   color: inherit;
   border-radius: 3px;
   box-shadow: 0 0 0 1px
-    color-mix(in oklch, var(--accent) 22%, transparent);
+    color-mix(in oklch, var(--primary) 22%, transparent);
 }
 
 .durable-thread-pop-empty {
@@ -821,8 +821,8 @@
   height: 14px;
   transition: opacity 120ms;
   --e1: var(--accent);
-  --e2: oklch(from var(--accent) calc(l + 0.1) c calc(h + 155));
-  --e3: oklch(from var(--accent) calc(l + 0.04) c calc(h - 60));
+  --e2: oklch(from var(--accent) calc(l + 0.1) calc(c * .75) h);
+  --e3: oklch(from var(--accent) calc(l + 0.04) calc(c * .9) h);
 }
 .durable-thread-nova canvas {
   display: block;
@@ -862,10 +862,10 @@
 .durable-thread-here {
   flex: none;
   font-size: 11px;
-  color: var(--accent-text, var(--accent));
+  color: var(--primary-text, var(--primary));
 }
 .durable-thread-row.current {
-  background: var(--bg-raised);
+  background: var(--selected);
 }
 .durable-thread-pop-section {
   padding: 8px 10px 4px;

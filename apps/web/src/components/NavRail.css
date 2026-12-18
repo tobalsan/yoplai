@@ -68,7 +68,8 @@
   right: 7px;
   bottom: 7px;
   margin: 0;
-  box-shadow: 0 0 0 2px var(--bg-base);
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--canvas);
 }
 
 .agents-nav-unread {
@@ -79,7 +80,7 @@
   height: 8px;
   border-radius: 50%;
   background: var(--accent);
-  box-shadow: 0 0 0 2px var(--bg-base);
+  box-shadow: 0 0 0 2px var(--canvas);
 }
 
 .nav-rail-button:is(:hover, [aria-current="page"]) :is(.agents-nav-unread, .schedule-alert-dot) {

@@ -46,7 +46,7 @@ export function Button(props: ButtonProps) {
         }
 
         .ui-button:focus-visible {
-          outline: 2px solid rgba(59, 130, 246, 0.6);
+          outline: 2px solid var(--focus-ring);
           outline-offset: 2px;
         }
 
@@ -62,18 +62,18 @@ export function Button(props: ButtonProps) {
 
         .ui-button--primary {
           border-color: transparent;
-          background: var(--text-primary);
-          color: var(--bg-base);
+          background: var(--primary);
+          color: var(--on-ink);
         }
 
         .ui-button--primary:hover:not(:disabled) {
-          background: color-mix(in srgb, var(--text-primary) 85%, var(--bg-base));
+          background: color-mix(in srgb, var(--primary) 85%, var(--on-ink));
         }
 
         .ui-button--danger {
           border-color: transparent;
-          background: var(--color-danger, #dc2626);
-          color: #fff;
+          background: var(--danger);
+          color: var(--on-danger);
         }
 
         .ui-button--ghost {

@@ -133,7 +133,7 @@ export const MCP_OAUTH_SECTION_STYLES = `
 .mcp-oauth-row { display: grid; grid-template-columns: 120px 1fr; gap: 12px; align-items: center; }
 .mcp-oauth-label { font-size: 13px; color: var(--text-secondary); }
 .mcp-oauth-value { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.mcp-oauth-value code { flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; }
+.mcp-oauth-value code { flex: 1; min-width: 0; font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
 .mcp-oauth-value input { flex: 1; min-width: 0; box-sizing: border-box; border: 1px solid var(--border-default); border-radius: 7px; padding: 8px 9px; color: var(--text-primary); background: var(--bg-base); font: inherit; font-size: 13px; }
 .mcp-oauth-dots { flex: 1; color: var(--text-secondary); letter-spacing: 1px; }
 .mcp-oauth-copy { display: inline-flex; align-items: center; gap: 4px; flex: none; border: 1px solid var(--border-default); border-radius: 8px; padding: 8px 14px; background: var(--bg-base); color: var(--text-primary); font: inherit; font-size: 13px; cursor: pointer; }

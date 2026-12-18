@@ -1,9 +1,8 @@
 /* Nova palette: the chat toolbar shows the same orb while the agent works. */
 :is(.durable-agent-list, .chat-toolbar) {
-  --live: var(--accent);
   --e1: var(--live);
-  --e2: oklch(from var(--live) calc(l + .1) c calc(h + 155));
-  --e3: oklch(from var(--live) calc(l + .04) c calc(h - 60));
+  --e2: oklch(from var(--live) calc(l + .1) calc(c * .75) h);
+  --e3: oklch(from var(--live) calc(l + .04) calc(c * .9) h);
   --t-close: 240ms;
   --t-fade: 280ms;
   --ease-out: cubic-bezier(.2, .8, .2, 1);
@@ -153,7 +152,7 @@ button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secon
   color: var(--text-primary);
   font: inherit;
 }
-.durable-group-rename:focus { outline: 1px solid var(--live); }
+.durable-group-rename:focus { outline: 1px solid var(--focus-ring); }
 
 .durable-group-empty,
 .durable-group-menu-label {
@@ -179,8 +178,8 @@ button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secon
 .durable-drop-into {
   border-radius: 6px;
   color: var(--text-primary);
-  background: color-mix(in srgb, var(--live) 14%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--live) 45%, transparent);
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 45%, transparent);
 }
 
 .durable-group-header.durable-drop-into > .durable-group-heading { background: transparent; }
@@ -188,7 +187,7 @@ button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secon
 .durable-agent-drop-line {
   position: absolute;
   z-index: 4;
-  background: var(--live);
+  background: var(--primary);
   border-radius: 2px;
   pointer-events: none;
 }
@@ -325,13 +324,12 @@ button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secon
 
 .durable-agent-confirm-actions .durable-agent-confirm-delete {
   min-width: 58px;
-  background: var(--danger-solid);
-  color: #fff;
+  background: var(--danger);
+  color: var(--on-danger);
 }
 
 .durable-agent-confirm-actions .durable-agent-confirm-delete:enabled:hover {
-  background: color-mix(in oklch, var(--danger-solid) 88%, black);
-  color: #fff;
+  background: color-mix(in oklch, var(--danger) 88%, var(--surface);
 }
 
 .durable-agent-confirm-actions button:focus-visible,
@@ -345,8 +343,8 @@ button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secon
 .durable-agent-delete-spinner {
   width: 12px;
   height: 12px;
-  border: 1.5px solid rgb(255 255 255 / 40%);
-  border-top-color: #fff;
+  border: 1.5px solid color-mix(in srgb, var(--on-danger) 40%, transparent);
+  border-top-color: var(--on-danger);
   border-radius: 50%;
   animation: durable-agent-delete-spin 700ms linear infinite;
 }
@@ -411,11 +409,15 @@ button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secon
   min-height: 48px;
   padding-left: 8px;
   text-decoration: none;
-  --row-bg: var(--bg-surface);
+  --row-bg: var(--canvas);
 }
 
-.durable-agent-link:is(:hover, .active) {
-  --row-bg: var(--bg-raised);
+.durable-agent-link:hover {
+  --row-bg: var(--hover);
+}
+
+.durable-agent-link.active {
+  --row-bg: var(--selected);
 }
 
 .durable-agent-avatar {
@@ -513,7 +515,7 @@ button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secon
 }
 
 :where(.durable-agent-list, .durable-agent-drag-card) {
-  --dnd-accent: var(--accent);
+  --dnd-accent: var(--primary);
   --dnd-lift-bg: var(--bg-surface);
   --dnd-lift-shadow: 0 0 0 1px rgba(17, 24, 39, .06), 0 2px 4px rgba(17, 24, 39, .06), 0 14px 32px -8px rgba(17, 24, 39, .22);
   --ease-shift: cubic-bezier(.2, .8, .2, 1);
@@ -651,7 +653,7 @@ html.durable-agent-grabbing * {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--live, var(--accent));
+  background: var(--live);
 }
 
 .durable-agent-list .durable-agent-row > .session-actions {
@@ -722,7 +724,7 @@ html.durable-agent-grabbing * {
 
 .nova-static {
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 35%, var(--accent) 15%, var(--accent-solid) 70%);
+  background: radial-gradient(circle at 35% 35%, var(--e2, var(--accent)) 15%, var(--e1, var(--accent)) 70%);
 }
 
 .durable-agent-row.closing .durable-agent-energy,
@@ -862,7 +864,7 @@ html.durable-agent-grabbing * {
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--accent);
+  color: var(--primary);
   font: inherit;
   font-weight: 600;
   vertical-align: top;

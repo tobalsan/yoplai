@@ -1,21 +1,13 @@
 /* Preview modal chrome (backdrop, toolbar, buttons). Images and PDFs use the shared Viewer instead. */
 .room-file-backdrop {
-  --accent-soft: color-mix(in srgb, var(--accent) 11%, transparent);
-  --accent-glow: color-mix(in srgb, var(--accent) 18%, transparent);
-  --drop-surface: color-mix(in srgb, var(--accent) 8%, transparent);
-  --drop-border: color-mix(in srgb, var(--accent) 34%, transparent);
-  --surface-0: var(--bg-base);
-  --surface-1: color-mix(in srgb, var(--bg-surface) 88%, var(--bg-base));
-  --surface-2: var(--border-default);
-  --surface-3: color-mix(in srgb, var(--bg-raised) 72%, var(--bg-base));
-  --error: #ef4444;
-  --success: #22c55e;
-  --ink-l-min: .74;
-  --ink-l-max: 1;
-  --accent-text: oklch(from var(--accent) clamp(var(--ink-l-min), l, var(--ink-l-max)) c h);
-  --success-strong: oklch(from var(--success) clamp(var(--ink-l-min), l, var(--ink-l-max)) c h);
-  --error-strong: oklch(from var(--error) clamp(var(--ink-l-min), l, var(--ink-l-max)) c h);
-  --warning-strong: oklch(from #b7791f clamp(var(--ink-l-min), l, var(--ink-l-max)) c h);
+
+  --drop-surface: var(--accent-wash);
+  --drop-border: var(--accent);
+  --surface-0: var(--surface);
+  --surface-1: color-mix(in srgb, var(--surface) 88%, var(--canvas));
+  --surface-2: var(--line-control);
+  --surface-3: color-mix(in srgb, var(--hover) 72%, var(--canvas));
+
   --radius-sm: 10px;
   --radius-md: 18px;
   --radius-lg: 28px;
@@ -23,9 +15,8 @@
   inset: 0;
   z-index: 1300;
   padding: 24px;
-  background: rgba(0, 0, 0, 0.8);
+  background: var(--scrim);
 }
-[data-theme="light"] .room-file-backdrop { --ink-l-min: 0; --ink-l-max: .5; }
 .room-file-dialog { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 16px; height: 100%; color: var(--text-primary); }
 .room-file-toolbar {
   display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px;
@@ -34,16 +25,16 @@
 .room-file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
 .room-file-dialog .file-download, .room-file-dialog .ui-button { min-height: 44px; }
 .room-file-dialog .file-download { display: flex; align-items: center; }
-.room-file-dialog .file-download:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.room-file-dialog .file-download:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
 .room-file-frame, .room-file-text, .room-file-pane, .room-file-sheet {
   min-width: 0; min-height: 0; border-radius: var(--radius-sm); background: var(--bg-surface); color: var(--text-primary);
 }
 .room-file-frame { width: 100%; height: 100%; border: 0; }
 .room-file-text {
-  margin: 0; padding: 20px 24px; overflow: auto; font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace;
+  margin: 0; padding: 20px 24px; overflow: auto; font: 13px/1.55 var(--mono);
   white-space: pre-wrap; overflow-wrap: anywhere;
 }
-.room-file-status { align-self: center; justify-self: center; margin: 0; color: #fff; font-size: 14px; }
+.room-file-status { align-self: center; justify-self: center; margin: 0; background: var(--surface); color: var(--ink); font-size: 14px; }
 .room-file-pane {
   align-self: center; justify-self: center; display: grid; justify-items: center; gap: 8px; width: min(420px, 100%);
   padding: 32px 24px; text-align: center;
@@ -66,8 +57,8 @@
   background: transparent; color: var(--text-muted); font: inherit; white-space: nowrap; cursor: pointer;
 }
 .room-file-sheet-tabs button:hover { background: var(--bg-raised); color: var(--text-primary); }
-.room-file-sheet-tabs button[aria-selected="true"] { border-color: var(--accent); color: var(--text-primary); font-weight: 600; }
-.room-file-sheet-tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.room-file-sheet-tabs button[aria-selected="true"] { border-color: var(--primary); color: var(--text-primary); font-weight: 600; }
+.room-file-sheet-tabs button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .room-file-sheet-panel { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .room-file-sheet-note { margin: 0; padding: 12px 16px; color: var(--text-muted); font-size: 13px; }
 .room-file-sheet-scroll { overflow: auto; }
