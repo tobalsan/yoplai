@@ -116,7 +116,7 @@ function feedToolRow(call: FeedToolCall, timestamp: number): ToolRow {
   return {
     type: "tool", id: call.id, name: call.name, arguments: call.arguments,
     parentToolCallId: call.parentToolCallId, status: call.status,
-    result: toolResult(call, timestamp), at: timestamp,
+    result: toolResult(call, call.endedAt ?? timestamp), at: call.startedAt ?? timestamp,
   };
 }
 
@@ -131,6 +131,7 @@ function mergeToolCall(stored: FeedToolCall, live: FeedToolCall): FeedToolCall {
   return {
     ...stored, ...live, status: state.status, isError: state.isError,
     result: live.result ?? stored.result, view: live.view ?? stored.view,
+    startedAt: live.startedAt ?? stored.startedAt, endedAt: live.endedAt ?? stored.endedAt,
   };
 }
 

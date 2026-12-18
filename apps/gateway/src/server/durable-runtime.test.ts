@@ -169,19 +169,27 @@ it("shows native thinking and tool activity and preserves usage with a native en
   }
 });
 
-it("keeps native thought and tool order in the settled trace, caps long arguments and settles unanswered calls", async () => {
+it.each([false, true])("keeps native timing and order, caps long arguments and settles unanswered calls (queued: %s)", async (queued) => {
   const long = "x".repeat(2_500);
-  const gateway = await startDurableTestGateway({
-    extraYaml: "sdk: echo",
-    fixtureExtensions: [runtimeFixture(async ({ onEvent }) => {
-      onEvent({ type: "thinking", data: "Look at the tray." });
-      onEvent({ type: "tool_call", id: "write-1", name: "write_file", arguments: { path: "tray.txt", body: long } });
-      onEvent({ type: "tool_result", id: "write-1", name: "write_file", content: "ok", isError: false });
-      onEvent({ type: "thinking", data: "Now water it." });
-      onEvent({ type: "tool_call", id: "water-1", name: "water", arguments: { tray: 1 } });
-      return { text: "" };
-    })],
+  const catalogStarted = latch();
+  const allowCatalog = latch();
+  const fixture = runtimeFixture(async ({ onEvent }) => {
+    onEvent({ type: "thinking", data: "Look at the tray." });
+    onEvent({ type: "tool_call", id: "write-1", name: "write_file", arguments: { path: "tray.txt", body: long } });
+    if (queued) await catalogStarted.promise;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    onEvent({ type: "tool_result", id: "write-1", name: "write_file", content: "ok", isError: false });
+    allowCatalog.resolve();
+    onEvent({ type: "thinking", data: "Now water it." });
+    onEvent({ type: "tool_call", id: "water-1", name: "water", arguments: { tray: 1 } });
+    return { text: "" };
   });
+  if (queued) fixture.getAgentTools = async () => {
+    catalogStarted.resolve();
+    await allowCatalog.promise;
+    return [];
+  };
+  const gateway = await startDurableTestGateway({ extraYaml: "sdk: echo", fixtureExtensions: [fixture] });
   try {
     expect((await gateway.send("local", "Tend the tray", { clientSendId: "tend" })).status).toBe(202);
     const answer = (await readFeed(gateway)).items.at(-1)!;
@@ -197,7 +205,78 @@ it("keeps native thought and tool order in the settled trace, caps long argument
       { id: "write-1", status: "done", arguments: { path: "tray.txt", body: "x".repeat(2_000) + "…" } },
       { id: "water-1", status: "done", isError: false },
     ]);
+    const [write, water] = detail.toolCalls;
+    expect(typeof write.startedAt).toBe("number");
+    expect(typeof write.endedAt).toBe("number");
+    expect(write.endedAt! - write.startedAt!).toBeGreaterThanOrEqual(20);
+    expect(water.startedAt).toEqual(expect.any(Number));
+    expect(water.endedAt).toBe(water.startedAt);
   } finally {
+    allowCatalog.resolve();
+    await gateway.close();
+  }
+});
+
+it("shows a capped preview of successful and failed CLI tool output", async () => {
+  const gateway = await startDurableTestGateway({
+    extraYaml: "sdk: echo",
+    fixtureExtensions: [runtimeFixture(async ({ onEvent }) => {
+      for (const [id, content, isError] of [
+        ["read", "x".repeat(2_500), false],
+        ["missing", "Tray not found", true],
+        ["empty", "", false],
+      ] as const) {
+        onEvent({ type: "tool_call", id, name: "check_tray", arguments: {} });
+        onEvent({ type: "tool_result", id, name: "check_tray", content, isError });
+      }
+      return { text: "Tray check complete." };
+    })],
+  });
+  try {
+    expect((await gateway.send("local", "Check the trays", { clientSendId: "check-trays" })).status).toBe(202);
+    const answer = (await readFeed(gateway)).items.at(-1)!;
+    const detail: FeedDetail = await (await gateway.request("local", "/api/agents/pilot/feed/messages/" + answer.id)).json();
+    expect(detail.toolCalls).toMatchObject([
+      { id: "read", status: "done", result: { text: "x".repeat(2_000) + "…" } },
+      { id: "missing", status: "error", result: { text: "Tray not found" } },
+      { id: "empty", status: "done", result: { text: "" } },
+    ]);
+  } finally {
+    await gateway.close();
+  }
+});
+
+it.each([false, true])("keeps CLI progress out of live and stored thoughts (with reasoning: %s)", async (thinking) => {
+  const finals: AssistantMessage[] = [];
+  const release = latch();
+  const gateway = await startDurableTestGateway({
+    extraYaml: "sdk: echo",
+    fixtureExtensions: [runtimeFixture(async ({ onEvent }) => {
+      if (thinking) onEvent({ type: "thinking", data: "Check the tray. " });
+      onEvent({ type: "progress", label: "Waiting for the reading" });
+      if (thinking) onEvent({ type: "thinking", data: "It looks dry." });
+      onEvent({ type: "text", data: "The reading is ready." });
+      await release.promise;
+      return { text: "The reading is ready." };
+    })],
+    wrapModels: observeFinals(finals),
+  });
+  const expected = thinking ? ["Check the tray. It looks dry."] : [];
+  try {
+    expect((await gateway.postMessage("local", "Check moisture", { clientSendId: "moisture" })).status).toBe(202);
+    await vi.waitFor(async () => {
+      const feed: FeedWindow = await (await gateway.request("local", "/api/agents/pilot/feed")).json();
+      expect(feed.live?.text).toBe("The reading is ready.");
+      expect(feed.live?.reasoning).toEqual(expected);
+    });
+    release.resolve();
+    const answer = (await gateway.waitForIdle("local")).items.at(-1)!;
+    const detail: FeedDetail = await (await gateway.request("local", "/api/agents/pilot/feed/messages/" + answer.id)).json();
+    expect(detail.parts?.filter((part) => part.type === "thinking")).toEqual(expected.map((thinking) => ({ type: "thinking", thinking })));
+    expect(finals).toHaveLength(1);
+    expect(finals[0].content.filter((block) => block.type === "thinking").map((block) => block.thinking)).toEqual(expected);
+  } finally {
+    release.resolve();
     await gateway.close();
   }
 });

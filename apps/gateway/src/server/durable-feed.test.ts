@@ -177,7 +177,8 @@ it("keeps an owner-scoped Code Mode file view live and after restart", async () 
         { type: "text", text: "The file is ready." },
       ]);
       const nestedCall = detail.toolCalls.find((call: { name: string }) => call.name === "send_file");
-      expect(Object.keys(nestedCall).sort()).toEqual(["id", "isError", "name", "parentToolCallId", "status", "view"]);
+      expect(nestedCall).not.toHaveProperty("arguments");
+      expect(nestedCall).not.toHaveProperty("result");
       expect(history.messages).toContainEqual(expect.objectContaining({
         role: "toolResult", toolCallId: nestedCall.id, parentToolCallId: "orchard-code", view: nestedCall.view, content: [],
       }));

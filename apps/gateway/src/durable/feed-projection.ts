@@ -31,7 +31,7 @@ type ToolDetails = {
 type PublicResult = Extract<FullHistoryMessage, { role: "toolResult" }>;
 type PublicToolCall = ToolCallBlock & { view?: McpAppViewReference };
 type PublicBlock = Exclude<ContentBlock, ToolCallBlock> | PublicToolCall;
-type ToolResult = { message: PublicResult; nested: Array<{ call: PublicToolCall; message: PublicResult }> };
+type ToolResult = { message: PublicResult; startedAt?: number; nested: Array<{ call: PublicToolCall; message: PublicResult }> };
 type PublicAssistant = Omit<Extract<FullHistoryMessage, { role: "assistant" }>, "content"> & { content: PublicBlock[] };
 export type PublicRecord =
   | UserRecord
@@ -39,7 +39,7 @@ export type PublicRecord =
   | { kind: "assistant"; id: string; entryId: EntryId; messageTimestamp: number; message: PublicAssistant }
   | { kind: "seam"; item: Extract<FeedItem, { role: "seam" }> }
   | EventRecord
-  | { kind: "result"; message: PublicResult }
+  | { kind: "result"; message: PublicResult; startedAt?: number }
   | { kind: "plan"; entryId: EntryId; plan: TurnPlan };
 type FailureRecord = Extract<PublicRecord, { kind: "failure" }>;
 type UserRecord = { kind: "user"; id: string; sender: string; inTurn?: Extract<FeedItem, { role: "user" }>["inTurn"]; run?: string; attachments?: { filename: string; mimeType: string; fileId?: string }[]; surface: NonNullable<Extract<FeedItem, { role: "user" }>["surface"]>; message: Extract<FullHistoryMessage, { role: "user" }> };
@@ -313,12 +313,15 @@ export function projectRecords(
       } });
       for (const row of runtimeTools) {
         if (isRuntimeText(row)) continue;
-        const { id, name, view, timestamp, isError } = row;
-        records.push({ kind: "result", message: { role: "toolResult", toolCallId: id, toolName: name, view, isError: isError ?? false, timestamp, content: [] } });
+        const { id, name, view, timestamp, endedAt, outputPreview, isError } = row;
+        records.push({ kind: "result", startedAt: timestamp, message: {
+          role: "toolResult", toolCallId: id, toolName: name, view, isError: isError ?? false, timestamp: endedAt ?? timestamp,
+          content: outputPreview ? [{ type: "text", text: outputPreview }] : [],
+        } });
       }
       for (const [id, result] of results) {
         if (!result || !visible.has(id)) continue;
-        records.push({ kind: "result", message: result.message });
+        records.push({ kind: "result", message: result.message, ...(result.startedAt !== undefined ? { startedAt: result.startedAt } : {}) });
         for (const nested of result.nested) records.push({ kind: "result", message: nested.message });
       }
     }
@@ -425,7 +428,7 @@ export function projectRecords(
         const view = wrapped ? toolView(details.view) : undefined;
         const original = wrapped ? details.result : details;
         const diff = original?.diff;
-        const { toolCallId, toolName, timestamp, isError } = message;
+        const { toolCallId, toolName, timestamp, isError, durationMs } = message;
         // Durable appends its diagnostics as the final model-facing text block.
         const output = entry.data?.diagnostics?.length ? message.content.slice(0, -1) : message.content;
         // The gateway wrapper encodes extension results as model-facing JSON.
@@ -444,6 +447,7 @@ export function projectRecords(
           }
         }
         pending.results.set(toolCallId, {
+          ...(typeof durationMs === "number" ? { startedAt: timestamp - durationMs } : {}),
           message: {
             role: "toolResult", toolCallId, toolName, timestamp, isError,
             content: toolText(shownOutput, original, toolName === "codemode" && isError),
@@ -567,7 +571,7 @@ function assistantTrace(records: readonly PublicRecord[], id: string) {
         if (block.type === "thinking") reasoning.push(block.thinking);
         if (block.type !== "toolCall") continue;
         const { id, name, arguments: args, parentToolCallId, view } = block;
-        const tool: FeedToolCall = { id, name, arguments: args, parentToolCallId, view: parentToolCallId ? view : undefined, status: "running", isError: false };
+        const tool: FeedToolCall = { id, name, arguments: args, parentToolCallId, view: parentToolCallId ? view : undefined, status: "running", isError: false, startedAt: record.messageTimestamp };
         round.set(tool.id, tool);
         toolCalls.push(tool);
       }
@@ -577,6 +581,8 @@ function assistantTrace(records: readonly PublicRecord[], id: string) {
       if (!tool) continue;
       tool.status = result.isError ? "error" : "done";
       tool.isError = result.isError;
+      if (record.startedAt !== undefined) tool.startedAt = record.startedAt;
+      tool.endedAt = result.timestamp;
       if (result.parentToolCallId) continue;
       tool.result = {
         text: publicText(result.content),
@@ -659,17 +665,19 @@ export function projectLive(
   }, showTrace);
   if (showTrace && live.tools?.length) {
     const calls = new Map<string, PublicToolCall>();
-    const results = new Map<string, PublicResult>();
+    const results = new Map<string, Extract<PublicRecord, { kind: "result" }>>();
+    let messageTimestamp: number | undefined;
     for (let index = records.length - 1; index >= 0; index--) {
       const record = records[index];
       if (record.kind === "plan" ||
         (record.kind === "event" && record.item.kind === "thread-closed")) continue;
       if (record.kind === "result") {
-        results.set(record.message.toolCallId, record.message);
+        results.set(record.message.toolCallId, record);
         continue;
       }
       if (record.kind === "failure" && record.message.meta.failure.kind === "tool_interrupted") continue;
       if (record.kind === "assistant") {
+        messageTimestamp = record.messageTimestamp;
         for (const block of record.message.content) if (block.type === "toolCall") calls.set(block.id, block);
       }
       break;
@@ -679,10 +687,16 @@ export function projectLive(
       const call = calls.get(slot.callId);
       if (!call || (slot.status !== "done" && hiddenNames.has(slot.name))) continue;
       const result = slot.status === "done" ? results.get(slot.callId) : undefined;
-      const isError = result?.isError ?? (slot.status === "done" && slot.entry === undefined);
+      const isError = result?.message.isError ?? (slot.status === "done" && slot.entry === undefined);
       const status = slot.status === "done" ? (isError ? "error" : "done") : "running";
       const view = call.view ?? toolView(viewFor(call.id));
-      toolCalls.push({ id: call.id, name: call.name, arguments: call.arguments, status, isError, ...(view ? { view } : {}) });
+      const startedAt = result?.startedAt ?? messageTimestamp;
+      toolCalls.push({
+        id: call.id, name: call.name, arguments: call.arguments, status, isError,
+        ...(view ? { view } : {}),
+        ...(startedAt !== undefined ? { startedAt } : {}),
+        ...(result ? { endedAt: result.message.timestamp } : {}),
+      });
       visible.add(call.id);
     }
     for (const slot of live.nestedTools ?? []) {

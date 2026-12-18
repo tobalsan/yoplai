@@ -2841,6 +2841,8 @@ export type AgentMemory = {
 };
 
 export type FeedToolCall = {
+  startedAt?: number;
+  endedAt?: number;
   id: string;
   name: string;
   arguments?: unknown;

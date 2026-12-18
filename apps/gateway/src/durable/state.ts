@@ -96,6 +96,8 @@ export type RuntimeToolView = {
   arguments: JsonValue;
   view?: McpAppViewReference;
   timestamp: number;
+  endedAt?: number;
+  outputPreview?: string;
   /** Set on native calls. A call that got no result is settled, not failed. */
   isError?: boolean;
   /** Stored for the record; display rows are flat. */

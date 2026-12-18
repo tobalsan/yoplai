@@ -12,7 +12,6 @@ import { defineDoc, InboxDoc, LiveDoc, type Conversation, type ConversationId, t
 import { getUserFacingErrorMessage, UserFacingError, type AgentConfig, type RuntimeImage, type RuntimeSteerImage, type StreamEvent } from "@mage/shared";
 import { resolveWorkspaceDir } from "../config/index.js";
 import { getExtensionRuntime } from "../extensions/registry.js";
-import { oneLine } from "../history/condense.js";
 import { logWarn } from "../logging.js";
 import { openRuntimeTools } from "../runtime-tools/server.js";
 import { validateAgentRuntime } from "../sdk/runtime-features.js";
@@ -243,6 +242,8 @@ const ARGUMENT_LIMIT = 2_000;
 const TRACE_VISIBILITY_GRACE_MS = 500;
 
 /** Native arguments can carry whole files; the trace keeps the start of each string. */
+function capStrings(value: string): string;
+function capStrings(value: JsonValue): JsonValue;
 function capStrings(value: JsonValue): JsonValue {
   if (typeof value === "string") return value.length > ARGUMENT_LIMIT ? value.slice(0, ARGUMENT_LIMIT) + "…" : value;
   if (Array.isArray(value)) return value.map(capStrings);
@@ -307,11 +308,6 @@ export function streamRuntime(
       else message.content.push({ type, thinking: delta });
       stream.push({ type: "thinking_delta", contentIndex, delta, partial: message });
     }
-    function progressActivity(label: string) {
-      const previous = message.content.at(-1);
-      const newline = previous?.type === "thinking" && !previous.thinking.endsWith("\n") ? "\n" : "";
-      append("thinking", newline + "Progress: " + oneLine(label).slice(0, 100) + "\n");
-    }
     function dropLiveCalls() {
       message.content = message.content.filter((block) => block.type !== "toolCall");
     }
@@ -336,7 +332,7 @@ export function streamRuntime(
             break;
         }
       }
-      function onEvent(event: StreamEvent) {
+      function onEvent(event: StreamEvent, at: number) {
         if (signal.aborted) return;
         switch (event.type) {
           case "text":
@@ -347,7 +343,7 @@ export function streamRuntime(
             const args = capStrings(copyJson(event.arguments ?? {}, { omitUndefinedProperties: true }));
             const afterThinking = message.content.filter((block) => block.type === "thinking").length;
             const row: RuntimeToolView = {
-              id: event.id, name: event.name, arguments: args, timestamp: Date.now(), afterThinking,
+              id: event.id, name: event.name, arguments: args, timestamp: at, afterThinking,
               ...(event.parentToolCallId !== undefined && { parentToolCallId: event.parentToolCallId }),
             };
             calls.set(event.id, row);
@@ -365,11 +361,12 @@ export function streamRuntime(
             calls.delete(event.id);
             if (!row) break;
             row.isError = event.isError;
+            row.endedAt = at;
+            if (event.content) row.outputPreview = capStrings(event.content);
             if (captureToolViews && event.view && !event.isError && row.parentToolCallId === undefined) row.view = event.view;
             break;
           }
           case "progress":
-            progressActivity(event.label);
             break;
         }
       }
@@ -423,7 +420,7 @@ export function streamRuntime(
         }
       }
       // Keep arrival order while classifying tools, but never let a stalled catalog hold up the reply.
-      let queued: StreamEvent[] | undefined;
+      let queued: { event: StreamEvent; at: number }[] | undefined;
       let pendingEvents: Promise<void> | undefined;
       async function drain() {
         const deadline = AbortSignal.any([signal, AbortSignal.timeout(TRACE_VISIBILITY_GRACE_MS)]);
@@ -434,7 +431,7 @@ export function streamRuntime(
           visibility = ready ? "ready" : "unavailable";
           const events = queued;
           queued = undefined;
-          for (const event of events ?? []) emitClassified(event);
+          for (const { event, at } of events ?? []) emitClassified(event, at);
         } finally {
           listener?.[Symbol.dispose]();
         }
@@ -442,17 +439,18 @@ export function streamRuntime(
       function isToolEvent(event: StreamEvent) {
         return event.type === "tool_call" || event.type === "tool_result";
       }
-      function emitClassified(event: StreamEvent) {
+      function emitClassified(event: StreamEvent, at: number) {
         if (visibility === "unavailable" && isToolEvent(event)) {
           if (event.type === "tool_call") splitBlock = true;
-        } else onEvent(event);
+        } else onEvent(event, at);
       }
       function publish(event: StreamEvent) {
         if (publishingClosed || signal.aborted) return;
+        const at = Date.now();
         countEvent(event);
-        if (queued) { queued.push(event); return; }
-        if (visibility !== "pending" || !isToolEvent(event)) { emitClassified(event); return; }
-        queued = [event];
+        if (queued) { queued.push({ event, at }); return; }
+        if (visibility !== "pending" || !isToolEvent(event)) { emitClassified(event, at); return; }
+        queued = [{ event, at }];
         pendingEvents = drain();
         void pendingEvents.catch(() => { /* Event processing failures are handled after the runtime returns. */ });
       }
