@@ -1,4 +1,5 @@
 import { readAgentChannelConfig } from "./config.js";
+import { admitSlackSender } from "./admission.js";
 import { App, SocketModeReceiver } from "@slack/bolt";
 import { WebClient } from "@slack/web-api";
 import type {
@@ -90,6 +91,7 @@ import {
   cacheSlackWorkspace,
   getCachedSlackWorkspace,
   getSlackWorkspace,
+  legacySlackDmSessionKey,
   resolveSlackRequester,
   resolveProactiveSlackRequester,
   SLACK_PAIR_LINK_PLACEHOLDER,
@@ -904,15 +906,15 @@ async function handleBangCommand(
     return true;
   }
 
+  const requesterUserId = await resolveSlackRequester(client, data.user);
   const sessionKey = target.isMainSession
-    ? DEFAULT_MAIN_KEY
+    ? legacySlackDmSessionKey(data.channel, requesterUserId)
     : buildSlackSessionKey(data.channel, data.thread_ts);
   const effectiveSessionKey = bang.arg || sessionKey;
   const binding = data.thread_ts && data.thread_ts !== data.ts
     ? withThreadBindings(getSlackContext().getDataDir(), (store) =>
         store.getBinding(data.channel, data.thread_ts!, target.agent.id))
     : undefined;
-  const requesterUserId = await resolveSlackRequester(client, data.user);
   const sessionOwnerId = binding?.owner === undefined ? requesterUserId : binding.owner ?? undefined;
 
   if (bang.command === "new") {
@@ -1084,11 +1086,6 @@ async function handleSlackMessage(
     return;
   }
   const threadPolicy = target.channelConfig?.threadPolicy ?? target.dmConfig?.threadPolicy;
-  const sessionKey = target.proactiveReply
-    ? buildSlackSessionKey(data.channel)
-    : target.isMainSession
-      ? DEFAULT_MAIN_KEY
-      : buildSlackSessionKey(data.channel, data.thread_ts, result.isDm ? undefined : data.ts, threadPolicy);
   const historyKey = buildSlackHistoryKey(data.channel, data.thread_ts);
   const defaultReplyThreadTs = resolveReplyThreadTs(
     target.channelConfig?.threadPolicy ?? target.dmConfig?.threadPolicy,
@@ -1104,6 +1101,7 @@ async function handleSlackMessage(
   let failureKind: import("@mage/shared").RunFailureKind | undefined;
   let runAborted = false;
   let resultSessionId: string | undefined;
+  let sessionKey: string | undefined;
   try {
     const { contentSuffix, attachments } = await collectFiles();
     const content = withContentSuffix(result.normalizedContent, contentSuffix);
@@ -1123,6 +1121,14 @@ async function handleSlackMessage(
       if (handled) return;
     }
 
+    const requesterUserId = target.proactiveReply
+      ? await resolveProactiveSlackRequester(client, data.user, target.agent.id)
+      : await resolveSlackRequester(client, data.user);
+    sessionKey = target.proactiveReply
+      ? buildSlackSessionKey(data.channel)
+      : target.isMainSession
+        ? legacySlackDmSessionKey(data.channel, requesterUserId)
+        : buildSlackSessionKey(data.channel, data.thread_ts, result.isDm ? undefined : data.ts, threadPolicy);
     await startThinkingReaction(
       client,
       data.channel,
@@ -1190,9 +1196,6 @@ async function handleSlackMessage(
           : conversationType === "thread_reply"
           ? `${placeChannel} / ${threadName}`
           : placeChannel;
-    const requesterUserId = target.proactiveReply
-      ? await resolveProactiveSlackRequester(client, data.user, target.agent.id)
-      : await resolveSlackRequester(client, data.user);
     const sessionOwnerId = binding?.owner === undefined ? requesterUserId : binding.owner ?? undefined;
     const ctx = getSlackContext();
     // Resolve persisted availability explicitly: an indexed ID alone can outlive its history.
@@ -1473,16 +1476,17 @@ async function handleSlackReaction(
       );
     }
     const reactionThreadTs = data.item.thread_ts ?? messageInfo?.threadTs;
+    const requesterUserId = proactiveReply
+      ? await resolveProactiveSlackRequester(client, data.user, target.agent.id)
+      : await resolveSlackRequester(client, data.user);
     const agentResult = await getSlackContext().runAgent({
       agentId: target.agent.id,
-      userId: proactiveReply
-        ? await resolveProactiveSlackRequester(client, data.user, target.agent.id)
-        : await resolveSlackRequester(client, data.user),
+      userId: requesterUserId,
       message: formatReactionMessage(data, action, messageInfo?.text),
       sessionKey: proactiveReply
         ? buildSlackSessionKey(result.channel)
         : target.dmConfig
-          ? DEFAULT_MAIN_KEY
+          ? legacySlackDmSessionKey(result.channel, requesterUserId)
           : buildSlackSessionKey(result.channel, reactionThreadTs),
       source: "slack",
       origin: { sink: "slack", destination: { channel: `${result.channel}:${reactionThreadTs ?? result.messageTs}` } },
@@ -1856,7 +1860,16 @@ function wireSlackBot(w: SlackBotWiring): SlackBot {
     await classifyMessage(data);
     if (stopped) return;
     const target = resolveMessageTarget(data);
-    if (!target || await submitPlaceMessage(data, target, body, eventClient as unknown as SlackWebClient)) return;
+    if (!target) return;
+    if (!data.bot_id && !(botUserId && data.user === botUserId)) {
+      const admission = await admitSlackSender(client, {
+        user: data.user,
+        externallyShared: data.externallyShared || asRecord(body).is_ext_shared_channel === true,
+        logPrefix: target.logPrefix,
+      });
+      if (!admission.ok || stopped) return;
+    }
+    if (await submitPlaceMessage(data, target, body, eventClient as unknown as SlackWebClient)) return;
     const threadUnlock =
       !target.dmConfig &&
       (target.channelConfig?.threadUnlock ?? target.config.threadUnlock) ===
@@ -1928,7 +1941,16 @@ function wireSlackBot(w: SlackBotWiring): SlackBot {
     await classifyMessage(data);
     if (stopped) return;
     const target = resolveMessageTarget(data);
-    if (!target || await submitPlaceMessage(data, target, body, eventClient as unknown as SlackWebClient)) return;
+    if (!target) return;
+    if (!data.bot_id && !(botUserId && data.user === botUserId)) {
+      const admission = await admitSlackSender(client, {
+        user: data.user,
+        externallyShared: data.externallyShared || asRecord(body).is_ext_shared_channel === true,
+        logPrefix: target.logPrefix,
+      });
+      if (!admission.ok || stopped) return;
+    }
+    if (await submitPlaceMessage(data, target, body, eventClient as unknown as SlackWebClient)) return;
     const threadUnlock =
       !target.dmConfig &&
       (target.channelConfig?.threadUnlock ?? target.config.threadUnlock) ===
@@ -1962,6 +1984,12 @@ function wireSlackBot(w: SlackBotWiring): SlackBot {
     if (channel && (isBound(asString(asRecord(body).team_id), channel) || isBound(getCachedSlackWorkspace(client), channel))) return;
     const target = resolveReactionTarget(data);
     if (!target) return;
+    const admission = await admitSlackSender(client, {
+      user: data.user,
+      externallyShared: asRecord(body).is_ext_shared_channel === true,
+      logPrefix: target.logPrefix,
+    });
+    if (!admission.ok || stopped) return;
     await handleSlackReaction(
       data,
       eventClient as unknown as SlackWebClient,
@@ -1980,6 +2008,12 @@ function wireSlackBot(w: SlackBotWiring): SlackBot {
     if (channel && (isBound(asString(asRecord(body).team_id), channel) || isBound(getCachedSlackWorkspace(client), channel))) return;
     const target = resolveReactionTarget(data);
     if (!target) return;
+    const admission = await admitSlackSender(client, {
+      user: data.user,
+      externallyShared: asRecord(body).is_ext_shared_channel === true,
+      logPrefix: target.logPrefix,
+    });
+    if (!admission.ok || stopped) return;
     await handleSlackReaction(
       data,
       eventClient as unknown as SlackWebClient,
@@ -2001,6 +2035,12 @@ function wireSlackBot(w: SlackBotWiring): SlackBot {
     app.command(name, async ({ command, ack, respond }) => {
       await ack();
       if (stopped || isBound(command.team_id, command.channel_id)) return;
+      const admission = await admitSlackSender(client, { user: command.user_id, logPrefix });
+      if (!admission.ok) {
+        await respond({ text: "This Slack account cannot use this app.", response_type: "ephemeral" });
+        return;
+      }
+      if (stopped) return;
       const target = w.resolveCommandTarget({
         channel_id: command.channel_id,
         user_id: command.user_id,

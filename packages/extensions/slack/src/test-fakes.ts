@@ -4,6 +4,7 @@ export type MockSlackApp = {
   config: Record<string, unknown>;
   client: {
     slackApiUrl?: string;
+    users: { info: ReturnType<typeof vi.fn> };
     auth: { test: ReturnType<typeof vi.fn> };
     chat: {
       postMessage: ReturnType<typeof vi.fn>;
@@ -54,8 +55,9 @@ export function fakeSlackBolt(apps: MockSlackApp[], receivers: Array<Record<stri
       config,
       client: {
         auth: {
-          test: vi.fn().mockResolvedValue({ user_id: "Ubot", bot_id: "Bbot" }),
+          test: vi.fn().mockResolvedValue({ user_id: "Ubot", bot_id: "Bbot", team_id: "T1" }),
         },
+        users: { info: vi.fn().mockResolvedValue({ user: { team_id: "T1" } }) },
         chat: {
           postMessage: vi.fn().mockResolvedValue({ ts: "reply-ts" }),
           update: vi.fn().mockResolvedValue({}),

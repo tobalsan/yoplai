@@ -61,6 +61,7 @@ describe("Slack thread routing through gateway persistence", () => {
     slack.postMessage.mockReset().mockResolvedValue({ ts: "agent-reply" });
     slack.client = {
       auth: { test: async () => ({ team_id: "T1", user_id: "UBOT" }) },
+      users: { info: async () => ({ ok: true, user: { team_id: "T1" } }) },
       chat: {
         postMessage: slack.postMessage,
         update: vi.fn(),

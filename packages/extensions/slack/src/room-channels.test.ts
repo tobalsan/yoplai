@@ -379,6 +379,7 @@ it("shares only verified Slack DMs with a confirmed missing link and releases fa
   app.client.slackApiUrl = "http://127.0.0.1:" + (peer.address() as AddressInfo).port + "/";
   app.client.auth.test.mockResolvedValue({ team_id: team, user_id: "Ubot", bot_id: "Bbot" });
   await bot.start();
+  app.client.users.info.mockResolvedValue({ user: { team_id: team } });
   registerComponentBot(bot);
   const send = (ts: string, text = "Where are the pear trays?") => getMessageHandler(app)({
     message: { channel: direct, channel_type: "im", user: "U-iris", ts, text },

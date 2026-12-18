@@ -9,6 +9,10 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ## [Unreleased]
 
+### Changed
+
+- Multi-user Slack bots verify workspace membership on inbound events and keep legacy DM sessions separate for unpaired senders.
+
 ### Fixed
 
 - Correct mislabeled raster image uploads while keeping their display names, and repair image MIME types in existing Pi-backed Durable chats when sending them to the model.
