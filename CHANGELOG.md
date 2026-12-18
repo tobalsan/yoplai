@@ -9,25 +9,29 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ## [Unreleased]
 
+## v0.31.1 — Slack access and chat recovery
+
+_Released 2026-12-18._
+
+Multi-user Slack bots check workspace membership, and Durable Slack agents can receive files in more conversations. Routed chats can recover from exhausted provider quota, and gateway shutdown releases the MCP Apps port promptly.
+
+**Upgrade:** Before upgrading a multi-user gateway, check that each Slack bot token has `users:read`. If it doesn't, open OAuth & Permissions in the Slack app settings, add `users:read` under Bot Token Scopes, and reinstall the app in its workspace. Without the scope, the bot ignores human messages, mentions, and reactions that require a membership check. Slash commands in channels and DMs that reach the membership check return a private refusal, even for paired users. Single-user gateways do not need this scope for inbound checks.
+
 ### Changed
 
-- Multi-user Slack bots verify workspace membership on inbound events and keep legacy DM sessions separate for unpaired senders.
+- Multi-user Slack bots refuse guests and external senders and ignore messages and reactions flagged as coming from externally shared channels. Unpaired workspace members get separate legacy sessions for each DM channel.
+- Scheduled script tools now tell agents how to read successful tool responses and errors.
 
 ### Fixed
 
-- Correct mislabeled raster image uploads while keeping their display names, and repair image MIME types in existing Pi-backed Durable chats when sending them to the model.
-
-- Gateway shutdown releases the MCP Apps port promptly and logs the stalled step before forcing exit when teardown exceeds its deadline.
-
-- Chats can switch providers when their locked provider runs out of 5-hour quota. Quota failures prompt users to resend when the next turn can switch.
-
+- Settings and Administration scrollbars stay hidden until you scroll.
+- Correct mislabeled raster image uploads without renaming them, and repair image MIME types when existing Pi-backed Durable chats replay them to the model.
+- Gateway shutdown releases the MCP Apps port promptly and logs the stalled step before forcing exit if teardown runs past its deadline.
+- Routed chats can temporarily switch providers when their locked provider runs out of 5-hour quota. Quota failures prompt users to resend when the next turn can switch.
 - Sandboxed Bash commands default to a 300-second tool timeout so a hung command can fail without ending the agent's run.
-
-- Agents can save writable shared skills by name. Name conflicts and userless multi-user saves return HTTP 409 and 403 respectively.
-
-- Durable Slack agents receive files attached to channel and group DM mentions and replies in unlocked threads.
-
-- Slack bots stay online when saved progress is unreadable. Progress files are replaced atomically and aren't rewritten on idle recovery checks.
+- Agents can save writable shared skills by name. Name conflicts and multi-user saves without a user return HTTP 409 and 403, respectively.
+- Durable Slack agents receive files attached to mentions in unbound channels and group DMs, and to replies in unlocked threads, even when the reply contains only a file.
+- Slack bots start even if saved progress is unreadable, and log the recovery failure.
 
 ## v0.31.0 — Mage, subagents and richer Rooms
 
