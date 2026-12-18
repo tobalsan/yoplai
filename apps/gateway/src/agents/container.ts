@@ -634,14 +634,14 @@ export function cleanupOrphanContainers(homeDir: string = resolveHomeDir()): voi
   const containerIds = execFileSync(
     "docker",
     ["ps", "-q", "--filter", `label=${agentHomeLabel(homeDir)}`],
-    { encoding: "utf8" }
+    { encoding: "utf8", timeout: 5000 }
   )
     .split("\n")
     .map((id) => id.trim())
     .filter(Boolean);
 
   if (containerIds.length) {
-    execFileSync("docker", ["rm", "-f", ...containerIds], { stdio: "ignore" });
+    execFileSync("docker", ["rm", "-f", ...containerIds], { stdio: "ignore", timeout: 5000 });
   }
   fs.rmSync(getDurableSandboxSnapshotsDir(homeDir), { recursive: true, force: true });
 

@@ -18,6 +18,8 @@ import {
   type UiConfig,
 } from "@mage/shared";
 import { logError } from "../logging.js";
+import type { StartedGateway } from "./gateway.js";
+import { runShutdown } from "./shutdown.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Tracks web UI child process for cleanup
@@ -458,46 +460,63 @@ async function registerGatewayCommands(program: Command): Promise<void> {
     .option("--agent-id <id>", "Single-agent mode: only load this agent")
     .option("--dev", "Dev mode: auto-find ports, print dev banner")
     .action(async (opts) => {
-      try {
-        const { actualPort, config, extensions, uiEnabled, uiPort, closeDurableHosts } =
-          await startGatewayCommand(opts);
+      let gateway: StartedGateway | undefined;
+      let startupFailed = false;
+      let shuttingDown = false;
+      // Defer boot until both signal handlers are installed.
+      const startup = Promise.resolve().then(async () => {
+        gateway = await startGatewayCommand(opts);
+        const { actualPort, config, extensions, uiEnabled, uiPort } = gateway;
 
-        // Start web UI if enabled (default: true) and not in dev mode
-        // In dev mode, web UI is started by scripts/dev.ts with proper port coordination
+        // The dev launcher starts its own web UI with coordinated ports.
         if (uiEnabled && !opts.dev) {
           webProcess = await startWebUI(config.ui ?? {}, actualPort);
         }
-
         if (opts.dev) {
           printDevBanner(actualPort, uiEnabled ? uiPort : null, extensions);
         }
+      }).catch((error) => {
+        startupFailed = true;
+        logError("Failed to start gateway", error);
+      });
 
-        // Handle shutdown
-        let shuttingDown = false;
-        const shutdown = async () => {
-          if (shuttingDown) return;
-          shuttingDown = true;
-          console.log("\nShutting down...");
-          const { stopDreamTimers } = await import("../dream/service.js");
-          stopDreamTimers();
-          (await import("../model-quota/runtime.js")).stopModelQuotaPollers();
-          if (webProcess) stopWebUIProcess(webProcess);
-          stopTailscaleServeRefresh();
-          if (tailscaleServeEnabled && tailscaleServeResetOnExit) {
-            resetTailscaleServe();
-          }
-          const { stopCurrentExtensions } = await import("../extensions/registry.js");
-          await stopCurrentExtensions();
-          await closeDurableHosts().catch((error) => logError("Durable host shutdown failed", error));
-          process.exit(0);
-        };
+      const shutdown = () => {
+        if (shuttingDown) return;
+        shuttingDown = true;
+        console.log("\nShutting down...");
+        void runShutdown([
+          ["startup", () => startup],
+          ["shutdownServer", () => gateway?.shutdownServer()],
+          ["stopDreamTimers", async () => {
+            (await import("../dream/service.js")).stopDreamTimers();
+          }],
+          ["stopModelQuotaPollers", async () => {
+            (await import("../model-quota/runtime.js")).stopModelQuotaPollers();
+          }],
+          ["stopWebUIProcess", () => {
+            if (webProcess) stopWebUIProcess(webProcess);
+          }],
+          ["stopTailscaleServe", () => {
+            stopTailscaleServeRefresh();
+            if (tailscaleServeEnabled && tailscaleServeResetOnExit) resetTailscaleServe();
+          }],
+          ["stopCurrentExtensions", async (nameStep) => {
+            // startGatewayCommand owns rollback until it returns the running gateway.
+            if (!gateway) return;
+            const { stopCurrentExtensions } = await import("../extensions/registry.js");
+            await stopCurrentExtensions((id) => nameStep(`extension.stop(${id})`));
+          }],
+          ["closeDurableHosts", () => gateway?.closeDurableHosts()],
+        ], {
+          logError: (message, error) => logError(message, error),
+          exit: (code) => process.exit(startupFailed ? 1 : code),
+        });
+      };
 
-        process.on("SIGTERM", shutdown);
-        process.on("SIGINT", shutdown);
-      } catch (err) {
-        logError("Failed to start gateway", err);
-        process.exit(1);
-      }
+      process.on("SIGTERM", shutdown);
+      process.on("SIGINT", shutdown);
+      await startup;
+      if (startupFailed && !shuttingDown) process.exit(1);
     });
 
   registerGatewayServiceCommands(gatewayCmd);

@@ -362,20 +362,7 @@ function resolveGatewayBindHost(bind?: GatewayBindMode): string {
   return host;
 }
 
-function setupGracefulShutdown(server: ReturnType<typeof serve>): void {
-  const shutdown = () => {
-    console.log("[gateway] Graceful shutdown initiated");
-    try {
-      cleanupOrphanContainers();
-    } catch (error) {
-      logError("[gateway] Container cleanup failed", error);
-    }
-    // Do not force-exit here. The CLI owns extension shutdown and registers its
-    // own signal handler after the server starts; exiting from this earlier
-    // handler would cut off those awaited stop hooks.
-    server.close();
-  };
-
+function setupGracefulShutdown(server: ReturnType<typeof serve>, shutdown: () => void): void {
   process.on("SIGTERM", shutdown);
   process.on("SIGINT", shutdown);
   server.once("close", () => {
@@ -388,6 +375,7 @@ type GatewayServerOptions = DurableHostOptions & {
   channelContext?: import("../extensions/context.js").GatewayExtensionContext;
   /** The caller already holds and will release the home lock. */
   homeLock?: HomeLock;
+  handleSignals?: boolean;
 };
 
 export function startServer(
@@ -482,7 +470,7 @@ function startLockedServer(
   // The packaged app has no Vite. With a built UI directory, a second loopback listener serves it on the UI port.
   const webDist = readEnv("WEB_DIST");
   // Dev keeps running without Apps views. The packaged app exits, so the desktop shows its error page with Restart.
-  const stopApps = startAppsListener(
+  const closeAppsListener = startAppsListener(
     config,
     resolvedHost,
     webDist
@@ -492,7 +480,28 @@ function startLockedServer(
         }
       : undefined
   );
+  let appsStopped = false;
+  const stopApps = () => {
+    if (appsStopped) return;
+    appsStopped = true;
+    closeAppsListener();
+  };
   server.once("close", stopApps);
+
+  let shuttingDown = false;
+  const shutdown = () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log("[gateway] Graceful shutdown initiated");
+    stopApps();
+    try {
+      cleanupOrphanContainers();
+    } catch (error) {
+      logError("[gateway] Container cleanup failed", error);
+    } finally {
+      server.close();
+    }
+  };
   let closed: Promise<void> | undefined;
   const closeStores = () => closed ??= Promise.all([closeRuntimeToolServer(), durableWeb.close()]).then(() => undefined).finally(() => {
     try {
@@ -550,11 +559,11 @@ function startLockedServer(
   new WsBroker({ ...brokerOptions, durableWeb, rooms }).attach(server as import("http").Server, wsAuthAdapter);
   server.once("close", startDeviceLinks(durableWeb.roomPeers, rooms.linked));
 
-  setupGracefulShutdown(server);
+  if (durableOptions?.handleSignals !== false) setupGracefulShutdown(server, shutdown);
 
   void startConfiguredInternalSocket(config, resolveHomeDir());
 
-  return Object.assign(server, { durableWeb, rooms, closeStores });
+  return Object.assign(server, { durableWeb, rooms, closeStores, shutdown });
 }
 
 export { app };

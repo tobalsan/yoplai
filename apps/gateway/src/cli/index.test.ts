@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EventEmitter } from "node:events";
 import { fileURLToPath } from "node:url";
 import fs from "node:fs";
-import { readEnv } from "@mage/shared";
+import { GatewayConfigSchema, readEnv } from "@mage/shared";
 
 const { execSync, execFileSync, spawn } = vi.hoisted(() => ({
   execSync: vi.fn(),
@@ -41,11 +41,13 @@ vi.mock("../evals/cli.js", () => ({ registerEvalCommands: vi.fn() }));
 vi.mock("../extensions/registry.js", () => ({
   getExtensionRuntime: vi.fn(),
   loadExtensions: vi.fn(),
+  stopCurrentExtensions: vi.fn(),
 }));
 vi.mock("../logging.js", () => ({
   logError: vi.fn(),
   logInfo: vi.fn(),
 }));
+vi.mock("../model-quota/runtime.js", () => ({ stopModelQuotaPollers: vi.fn() }));
 vi.mock("../dream/service.js", () => ({ runDream: vi.fn(), stopDreamTimers: vi.fn() }));
 vi.mock("../config/validate.js", () => ({
   prepareStartupConfig: vi.fn(),
@@ -118,6 +120,112 @@ describe("gateway web UI process management", () => {
     process.argv = originalArgv;
     vi.restoreAllMocks();
   });
+
+  it.each([false, true])("handles duplicate signals during startup (boot fails: %s)", async (bootFails) => {
+    const { startGatewayCommand } = await import("./gateway.js");
+    const { stopCurrentExtensions } = await import("../extensions/registry.js");
+    const gateway = {
+      actualPort: 4000, config: GatewayConfigSchema.parse({ version: 3, agents: [] }),
+      extensions: [], uiEnabled: false, uiPort: 3000,
+      shutdownServer: vi.fn(), closeDurableHosts: vi.fn(async () => {}),
+    };
+    let finishBoot!: (result: typeof gateway) => void;
+    let failBoot!: (error: Error) => void;
+    const pending = new Promise<typeof gateway>((resolve, reject) => {
+      finishBoot = resolve;
+      failBoot = reject;
+    });
+    let enterBoot!: () => void;
+    const started = new Promise<void>((resolve) => { enterBoot = resolve; });
+    const on = vi.spyOn(process, "on");
+    let registeredBeforeBoot: (string | symbol)[] = [];
+    vi.mocked(startGatewayCommand).mockImplementationOnce(() => {
+      registeredBeforeBoot = on.mock.calls.map(([event]) => event);
+      enterBoot();
+      return pending;
+    });
+    process.argv = ["node", "mage", "gateway"];
+    const cli = import("./index.js");
+    try {
+      await started;
+      expect(registeredBeforeBoot).toContain("SIGTERM");
+      expect(registeredBeforeBoot).toContain("SIGINT");
+      process.emit("SIGTERM");
+      process.emit("SIGINT");
+      expect(process.exit).not.toHaveBeenCalled();
+      expect(gateway.shutdownServer).not.toHaveBeenCalled();
+      if (bootFails) failBoot(new Error("fixture startup failure"));
+      else finishBoot(gateway);
+      await cli;
+      await vi.waitFor(() => expect(process.exit).toHaveBeenCalledWith(bootFails ? 1 : 0));
+      expect(gateway.shutdownServer).toHaveBeenCalledTimes(bootFails ? 0 : 1);
+      expect(stopCurrentExtensions).toHaveBeenCalledTimes(bootFails ? 0 : 1);
+      expect(gateway.closeDurableHosts).toHaveBeenCalledTimes(bootFails ? 0 : 1);
+      expect(process.exit).toHaveBeenCalledOnce();
+    } finally {
+      finishBoot(gateway);
+      await cli;
+      for (const [event, listener] of on.mock.calls) {
+        if (event === "SIGTERM" || event === "SIGINT") process.off(event, listener);
+      }
+    }
+  });
+
+  it.each(["startup", "extension.stop(example)"])(
+    "logs a stalled %s and exits 1",
+    async (step) => {
+      vi.useFakeTimers();
+      const { startGatewayCommand } = await import("./gateway.js");
+      const { stopCurrentExtensions } = await import("../extensions/registry.js");
+      const { logError } = await import("../logging.js");
+      const closeDurableHosts = vi.fn(async () => {});
+      let release!: () => void;
+      const bootBlocked = new Promise<never>(() => {});
+      const stopBlocked = new Promise<void>((resolve) => { release = resolve; });
+      let enterBoot!: () => void;
+      const started = new Promise<void>((resolve) => { enterBoot = resolve; });
+      vi.mocked(startGatewayCommand).mockImplementationOnce(async () => {
+        enterBoot();
+        if (step === "startup") return bootBlocked;
+        return {
+          actualPort: 4000, config: GatewayConfigSchema.parse({ version: 3, agents: [] }),
+          extensions: [], uiEnabled: false, uiPort: 3000,
+          shutdownServer: vi.fn(), closeDurableHosts,
+        };
+      });
+      const on = vi.spyOn(process, "on");
+      process.argv = ["node", "mage", "gateway"];
+      const cli = import("./index.js");
+      try {
+        await started;
+        if (step !== "startup") {
+          await cli;
+          vi.mocked(stopCurrentExtensions).mockImplementationOnce((onStop) => {
+            onStop?.("example");
+            return stopBlocked;
+          });
+        }
+        process.emit("SIGTERM");
+        if (step !== "startup") {
+          await vi.waitFor(() => expect(stopCurrentExtensions).toHaveBeenCalledOnce());
+        }
+        expect(process.exit).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(logError).toHaveBeenCalledWith(
+          `[gateway] Shutdown did not finish within 10000 ms; stalled at ${step}`,
+          undefined,
+        );
+        expect(process.exit).toHaveBeenCalledWith(1);
+        expect(process.exit).toHaveBeenCalledOnce();
+        expect(closeDurableHosts).not.toHaveBeenCalled();
+      } finally {
+        release();
+        for (const [event, listener] of on.mock.calls) {
+          if (event === "SIGTERM" || event === "SIGINT") process.off(event, listener);
+        }
+      }
+    },
+  );
 
   it("lists standalone subagents and omits the retired commands from help", async () => {
     const { registerSubagentCommands } = await import("./subagent.js");
