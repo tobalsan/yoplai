@@ -107,7 +107,8 @@ const SCRIPT_RUNTIME_GUIDANCE =
 const SCRIPT_TOOL_GUIDANCE =
   "Scripts can POST {tool,args,agentId,agentToken,sessionId,runId} to MAGE_TOOL_URL/internal/tools using " +
   "MAGE_TOOL_TOKEN, MAGE_AGENT_ID, MAGE_SESSION_ID and MAGE_RUN_ID from env. " +
-  "When MAGE_TOOL_SOCKET is set, send HTTP over that Unix socket, for example with curl --unix-socket.";
+  "When MAGE_TOOL_SOCKET is set, send HTTP over that Unix socket, for example with curl --unix-socket." +
+  "The response body is the tool's JSON result unchanged (extension tools return their own object; MCP tools return {content:[...]}); failures return a non-2xx {error}.";
 
 /** Checks a job script now, so a bad path fails at save time, not at the first run. */
 async function scriptValidationError(
