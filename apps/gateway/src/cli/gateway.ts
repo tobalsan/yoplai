@@ -41,6 +41,7 @@ export type StartedGateway = {
   extensions: Extension[];
   uiEnabled: boolean;
   uiPort: number;
+  shutdownServer: () => void;
   closeDurableHosts: () => Promise<void>;
 };
 
@@ -118,7 +119,9 @@ async function startLockedGateway(opts: GatewayCommandOptions, homeLock: HomeLoc
       await extension.start(bindExtensionContext(context, extension));
     }, buildInnerApi, innerApi);
 
-    const listener = server = startServer(port, opts.host, extensionRuntime, { channelContext: context, homeLock });
+    const listener = server = startServer(port, opts.host, extensionRuntime, {
+      channelContext: context, homeLock, handleSignals: false,
+    });
     if (!listener.listening) await once(listener, "listening");
     (await import("../dream/service.js")).startDreamTimers();
     const modelQuota = await import("../model-quota/runtime.js");
@@ -138,6 +141,7 @@ async function startLockedGateway(opts: GatewayCommandOptions, homeLock: HomeLoc
       extensions,
       uiEnabled: config.ui?.enabled !== false,
       uiPort,
+      shutdownServer: listener.shutdown,
       closeDurableHosts: () => listener.closeStores().finally(() => homeLock.release()),
     };
   } catch (error) {

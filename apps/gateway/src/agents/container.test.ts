@@ -857,6 +857,17 @@ describe("gateway socket transport", () => {
 });
 
 describe("cleanupOrphanContainers", () => {
+  it("limits both Docker calls to five seconds", () => {
+    vi.mocked(execFileSync).mockReturnValueOnce("fixture-container\n" as never);
+
+    cleanupOrphanContainers(tmpDir());
+
+    expect(execFileSync).toHaveBeenNthCalledWith(1, "docker", expect.arrayContaining(["ps"]),
+      expect.objectContaining({ timeout: 5000 }));
+    expect(execFileSync).toHaveBeenNthCalledWith(2, "docker", ["rm", "-f", "fixture-container"],
+      expect.objectContaining({ timeout: 5000 }));
+  });
+
   function fakeDocker(containers: { id: string; labels: string[]; name: string }[]) {
     const removed: string[] = [];
     const queries: string[][] = [];

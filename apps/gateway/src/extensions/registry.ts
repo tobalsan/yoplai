@@ -730,9 +730,10 @@ export async function reconcileExternal(
   return extensionRuntime.getLoadedExtensions();
 }
 
-export function stopCurrentExtensions(): Promise<void> {
+export function stopCurrentExtensions(onStop?: (id: string) => void): Promise<void> {
   return withExtensionMutation(async () => {
     for (const extension of extensionRuntime.getLoadedExtensions().reverse()) {
+      onStop?.(extension.id);
       try { await extension.stop(); }
       catch (error) { logError(`Could not stop extension ${extension.id}`, error); }
     }
