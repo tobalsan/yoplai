@@ -33,7 +33,7 @@ it("sanitises HTML in the summary", () => {
 });
 
 it("does not force pre-wrap on the rendered markdown", () => {
-  const css = readFileSync(join(__dirname, "ChatView.css"), "utf8");
+  const css = readFileSync(join(__dirname, "styles", "chat-feed.css"), "utf8");
   const rule = css.match(/\.compaction-summary-text\s*\{[^}]*\}/)?.[0];
   expect(rule).toBeDefined();
   expect(rule).not.toContain("pre-wrap");
