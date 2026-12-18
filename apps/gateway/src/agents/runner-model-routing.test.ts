@@ -659,3 +659,114 @@ describe("session model routing through runAgent", () => {
   });
 
 });
+
+const quotaRoutingConfig = {
+  ...routingConfig,
+  table: routingConfig.table.map((row) => ({ ...row, claude: { ...row.claude, provider: "anthropic" } })),
+};
+
+it("refreshes quota before advising a retry that switches the next turn to Claude", async () => {
+  setLoadedConfig(GatewayConfigSchema.parse({
+    agents: [agent],
+    extensions: { slack: { token: "fixture-token", appToken: "fixture-app-token" } },
+    notifications: { adminChannel: "admin", channels: { admin: { slack: "fixture-channel" } } },
+    modelRouting: quotaRoutingConfig,
+  }));
+  const lock = {
+    version: 1, kind: "routed", mode: "enforce", provider: "openai-codex", model: "fixture-gpt",
+    category: "work", score: 0.9, tableVersion: "fixture-v1", pool: "chatgpt",
+    reason: "preference", decidedAt: "2026-01-01T00:00:00.000Z",
+  };
+  await appendSessionMeta(agent.id, sessionId, "modelRoute", lock);
+  let exhausted = false;
+  const refreshProviderQuota = vi.fn(async () => { exhausted = true; });
+  const params = {
+    refreshProviderQuota,
+    routingDependencies: { classifier, readQuota: async () => ({
+      claude: { status: "known" as const, exhausted: false },
+      chatgpt: { status: "known" as const, exhausted },
+    }) },
+  };
+  const failed = new Error("You have hit your ChatGPT usage limit (team plan).");
+  const adapter = vi.spyOn(piAdapter, "run")
+    .mockRejectedValueOnce(failed)
+    .mockImplementation(async ({ model }) => ({ text: `answered by ${model?.provider}/${model?.model}` }));
+  const fetcher = vi.fn(async () => Response.json({ ok: true }));
+  vi.stubGlobal("fetch", fetcher);
+  try {
+    await expect(send("Build a report", params)).rejects.toThrow(failed.message);
+    expect(await getFullHistory(agent.id, sessionId)).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        role: "assistant", content: [{ type: "text", text: "This AI provider reached its usage limit. Please send your message again to continue on another provider." }],
+        meta: expect.objectContaining({ failure: { kind: "quota" } }),
+      }),
+    ]));
+    expect(refreshProviderQuota).toHaveBeenCalledWith("openai-codex");
+    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledWith("https://slack.com/api/chat.postMessage", expect.any(Object)));
+    await expect(send("Build a report", params)).resolves.toMatchObject({
+      payloads: [{ text: "answered by anthropic/other" }],
+    });
+    expect(await readSessionMeta(agent.id, sessionId, "modelRoute")).toEqual(lock);
+  } finally {
+    adapter.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
+
+it.each(["both exhausted", "unrouted", "hung refresh"] as const)(
+  "persists the generic quota notice when %s",
+  async (scenario) => {
+    agent.model = { provider: "openai-codex", model: "fixture-usual" };
+    setLoadedConfig(GatewayConfigSchema.parse({ agents: [agent], extensions: {}, modelRouting: quotaRoutingConfig }));
+    if (scenario === "unrouted") {
+      classifier.checkWorkRequest.mockResolvedValueOnce({ status: "ok", latencyMs: 1, isWorkRequest: false, probability: 0.01 });
+    } else {
+      await appendSessionMeta(agent.id, sessionId, "modelRoute", {
+        version: 1, kind: "routed", mode: "enforce", provider: "openai-codex", model: "fixture-gpt",
+        category: "work", score: 0.9, tableVersion: "fixture-v1", pool: "chatgpt",
+        reason: "preference", decidedAt: "2026-01-01T00:00:00.000Z",
+      });
+    }
+    const failed = new Error("You have hit your ChatGPT usage limit (team plan).");
+    const adapter = vi.spyOn(piAdapter, "run").mockRejectedValueOnce(failed);
+    const refresh = barrier();
+    const hung = scenario === "hung refresh";
+    const both = scenario === "both exhausted";
+    let exhausted = false;
+    const refreshProviderQuota = vi.fn(async () => {
+      if (hung) await refresh.wait();
+      exhausted = true;
+    });
+    try {
+      if (hung) vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const failure = expect(send("Build a report", {
+        refreshProviderQuota,
+        routingDependencies: { classifier, readQuota: async () => ({
+          claude: { status: "known", exhausted: both && exhausted },
+          chatgpt: { status: "known", exhausted },
+        }) },
+      })).rejects.toThrow(failed.message);
+
+      if (hung) {
+        await refresh.entered;
+        await vi.advanceTimersByTimeAsync(1_999);
+        expect((await getFullHistory(agent.id, sessionId)).some((entry) => entry.role === "assistant")).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+      }
+      await failure;
+      expect(refreshProviderQuota).toHaveBeenCalledWith("openai-codex");
+      expect(await getFullHistory(agent.id, sessionId)).toEqual(expect.arrayContaining([
+        expect.objectContaining({
+          role: "assistant", content: [{
+            type: "text", text: "The AI service quota for this workspace is exhausted. Your administrator has been notified.",
+          }],
+          meta: expect.objectContaining({ failure: { kind: "quota" } }),
+        }),
+      ]));
+    } finally {
+      refresh.release();
+      vi.useRealTimers();
+      adapter.mockRestore();
+    }
+  },
+);

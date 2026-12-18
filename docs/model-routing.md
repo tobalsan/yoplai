@@ -18,15 +18,17 @@ Source: [classifier](../apps/gateway/src/model-routing/classifier.ts), [session 
 
 ## The durable lock
 
-The router writes `modelRoute` into canonical history metadata before executing a pick. It is scoped by history owner, agent, and session, and contains `version: 1`, `kind` (`routed` or `usual`), `mode`, `provider`, `model`, optional `effort`, `category`, `score`, `tableVersion`, optional `pool`, `reason`, and `decidedAt`. It contains no message text or credentials. Reusing a lock makes no classifier call or new decision log entry.
+The router writes `modelRoute` into canonical history metadata before executing a pick. It is scoped by history owner, agent, and session, and contains `version: 1`, `kind` (`routed` or `usual`), `mode`, `provider`, `model`, optional `effort`, `category`, `score`, `tableVersion`, optional `pool`, `reason`, and `decidedAt`. It contains no message text or credentials. Reusing a lock skips classification. A bypass logs a decision using the exhausted locked pool.
 
 A lock applies only when both the current mode and the stored lock mode are `enforce`. `shadow` stores the proposal while executing the usual model with its usual effort and fallback; a shadow lock is never promoted by changing the mode. An enforce lock survives gateway restart and compaction. Compaction's summary run uses the usual model without changing the chat's lock. Eligible follow-ups arriving during an unlocked run wait for a separate routing turn; native queueing resumes once a lock exists.
 
 `/new hi` with a logical `sessionKey` and no explicit `sessionId` rotates to a new unlocked session; the old session keeps its history and lock. Bare `/new` returns the introduction without a model call. Session deletion through the API calls `resetSession`, removing canonical history and its lock. `/new` does not rotate an explicitly addressed session ID.
 
-Effort precedence is the request's explicit `thinkLevel`, then the current message's `/think` directive (OAuth agents only), then route effort, then the agent default. Every applied enforce lock suppresses `fallback_model`, including a `usual` lock. Shadow and unlocked sessions retain the configured fallback.
+Effort precedence is the request's explicit `thinkLevel`, then the current message's `/think` directive (OAuth agents only), then route effort, then the agent default. Enforcing a lock suppresses `fallback_model`, including for a `usual` lock. Shadow and unlocked sessions retain the configured fallback.
 
-If the locked model fails terminally after its normal retry policy, the normal failure notice reaches history/events and the lock stays. The router does not silently switch providers. Retry uses the same locked model; start `/new` for a fresh routing decision.
+When the locked pool's 5-hour window is known exhausted, an eligible turn bypasses enforcement. A routed lock uses the other pick from the same category when available and the other pool is either healthy or unknown. That pick supplies its effort and suppresses fallback. If the lock is `usual`, the category is missing, or both pools are known exhausted, the turn uses the agent's usual model, effort, and fallback. The stored lock stays in history and applies again when quota no longer shows exhaustion.
+
+After a quota failure the gateway asks the failed provider's poller for a fresh reading and waits up to two seconds. The poller shares its scheduled cycle's backoff and in-flight request guard. A forced Claude refresh skips the recent-header check. The failure notice asks the user to send the message again only when the next turn is expected to bypass the lock onto a different pool without known exhaustion. Other failures use the usual notice.
 
 Source: [session router](../apps/gateway/src/model-routing/session-router.ts), [runner](../apps/gateway/src/agents/runner.ts), [session bindings](../apps/gateway/src/sessions/store.ts), [session reset](../apps/gateway/src/sessions/persistence.ts).
 
@@ -152,6 +154,7 @@ Source: [attempt records](../apps/gateway/src/model-routing/attempt.ts), [report
 | `category-unavailable` | Selected category was absent from the current table; check table/category configuration. |
 | `score<0.8` (or the configured threshold) | Confidence below threshold; a `usual` lock was stored. |
 | `5h-exhausted` | Both pools known; the other pool was selected. |
+| `lock-bypass-5h-exhausted` | An enforced lock was bypassed for this turn. The logged pool is the exhausted locked pool. |
 | `both-5h-exhausted` | Both pools exhausted; usual model, no lock, later turn may retry. |
 | `pace`, `preference` | Pool selected by weekly pace or configured preference. |
 | `quota-unknown`, `quota-stale` | Check the host's own login, Quota page, poller and observation age; `either` locks usual, a preferred row may use its preference. |

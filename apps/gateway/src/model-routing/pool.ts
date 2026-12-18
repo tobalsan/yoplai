@@ -5,6 +5,15 @@ export type QuotaSnapshot =
   | { status: "known"; exhausted: boolean; pace?: number }
   | { status: "unknown"; reason?: string };
 export type PoolSnapshots = Record<Pool, QuotaSnapshot>;
+export function providerPool(provider: string | undefined): Pool | undefined {
+  if (provider === "anthropic") return "claude";
+  if (provider === "openai-codex") return "chatgpt";
+}
+
+export function isPoolExhausted(snapshot: QuotaSnapshot): boolean {
+  return snapshot.status === "known" && snapshot.exhausted;
+}
+
 type PoolRow = Pick<ModelRoutingRow, "pool"> & Partial<Pick<ModelRoutingRow, "claude" | "chatgpt">>;
 export type PoolSelection = { pool?: Pool; reason: string };
 

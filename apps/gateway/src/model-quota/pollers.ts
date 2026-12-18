@@ -425,7 +425,7 @@ export function createQuotaPollers(deps: PollerDeps) {
     });
   }
   /** Mage's own OAuth login first; the provider's CLI login only when Mage has none. */
-  async function pollOAuth(entry: ProviderEntry): Promise<void> {
+  async function pollOAuth(entry: ProviderEntry, forced = false): Promise<void> {
     let credential: QuotaCredential | undefined;
     try {
       credential = deps.readCredential(entry.provider);
@@ -435,7 +435,7 @@ export function createQuotaPollers(deps: PollerDeps) {
     if (credential?.type === "oauth" || !deps.readCliOAuthLogin) {
       // No CLI login in use: activity follows the Mage credential again.
       activeRefs.delete(entry.provider);
-      return poll(entry);
+      return poll(entry, undefined, undefined, forced);
     }
     const started = run;
     let login: CliOAuthLogin | undefined;
@@ -455,7 +455,7 @@ export function createQuotaPollers(deps: PollerDeps) {
     }
     if (signedIn) {
       activeRefs.delete(entry.provider);
-      return poll(entry);
+      return poll(entry, undefined, undefined, forced);
     }
     // A Codex login is keyed by its ChatGPT account, so a different account never shares a ring.
     const identity = !login
@@ -470,14 +470,16 @@ export function createQuotaPollers(deps: PollerDeps) {
       if (hasReading(identity)) deps.store.markError(identity, entry.source, "token_error");
       return;
     }
-    return poll(entry, login.accessToken, identity);
+    return poll(entry, login.accessToken, identity, forced);
   }
   async function poll(
     entry: ProviderEntry,
     apiKey?: string,
-    loginIdentity?: LoginIdentity
+    loginIdentity?: LoginIdentity,
+    forced = false
   ): Promise<void> {
     const { provider, source } = entry;
+    const started = run;
     // A key or CLI login token is sent as is; only Mage's own OAuth login is resolved and refreshed.
     const direct = entry.auth !== "oauth" || apiKey !== undefined;
     const cliLogin = entry.auth === "cli-login" || (entry.auth === "oauth" && direct);
@@ -503,7 +505,7 @@ export function createQuotaPollers(deps: PollerDeps) {
         if (identity) episode(identity);
       }
       if (deps.now() < (notBefore.get(loginKey) ?? 0)) return;
-      if (provider === "anthropic" && identity) {
+      if (!forced && provider === "anthropic" && identity) {
         const headerAt = deps.store.latestHeaderAt(identity);
         if (
           headerAt !== undefined &&
@@ -598,7 +600,7 @@ export function createQuotaPollers(deps: PollerDeps) {
         };
       };
       const result = await Promise.race([work(), aborted]);
-      if (!timer || !identity || !result) return;
+      if (started !== run || !identity || !result) return;
       if (!result.parsed.ok) throw new Error("invalid_payload");
       if (result.parsed.ok) {
         backoff.delete(loginKey);
@@ -613,7 +615,7 @@ export function createQuotaPollers(deps: PollerDeps) {
         deps.log({ provider, source, outcome: "success" });
       }
     } catch (error) {
-      if (!timer) return;
+      if (started !== run) return;
       if (controller.signal.aborted) errorKind = "timeout";
       // An API-key login gets a ring only after its first good reading, and a
       // key that never worked is logged once per process.
@@ -641,11 +643,15 @@ export function createQuotaPollers(deps: PollerDeps) {
     } finally {
       if (timeout) clearTimeout(timeout);
       if (controllers.get(loginKey) === controller) controllers.delete(loginKey);
-      if (identity && (!direct || hasReading(identity)))
+      if (started === run && identity && (!direct || hasReading(identity)))
         checkStale(identity, provider, source);
     }
   }
   return {
+    async refresh(provider: string | undefined): Promise<void> {
+      const entry = PROVIDERS.find((entry) => entry.provider === provider && entry.auth === "oauth");
+      if (entry) await pollOAuth(entry, true);
+    },
     async start(enabled: boolean): Promise<void> {
       if (!enabled || timer) return;
       timer = setInterval(() => {

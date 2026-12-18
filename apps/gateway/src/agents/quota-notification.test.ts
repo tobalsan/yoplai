@@ -43,6 +43,16 @@ describe("quota administrator notifications", () => {
     now.mockRestore();
   });
 
+  it("logs quota exhaustion with a readable message and the failed model", async () => {
+    const { logError } = await import("../logging.js");
+    const { notifyProviderQuota } = await import("./quota-notification.js");
+    await notifyProviderQuota(agent, { provider: "test", model: "routed" });
+    expect(logError).toHaveBeenCalledWith(
+      "[agent] provider quota exhausted", "Provider usage limit reached",
+      { provider: "test", model: "routed", agentId: "alpha" },
+    );
+  });
+
   it("does not notify without an admin channel", async () => {
     loadConfig.mockReturnValue({ extensions: {} });
     const { notifyProviderQuota } = await import("./quota-notification.js");
