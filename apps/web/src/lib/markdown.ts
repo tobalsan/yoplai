@@ -170,5 +170,8 @@ export function renderMarkdown(
     const src = image.getAttribute("src") ?? "";
     if (!isSameOriginImage(src)) image.replaceWith(image.alt.trim() || getFilenameFromHref(src));
   }
+  for (const link of template.content.querySelectorAll("a")) {
+    if (!link.getAttribute("href")?.trim()) link.replaceWith(...link.childNodes);
+  }
   return template.innerHTML;
 }
