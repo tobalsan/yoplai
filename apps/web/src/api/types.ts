@@ -15,7 +15,6 @@ import type {
   SubagentLogEvent as SharedSubagentLogEvent,
   SubagentRun,
   TextBlock,
-  ThinkLevel,
   ThinkingBlock,
   ToolCallBlock,
   WebCompletion,
@@ -33,7 +32,6 @@ export type {
   SimpleHistoryMessage,
   StreamEvent,
   TextBlock,
-  ThinkLevel,
   ThinkingBlock,
   ToolCallBlock,
 };

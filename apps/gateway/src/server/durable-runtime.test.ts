@@ -103,6 +103,28 @@ it("delivers a branded runtime failure to the durable feed and the sending socke
   }
 });
 
+it("keeps agent Reasoning and literal chat text on legacy HTTP and WebSocket sends", async () => {
+  const run = vi.fn<AgentRuntime["run"]>().mockResolvedValue({ text: "Ready." });
+  const gateway = await startDurableTestGateway({
+    extraYaml: "sdk: echo\nreasoning: high",
+    fixtureExtensions: [runtimeFixture(run)],
+  });
+  try {
+    const httpOptions = { clientSendId: "legacy-http", thinkLevel: "low" };
+    expect((await gateway.send("local", "/think high", httpOptions)).status).toBe(202);
+    const wsOptions = { clientSendId: "legacy-ws", thinkLevel: "bogus" };
+    const ws = await gateway.send("local", "/t high", wsOptions, "ws");
+    await vi.waitFor(() => expect(ws.events).toContainEqual(expect.objectContaining({ type: "done" })));
+    expect(ws.events).toContainEqual(expect.objectContaining({ type: "admitted" }));
+    expect(run.mock.calls.map(([params]) => [params.message, params.thinkLevel])).toEqual([
+      ["[from Local user via web]\n/think high", "high"],
+      ["[from Local user via web]\n/t high", "high"],
+    ]);
+  } finally {
+    await gateway.close();
+  }
+});
+
 it("shows native thinking and tool activity and preserves usage with a native end_turn reason", async () => {
   const finals: AssistantMessage[] = [];
   const release = latch();

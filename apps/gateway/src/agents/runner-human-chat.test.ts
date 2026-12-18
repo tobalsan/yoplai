@@ -27,7 +27,6 @@ vi.mock("../sessions/index.js", () => ({
   isAbortTrigger: () => false,
 }));
 vi.mock("../tasks/store.js", () => ({ getTask: vi.fn(), pauseTaskForControlCommand: vi.fn() }));
-vi.mock("../sessions/store.js", () => ({ DEFAULT_MAIN_KEY: "main", setSessionThinkLevel: vi.fn() }));
 vi.mock("../history/store.js", () => ({
   appendSessionMeta: vi.fn(),
   appendRunFailureNotice: vi.fn(),

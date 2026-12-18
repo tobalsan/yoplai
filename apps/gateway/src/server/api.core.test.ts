@@ -62,7 +62,6 @@ const compactAgentSession = vi.fn();
 const resolveSessionId = vi.fn();
 const getSessionEntry = vi.fn();
 const isAbortTrigger = vi.fn();
-const getSessionThinkLevel = vi.fn();
 const multiUserState = vi.hoisted(() => ({
   loaded: false,
   agentAccess: true,
@@ -185,7 +184,6 @@ vi.mock("../sessions/index.js", () => ({
   resolveSessionId,
   getSessionEntry,
   isAbortTrigger,
-  getSessionThinkLevel,
 }));
 
 vi.mock("../media/upload.js", () => ({
@@ -1179,6 +1177,18 @@ describe("api core session resolution", () => {
     expect(renameResponse.status).toBe(400);
   });
 
+  it.each(["low", "bogus"])("accepts a legacy HTTP effort of %s without forwarding it", async (thinkLevel) => {
+    const { api } = await import("./api.core.js");
+    const response = await api.request("/agents/alpha/messages", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ message: "hello", sessionId: "synthetic", thinkLevel }),
+    });
+    expect(response.status).toBe(200);
+    expect(runAgent).toHaveBeenCalledOnce();
+    expect(runAgent.mock.calls[0][0]).not.toHaveProperty("thinkLevel");
+  });
+
   it("strips a caller device token at the REST boundary", async () => {
     const { api } = await import("./api.core.js");
     const response = await api.request(new Request("http://localhost/agents/alpha/messages", {
@@ -1217,7 +1227,6 @@ describe("api core session resolution", () => {
         message: "hello",
         isNew: true,
       },
-      thinkLevel: undefined,
       context: undefined,
       extensionRuntime: expect.any(Object),
       source: "web",

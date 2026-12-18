@@ -41,7 +41,6 @@ import type {
   FileAttachment,
   FileBlock,
   ActiveToolCall,
-  ThinkLevel,
 } from "../../api/types";
 import { refreshToolLabels } from "../../lib/tool-labels";
 import { registerViewedChat } from "../../lib/chat-notifications";
@@ -143,12 +142,6 @@ export function createChatSession(input: ChatSessionInput) {
   const [fullMessages, setFullMessages] = createSignal<FullHistoryMessage[]>(
     []
   );
-  const [thinkingLevel, setThinkingLevel] = createSignal<
-    ThinkLevel | undefined
-  >();
-  const [pendingThinkLevel, setPendingThinkLevel] =
-    createSignal<ThinkLevel | null>(null);
-
   const [deviceApprovals, setDeviceApprovals] = createSignal<DeviceApprovalItem[]>([]);
   const [deviceConnectionLost, setDeviceConnectionLost] = createSignal(false);
   const [stopping, setStopping] = createSignal(false);
@@ -387,7 +380,6 @@ export function createChatSession(input: ChatSessionInput) {
         : baseMessages;
       setFullMessages(merged);
       setContextFullMessages(res.messages);
-      if (res.thinkingLevel) setThinkingLevel(res.thinkingLevel);
       if (res.sessionId) setResolvedSessionId(res.sessionId);
       applyActiveTurn(res.isStreaming ?? false, turn);
     } else {
@@ -416,7 +408,6 @@ export function createChatSession(input: ChatSessionInput) {
           ]
         : base;
       setSimpleMessages(merged);
-      if (res.thinkingLevel) setThinkingLevel(res.thinkingLevel);
       if (res.sessionId) setResolvedSessionId(res.sessionId);
       applyActiveTurn(res.isStreaming ?? false, turn);
     }
@@ -1388,7 +1379,6 @@ export function createChatSession(input: ChatSessionInput) {
       batch(() => startNewChat(input.agentId()));
     }
     const messageText = text || "Attached file(s).";
-    const levelToSend = pendingThinkLevel() ?? thinkingLevel();
     const currentAgent = agent();
     const queueMode = resolveQueueMode(currentAgent ?? {}, { durable: false });
     const durable = durableSession();
@@ -1403,7 +1393,6 @@ export function createChatSession(input: ChatSessionInput) {
       ...(turnId ? { turnId } : {}),
       ...(input.projectId() ? { projectId: input.projectId() } : {}),
       ...(attachments?.length ? { attachments } : {}),
-      ...(levelToSend ? { thinkLevel: levelToSend } : {}),
       ...((!isResetCommand || currentAgent?.durable) && targetSessionId
         ? { sessionId: targetSessionId }
         : {}),
@@ -1588,10 +1577,6 @@ export function createChatSession(input: ChatSessionInput) {
               ...queuedToolResults,
             ]);
           }
-          if (pendingThinkLevel()) {
-            setThinkingLevel(pendingThinkLevel()!);
-            setPendingThinkLevel(null);
-          }
 
           if (queueCleanup) queueCleanup();
         },
@@ -1754,10 +1739,6 @@ export function createChatSession(input: ChatSessionInput) {
 
         if (isDurableSend) {
           batch(() => {
-            if (pendingThinkLevel()) {
-              setThinkingLevel(pendingThinkLevel()!);
-              setPendingThinkLevel(null);
-            }
             if (meta?.aborted) setShowInterrupted(true);
             if (!latestDurableTurn && !input.durableLive?.()) resetStreamingState();
             cleanup = null;
@@ -1795,10 +1776,6 @@ export function createChatSession(input: ChatSessionInput) {
           batch(() => {
             appendStreamingAssistantMessage();
             skipNextHistoryRefresh = true;
-            if (pendingThinkLevel()) {
-              setThinkingLevel(pendingThinkLevel()!);
-              setPendingThinkLevel(null);
-            }
             resetStreamingState();
             cleanup = null;
           });
@@ -1813,11 +1790,6 @@ export function createChatSession(input: ChatSessionInput) {
           if (!streamedText) void loadHistory("full");
           else if (!resolvedSessionId()) void refreshContextUsage();
           skipNextHistoryRefresh = true;
-          // Update thinkingLevel if pending was used
-          if (pendingThinkLevel()) {
-            setThinkingLevel(pendingThinkLevel()!);
-            setPendingThinkLevel(null);
-          }
           resetStreamingState();
           cleanup = null;
         });
@@ -2070,8 +2042,6 @@ export function createChatSession(input: ChatSessionInput) {
     compactStatusForCurrentSession, compactStatuses,
     copyTurnFor, shouldAnimate,
     deviceApprovals, isDeviceApprovalShown, deviceChatName, deviceConnectionLost, answerDeviceApproval,
-    thinkingLevel: () => pendingThinkLevel() ?? thinkingLevel(),
-    selectThinking: (level: ThinkLevel | null) => setPendingThinkLevel(level),
     flushFinished, send, sendFromView, stop, compact: compactCurrentSession,
     loadEarlierHistory, restoreArchived, startNewChat,
   };

@@ -2318,7 +2318,6 @@ export const SendMessageRequestSchema = z.object({
   message: z.string(),
   sessionId: z.string().optional(), // explicit session ID (bypasses sessionKey resolution)
   sessionKey: z.string().optional(), // logical key (resolved to sessionId with idle timeout)
-  thinkLevel: ThinkLevelSchema.optional(),
 });
 export type SendMessageRequest = z.infer<typeof SendMessageRequestSchema>;
 
@@ -2699,7 +2698,6 @@ export type WsSendMessage = {
   sessionKey?: string; // logical key (resolved to sessionId with idle timeout)
   message: string;
   attachments?: FileAttachment[]; // file attachments (paths from /api/media/upload)
-  thinkLevel?: ThinkLevel; // per-request think level override
 };
 
 export type WsSubscribeMessage = {
