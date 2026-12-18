@@ -9,6 +9,10 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ## [Unreleased]
 
+### Fixed
+
+- Slack bots stay online when saved progress is unreadable. Progress files are replaced atomically and aren't rewritten on idle recovery checks.
+
 ## v0.31.0 — Mage, subagents and richer Rooms
 
 _Released 2026-12-17._

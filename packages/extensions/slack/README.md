@@ -53,6 +53,11 @@ slack:
     enabled: true
 ```
 
+## Progress recovery
+
+Slack bots start even if saved progress cannot be recovered. An empty or corrupt
+progress file is logged and treated as having no pending progress messages.
+
 ## File attachments
 
 Send Markdown (`.md`, `.markdown`), text, CSV, JSON or Slack code snippets in a

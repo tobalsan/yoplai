@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearAllHistory, getHistory, recordMessage } from "./utils/history.js";
 import { clearActiveBots, registerActiveBot } from "./bot-registry.js";
 import { createSlackThreadSessionBindingStore } from "./thread-session-bindings.js";
+import { setSlackProgressStore, SlackProgressStore } from "./progress-store.js";
 
 const failureCases = [
     ["rate_limit", "en", "The AI service is temporarily rate-limited. Please try again in a few minutes."],
@@ -408,6 +409,35 @@ describe("createSlackBot", () => {
     expect(apps[0].client.auth.test).toHaveBeenCalledOnce();
     expect(apps[0].start).toHaveBeenCalledOnce();
     expect(apps[0].stop).toHaveBeenCalledOnce();
+  });
+
+  it("logs progress recovery failures at startup and on the interval without stopping the bot", async () => {
+    const { createSlackBot } = await import("./bot.js");
+    const bot = createSlackBot([agent], config)!;
+    const store = new SlackProgressStore(dataDir);
+    const failure = new Error("progress read failed");
+    const recover = vi.spyOn(store, "recoverTimedOut").mockRejectedValue(failure);
+    const logError = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.useFakeTimers();
+    setSlackProgressStore(store);
+    try {
+      await bot.start();
+      expect(recover).toHaveBeenCalledOnce();
+      expect(logError).toHaveBeenCalledWith(expect.stringContaining("Progress recovery error:"), failure);
+      expect(streamHandlers.length).toBeGreaterThan(0);
+
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      expect(recover).toHaveBeenCalledTimes(2);
+      expect(logError).toHaveBeenCalledTimes(2);
+      expect(logError).toHaveBeenLastCalledWith(expect.stringContaining("Progress recovery error:"), failure);
+      expect(apps[0].stop).not.toHaveBeenCalled();
+    } finally {
+      await bot.stop();
+      setSlackProgressStore(undefined);
+      vi.useRealTimers();
+      logError.mockRestore();
+    }
   });
 
   it("offers a paired requester's DM after startup has learned the Slack workspace", async () => {
