@@ -1,0 +1,29 @@
+/* Shell header (global layer) */
+
+.memory-toolbar-button {
+  gap: 7px;
+}
+
+@media (max-width: 479px) {
+  .chat-toolbar .memory-toolbar-button {
+    width: 44px;
+    min-height: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .memory-toolbar-label { display: none; }
+}
+
+.memory-ring {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  border-radius: 50%;
+  background: conic-gradient(var(--memory-color, var(--accent)) var(--memory-fill), var(--border-default) 0);
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 2px));
+}
+
+.memory-full {
+  --memory-color: var(--tone-warning, #b7791f);
+}

@@ -1,0 +1,128 @@
+/* Chat base (inline layer) */
+
+        .chat-view,
+        .chat-toolbar {
+          --accent-soft: color-mix(in srgb, var(--accent) 11%, transparent);
+          --accent-glow: color-mix(in srgb, var(--accent) 18%, transparent);
+          --drop-surface: color-mix(in srgb, var(--accent) 8%, transparent);
+          --drop-border: color-mix(in srgb, var(--accent) 34%, transparent);
+          --surface-0: var(--bg-base);
+          --surface-1: color-mix(in srgb, var(--bg-surface) 88%, var(--bg-base));
+          --surface-2: var(--border-default);
+          --surface-3: color-mix(in srgb, var(--bg-raised) 72%, var(--bg-base));
+          --transcript-width: 720px;
+          --user-bg: color-mix(in srgb, var(--accent) 10%, var(--bg-surface));
+          --tool-bg: color-mix(in srgb, var(--text-primary) 5%, var(--bg-surface));
+          --tool-border: color-mix(in srgb, var(--text-primary) 9%, transparent);
+          --error: #ef4444;
+          --success: #22c55e;
+          /* Small text and glyphs reach 4.5:1 on either theme, whatever accent theme.css sets:
+             the hue stays, the lightness is clamped to a readable band for the theme. */
+          --ink-l-min: .74;
+          --ink-l-max: 1;
+          --accent-text: oklch(from var(--accent) clamp(var(--ink-l-min), l, var(--ink-l-max)) c h);
+          --success-strong: oklch(from var(--success) clamp(var(--ink-l-min), l, var(--ink-l-max)) c h);
+          --error-strong: oklch(from var(--error) clamp(var(--ink-l-min), l, var(--ink-l-max)) c h);
+          --warning-strong: oklch(from #b7791f clamp(var(--ink-l-min), l, var(--ink-l-max)) c h);
+          --radius-sm: 10px;
+          --radius-md: 18px;
+          --radius-lg: 28px;
+        }
+
+        [data-theme="light"] :is(.chat-view, .chat-toolbar) {
+          --ink-l-min: 0;
+          --ink-l-max: .5;
+        }
+
+        .chat-view {
+          height: 100%;
+          display: flex;
+          flex-direction: row;
+          background: var(--surface-0);
+          font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif;
+        }
+
+        .chat-view.drop-active {
+          box-shadow: inset 0 0 0 1px var(--drop-border);
+        }
+
+        .chat-main {
+          display: flex;
+          flex-direction: column;
+          flex: 1;
+          min-width: 0;
+          min-height: 0;
+
+        }
+
+        .back-btn:focus-visible,
+        .new-chat-btn:focus-visible,
+        .attach-btn:focus-visible,
+        .send-btn:focus-visible,
+        .stop-btn:focus-visible,
+        .attachment-remove:focus-visible,
+        .file-download:focus-visible,
+        .mcp-app-panel-card:focus-visible,
+        .activity-group-header:focus-visible,
+        .activity-line:focus-visible,
+        .tool-header:focus-visible {
+          outline: 2px solid var(--accent);
+          outline-offset: 2px;
+        }
+
+        /* ── Archived session banner ────────────────────────────── */
+        .archived-banner {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          padding: 10px max(18px, calc((100% - var(--transcript-width)) / 2 + 18px));
+          background: color-mix(in srgb, #f59e0b 10%, var(--bg-surface));
+          border-bottom: 1px solid color-mix(in srgb, #f59e0b 20%, transparent);
+          color: var(--text-primary);
+        }
+
+        .archived-banner i {
+          color: #f59e0b;
+          font-size: 16px;
+        }
+
+        .archived-banner-text {
+          flex: 1;
+          font-size: 13px;
+        }
+
+        .archived-banner-restore {
+          padding: 6px 14px;
+          border: none;
+          border-radius: 6px;
+          background: var(--accent);
+          color: white;
+          font-size: 13px;
+          font-weight: 500;
+          cursor: pointer;
+          transition: background 0.15s ease;
+        }
+
+        .archived-banner-restore:hover {
+          background: color-mix(in srgb, var(--accent) 85%, black);
+        }
+
+        /* ── Empty-chat hero ─────────────────────────────────────── */
+        .chat-body {
+          flex: 1;
+          min-height: 0;
+          display: flex;
+          flex-direction: column;
+          position: relative;
+        }
+
+        .device-actions,
+        .device-approval-actions {
+          display: flex;
+          gap: 8px;
+        }
+
+        .device-help.warning,
+        .device-approval-warning {
+          color: color-mix(in srgb, #d97706 80%, var(--text-primary));
+        }
