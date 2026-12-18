@@ -3,8 +3,9 @@ import type {
   SlackComponentChannelConfig,
   SlackComponentConfig,
 } from "@mage/shared";
-import { DEFAULT_MAIN_KEY, platformName } from "@mage/shared";
+import { platformName } from "@mage/shared";
 import { getSlackContext } from "../context.js";
+import { legacySlackDmSessionKey } from "../requester.js";
 import { escapeMrkdwn } from "../utils/mrkdwn.js";
 import { buildSlackSessionKey } from "../utils/threads.js";
 
@@ -30,7 +31,9 @@ export type SlackRespond = (
 // and /stop default to the channel-scoped session. Use !new / !stop from inside
 // a thread to target the per-thread session.
 function defaultSessionKey(target: SlackCommandTarget, command: SlackCommandData): string {
-  return target.isDm ? DEFAULT_MAIN_KEY : buildSlackSessionKey(command.channel_id);
+  return target.isDm
+    ? legacySlackDmSessionKey(command.channel_id, command.requesterUserId)
+    : buildSlackSessionKey(command.channel_id);
 }
 
 function commandSessionKey(

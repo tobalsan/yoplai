@@ -20,6 +20,10 @@ export type SlackWebClient = {
       ok?: boolean;
       user?: {
         id?: string;
+        team_id?: string;
+        is_restricted?: boolean;
+        is_ultra_restricted?: boolean;
+        is_stranger?: boolean;
         profile?: {
           display_name?: string;
           real_name?: string;

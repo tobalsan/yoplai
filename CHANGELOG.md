@@ -9,6 +9,10 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ## [Unreleased]
 
+### Changed
+
+- Multi-user Slack bots verify workspace membership on inbound events and keep legacy DM sessions separate for unpaired senders.
+
 ### Fixed
 
 - Gateway shutdown releases the MCP Apps port promptly and logs the stalled step before forcing exit when teardown exceeds its deadline.

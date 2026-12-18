@@ -47,6 +47,7 @@ type SlackCommandCallback = (args: {
 
 type SlackEventCallback = (args: {
   event: Record<string, unknown>;
+  body?: Record<string, unknown>;
   client: MockSlackApp["client"];
 }) => Promise<void>;
 
@@ -465,6 +466,231 @@ describe("createSlackBot", () => {
     await expect(bot?.start()).rejects.toThrow("connection failed");
 
     expect(streamHandlers).toHaveLength(0);
+  });
+
+  it("refuses a guest mention with one lookup and warning across both deliveries", async () => {
+    const { createSlackBot } = await import("./bot.js");
+    pairing.enabled = true;
+    const bot = createSlackBot([agent], config)!;
+    const app = apps[0];
+    app.client.users.info.mockResolvedValue({ user: { team_id: "T1", is_restricted: true } });
+    await bot.start();
+    try {
+      const event = { ts: "1.1", channel: "C1", channel_type: "channel", user: "UGUEST", text: "<@Ubot> hello" };
+      const body = { team_id: "T1", event_id: "Ev1" };
+      await Promise.all([
+        getMessageHandler(app)({ message: event, client: app.client, body }),
+        getEventHandler(app, "app_mention")({ event, client: app.client, body }),
+      ]);
+      expect(mockRunAgent).not.toHaveBeenCalled();
+      expect(app.client.chat.postMessage).not.toHaveBeenCalled();
+      expect(app.client.users.info.mock.calls).toEqual([[{ user: "UGUEST" }]]);
+      expect(mockLoggerWarn.mock.calls).toEqual([[
+        expect.stringContaining("[slack"),
+        { user: "UGUEST", reason: "guest" },
+      ]]);
+    } finally {
+      await bot.stop();
+    }
+  });
+
+  it("refuses an external sender's slash command with an ephemeral response", async () => {
+    const { createSlackBot } = await import("./bot.js");
+    pairing.enabled = true;
+    const bot = createSlackBot([agent], config)!;
+    const app = apps[0];
+    app.client.users.info.mockResolvedValue({ user: { team_id: "T2" } });
+    await bot.start();
+    try {
+      const ack = vi.fn();
+      const respond = vi.fn();
+      await getCommandHandler(app, "/new")({ command: { channel_id: "D1", user_id: "U2" }, ack, respond });
+      expect(ack).toHaveBeenCalledOnce();
+      expect(mockClearSessionEntry).not.toHaveBeenCalled();
+      expect(respond).toHaveBeenCalledWith({ text: "This Slack account cannot use this app.", response_type: "ephemeral" });
+    } finally {
+      await bot.stop();
+    }
+  });
+
+  it.each(["reaction_added", "reaction_removed"] as const)("ignores %s from a shared channel", async (name) => {
+    const { createSlackBot } = await import("./bot.js");
+    pairing.enabled = true;
+    const bot = createSlackBot([agent], config)!;
+    const app = apps[0];
+    await bot.start();
+    try {
+      await getEventHandler(app, name)({
+        event: { reaction: "eyes", user: "U1", item: { type: "message", channel: "C1", ts: "1.1" } },
+        body: { team_id: "T1", is_ext_shared_channel: true },
+        client: app.client,
+      });
+      expect(mockRunAgent).not.toHaveBeenCalled();
+      expect(app.client.users.info).not.toHaveBeenCalled();
+    } finally {
+      await bot.stop();
+    }
+  });
+
+  it.each([
+    { profile: { is_ultra_restricted: true }, reason: "guest" },
+    { profile: { is_stranger: true }, reason: "external" },
+    { profile: { team_id: "T2" }, reason: "external" },
+    { profile: undefined, reason: "lookup_failed" },
+  ])("ignores bang commands from a sender refused as $reason", async ({ profile, reason }) => {
+    const { createSlackBot } = await import("./bot.js");
+    pairing.enabled = true;
+    const bot = createSlackBot([agent], config)!;
+    const app = apps[0];
+    if (profile) app.client.users.info.mockResolvedValue({ user: { team_id: "T1", ...profile } });
+    else app.client.users.info.mockRejectedValue(new Error("Slack unavailable"));
+    await bot.start();
+    try {
+      await getMessageHandler(app)({
+        message: { ts: "1.1", channel: "D1", channel_type: "im", user: "U1", text: "!pair" },
+        body: { team_id: "T1" },
+        client: app.client,
+      });
+      expect(pairing.issue).not.toHaveBeenCalled();
+      expect(app.client.chat.postEphemeral).not.toHaveBeenCalled();
+      expect(mockRunAgent).not.toHaveBeenCalled();
+      expect(mockLoggerWarn).toHaveBeenCalledWith(expect.stringContaining("[slack"), { user: "U1", reason });
+    } finally {
+      await bot.stop();
+    }
+  });
+
+  it("fails closed when the workspace is unknown and admits a later verified sender", async () => {
+    const { createSlackBot } = await import("./bot.js");
+    pairing.enabled = true;
+    pairing.resolve.mockReturnValue(undefined);
+    const bot = createSlackBot([agent], config)!;
+    const app = apps[0];
+    app.client.auth.test.mockResolvedValue({ user_id: "Ubot" });
+    await bot.start();
+    const send = (ts: string) => getMessageHandler(app)({
+      message: { ts, channel: "D1", channel_type: "im", user: "U1", text: "Hello" },
+      client: app.client,
+    });
+    try {
+      await send("1.1");
+      expect(mockRunAgent).not.toHaveBeenCalled();
+      expect(app.client.users.info).not.toHaveBeenCalled();
+      expect(mockLoggerWarn).toHaveBeenCalledWith(expect.stringContaining("[slack"), { user: "U1", reason: "lookup_failed" });
+
+      app.client.auth.test.mockResolvedValue({ user_id: "Ubot", team_id: "T1" });
+      await send("1.2");
+      expect(mockRunAgent).toHaveBeenCalledOnce();
+    } finally {
+      await bot.stop();
+    }
+  });
+
+  it("times out a stalled sender lookup while another sender can proceed", async () => {
+    const { createSlackBot } = await import("./bot.js");
+    pairing.enabled = true;
+    pairing.resolve.mockReturnValue(undefined);
+    const bot = createSlackBot([agent], config)!;
+    const app = apps[0];
+    app.client.users.info.mockImplementationOnce(() => new Promise(() => {}));
+    await bot.start();
+    const reset = (user: string, channel: string, ts: string) => getMessageHandler(app)({
+      message: { ts, channel, channel_type: "im", user, text: "!new" },
+      client: app.client,
+    });
+    try {
+      const stalled = reset("U1", "D1", "1.1");
+      await reset("U2", "D2", "1.2");
+      expect(mockClearSessionEntry.mock.calls).toEqual([["main", "slack:D2", undefined]]);
+      await stalled;
+      expect(mockClearSessionEntry).toHaveBeenCalledOnce();
+      expect(mockLoggerWarn).toHaveBeenCalledWith(expect.stringContaining("[slack"), { user: "U1", reason: "lookup_failed" });
+      await reset("U1", "D1", "1.3");
+      expect(mockClearSessionEntry).toHaveBeenLastCalledWith("main", "slack:D1", undefined);
+    } finally {
+      await bot.stop();
+    }
+  }, 10_000);
+
+  it("ignores a legacy message from an externally shared channel", async () => {
+    const { createSlackBot } = await import("./bot.js");
+    pairing.enabled = true;
+    const bot = createSlackBot([agent], config)!;
+    const app = apps[0];
+    await bot.start();
+    try {
+      await getMessageHandler(app)({
+        message: { ts: "1.1", channel: "C1", channel_type: "channel", user: "U1", text: "Hello" },
+        body: { team_id: "T1", is_ext_shared_channel: true },
+        client: app.client,
+      });
+      expect(mockRunAgent).not.toHaveBeenCalled();
+      expect(app.client.users.info).not.toHaveBeenCalled();
+    } finally {
+      await bot.stop();
+    }
+  });
+
+  it("uses main and only looks up the display name for a single-user DM", async () => {
+    const { createSlackBot } = await import("./bot.js");
+    const bot = createSlackBot([agent], config)!;
+    const app = apps[0];
+    app.client.users.info.mockResolvedValue({ user: { team_id: "T1", is_restricted: true } });
+    await bot.start();
+    try {
+      await getMessageHandler(app)({
+        message: { ts: "1.1", channel: "D1", channel_type: "im", user: "U1", text: "Hello" },
+        client: app.client,
+      });
+      expect(mockRunAgent).toHaveBeenCalledWith(expect.objectContaining({ sessionKey: "main" }));
+      expect(app.client.users.info.mock.calls).toEqual([[{ user: "U1" }]]);
+    } finally {
+      await bot.stop();
+    }
+  });
+
+  it("keeps each unpaired legacy DM and its session controls separate", async () => {
+    const { createSlackBot } = await import("./bot.js");
+    pairing.enabled = true;
+    pairing.resolve.mockImplementation((_workspace: string, user: string) => user === "U3" ? "alice" : undefined);
+    const bot = createSlackBot([agent], { ...config, dm: { ...config.dm!, reactionNotifications: "all" } })!;
+    const app = apps[0];
+    await bot.start();
+    const send = (channel: string, user: string, text: string, ts: string) => getMessageHandler(app)({
+      message: { ts, channel, channel_type: "im", user, text },
+      client: app.client,
+      body: { team_id: "T1" },
+    });
+    try {
+      await send("D1", "U1", "Hello", "1.1");
+      await send("D2", "U2", "Hello", "1.2");
+      await send("D3", "U3", "Hello", "1.3");
+      await getEventHandler(app, "reaction_added")({
+        event: { reaction: "eyes", user: "U1", item: { type: "message", channel: "D1", ts: "1.1" } },
+        body: { team_id: "T1" },
+        client: app.client,
+      });
+      expect(mockRunAgent.mock.calls.map(([run]) => [run.sessionKey, run.userId])).toEqual([
+        ["slack:D1", undefined], ["slack:D2", undefined], ["main", "alice"], ["slack:D1", undefined],
+      ]);
+
+      await send("D1", "U1", "!new", "2.1");
+      const command = { channel_id: "D2", user_id: "U2" };
+      const ack = vi.fn();
+      const respond = vi.fn();
+      await getCommandHandler(app, "/new")({ command, ack, respond });
+      expect(mockClearSessionEntry.mock.calls).toEqual([
+        ["main", "slack:D1", undefined], ["main", "slack:D2", undefined],
+      ]);
+
+      await send("D1", "U1", "!stop", "2.2");
+      await getCommandHandler(app, "/stop")({ command, ack, respond });
+      expect(mockRunAgent.mock.calls.slice(-2).map(([run]) => [run.sessionKey, run.message])).toEqual([
+        ["slack:D1", "/stop"], ["slack:D2", "/stop"],
+      ]);
+    } finally {
+      await bot.stop();
+    }
   });
 
   it("resolves each sender independently in one shared thread, including unpaired senders", async () => {
@@ -3039,6 +3265,23 @@ describe.each(["component", "per-agent"] as const)("proactive DM routing (%s)", 
     await react("D1", "UA", "1.0");
     expect(mockRunAgent).toHaveBeenLastCalledWith(expect.objectContaining({ userId: requester, sessionKey: "slack:D1" }));
     await bot?.stop();
+  });
+
+  it("keeps the proactive reply slot available after a guest replies", async () => {
+    await trackMessages([["D1", "1.0"]]);
+    pairing.enabled = true;
+    pairing.resolve.mockReturnValue(undefined);
+    const bot = await startBot();
+    try {
+      apps[0].client.users.info.mockResolvedValueOnce({ user: { team_id: "T1", is_restricted: true } });
+      await send("D1", "UA", "1.1", "1.0");
+      expect(mockRunAgent).not.toHaveBeenCalled();
+      apps[0].client.users.info.mockResolvedValue({ user: { team_id: "T1" } });
+      await send("D1", "UC", "1.2", "1.0");
+      expect(mockRunAgent).toHaveBeenCalledOnce();
+    } finally {
+      await bot?.stop();
+    }
   });
 
   describe("paired participants answering a tracked proactive DM", () => {

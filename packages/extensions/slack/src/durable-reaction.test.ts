@@ -44,10 +44,10 @@ function reactions(app: MockSlackApp) {
 }
 
 describe("Durable working reaction", () => {
-  async function channelBot(submit: ReturnType<typeof vi.fn>) {
+  async function channelBot(submit: ReturnType<typeof vi.fn>, command?: ReturnType<typeof vi.fn>) {
     setSlackContext({
       getConfig: () => ({ agents: [orchard] }), subscribe: () => () => {}, logger: { error: vi.fn(), warn: vi.fn() },
-      submitChannelInput: submit, isChannelBound: () => false,
+      submitChannelInput: submit, submitChannelCommand: command, isChannelBound: () => false,
     } as unknown as ExtensionContext);
     const bot = createSlackBot([orchard], { token: "test-bot", appToken: "test-app", channels: {
       "C-planning": { agent: orchard.id, requireMention: true, users: ["U-morgan"] },
@@ -89,6 +89,29 @@ describe("Durable working reaction", () => {
     } finally { await bot.stop(); }
   });
 
+  it("refuses guest channel mentions and commands before Durable submission", async () => {
+    const submit = vi.fn().mockResolvedValue({ status: "ignored" });
+    const command = vi.fn().mockResolvedValue({ status: "ignored" });
+    const { bot, app, say } = await channelBot(submit, command);
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "slack-durable-admission-"));
+    const pairing = new SlackPairingService(directory, "https://gateway.example.test");
+    setSlackPairingService(pairing);
+    app.client.users.info.mockResolvedValue({ user: { team_id: team, is_restricted: true } });
+    try {
+      await say("1.1");
+      await getMessageHandler(app)({
+        message: { ts: "1.2", channel: "C-planning", channel_type: "channel", user: "U-morgan", text: "!stop" },
+        client: app.client, body: { team_id: team, event_id: "Ev-1.2" },
+      });
+      expect(submit).not.toHaveBeenCalled();
+      expect(command).not.toHaveBeenCalled();
+    } finally {
+      await bot.stop();
+      pairing.close();
+      await fs.rm(directory, { recursive: true, force: true });
+    }
+  });
+
   async function withDm(submit: ReturnType<typeof vi.fn>, run: (app: (typeof apps)[number], dm: (ts: string) => Promise<void>) => Promise<void>) {
     const direct = "D-orchard";
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), "slack-durable-reaction-"));
@@ -108,6 +131,7 @@ describe("Durable working reaction", () => {
     app.client.slackApiUrl = "http://127.0.0.1:" + (peer.address() as AddressInfo).port + "/";
     app.client.auth.test.mockResolvedValue({ team_id: team, user_id: "Ubot", bot_id: "Bbot" });
     await bot.start();
+    app.client.users.info.mockResolvedValue({ user: { team_id: team } });
     registerComponentBot(bot);
     setSlackPairingService(new SlackPairingService(directory, "https://gateway.example.test"));
     try {
@@ -123,6 +147,16 @@ describe("Durable working reaction", () => {
       await fs.rm(directory, { recursive: true, force: true });
     }
   }
+
+  it("refuses a guest DM before the Durable handoff", async () => {
+    const submit = vi.fn().mockResolvedValue({ status: "ignored" });
+    await withDm(submit, async (app, dm) => {
+      app.client.users.info.mockResolvedValue({ user: { team_id: team, is_ultra_restricted: true } });
+      await dm("1.1");
+      expect(submit).not.toHaveBeenCalled();
+      expect(reactions(app)).toEqual([]);
+    });
+  });
 
   it("puts thinking_face on a Durable DM post and removes it when the turn ends", async () => {
     const { settle, admission } = turn();

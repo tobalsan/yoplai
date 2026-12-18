@@ -328,6 +328,12 @@ Subsequent requests resolve your personal credentials first, then team credentia
 unpaired Slack users only use team credentials. Every sender in a shared thread
 is resolved independently, including reactions and control commands.
 
+Multi-user bots verify each inbound sender's Slack workspace membership using
+`users:read`. They refuse guests and external users, and ignore messages and
+reactions from externally shared channels. Slash commands verify the sender.
+Unpaired employees can use the bot with team credentials, and their legacy DM
+sessions are scoped to their DM channel.
+
 Your Slack and Mage emails must be the same (comparison ignores case and outer
 whitespace). Different emails intentionally cannot pair. A forwarded link cannot
 pair to a recipient with a different email: the server fetches the original
@@ -361,6 +367,7 @@ The bot token needs scopes matching the features you use:
 | `slack.join_channel` | `channels:join` |
 | `slack.leave_channel` | `channels:manage` (public), `groups:write` (private) |
 | `slack.list_users` | `users:read` |
+| Multi-user inbound sender verification | `users:read` |
 | `!pair` account pairing | `users:read`, `users:read.email` |
 | `slack.get_channel_history`, `slack.get_thread_replies` | `channels:history` (public), `groups:history` (private), `im:history` (DM), `mpim:history` (group DM) |
 | Canvas tools | `canvases:read`, `canvases:write`, `files:read` (reading content) |

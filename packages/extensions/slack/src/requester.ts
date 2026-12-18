@@ -1,6 +1,8 @@
+import { DEFAULT_MAIN_KEY } from "@mage/shared";
 import { getSlackContext } from "./context.js";
 import { getSlackPairingService } from "./pairing.js";
 import type { SlackWebClient } from "./types.js";
+import { buildSlackSessionKey } from "./utils/threads.js";
 
 const workspaces = new WeakMap<SlackWebClient, Promise<string | undefined>>();
 const knownWorkspaces = new WeakMap<SlackWebClient, string>();
@@ -43,6 +45,10 @@ export async function resolveSlackRequester(
   const workspace = await getSlackWorkspace(client);
   // Missing workspace or pairing is an unpaired run: team credentials only.
   return workspace ? pairing.resolve(workspace, slackUserId) : undefined;
+}
+
+export function legacySlackDmSessionKey(channel: string, requesterUserId: string | undefined): string {
+  return !requesterUserId && getSlackPairingService() ? buildSlackSessionKey(channel) : DEFAULT_MAIN_KEY;
 }
 
 /**
