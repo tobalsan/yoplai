@@ -329,7 +329,7 @@ button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secon
 }
 
 .durable-agent-confirm-actions .durable-agent-confirm-delete:enabled:hover {
-  background: color-mix(in oklch, var(--danger) 88%, var(--surface);
+  background: color-mix(in oklch, var(--danger) 88%, var(--surface));
 }
 
 .durable-agent-confirm-actions button:focus-visible,
