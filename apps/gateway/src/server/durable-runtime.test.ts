@@ -169,20 +169,27 @@ it("shows native thinking and tool activity and preserves usage with a native en
   }
 });
 
-it("keeps native thought and tool order in the settled trace, caps long arguments and settles unanswered calls", async () => {
+it.each([false, true])("keeps native timing and order, caps long arguments and settles unanswered calls (queued: %s)", async (queued) => {
   const long = "x".repeat(2_500);
-  const gateway = await startDurableTestGateway({
-    extraYaml: "sdk: echo",
-    fixtureExtensions: [runtimeFixture(async ({ onEvent }) => {
-      onEvent({ type: "thinking", data: "Look at the tray." });
-      onEvent({ type: "tool_call", id: "write-1", name: "write_file", arguments: { path: "tray.txt", body: long } });
-      await new Promise((resolve) => setTimeout(resolve, 25));
-      onEvent({ type: "tool_result", id: "write-1", name: "write_file", content: "ok", isError: false });
-      onEvent({ type: "thinking", data: "Now water it." });
-      onEvent({ type: "tool_call", id: "water-1", name: "water", arguments: { tray: 1 } });
-      return { text: "" };
-    })],
+  const catalogStarted = latch();
+  const allowCatalog = latch();
+  const fixture = runtimeFixture(async ({ onEvent }) => {
+    onEvent({ type: "thinking", data: "Look at the tray." });
+    onEvent({ type: "tool_call", id: "write-1", name: "write_file", arguments: { path: "tray.txt", body: long } });
+    if (queued) await catalogStarted.promise;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    onEvent({ type: "tool_result", id: "write-1", name: "write_file", content: "ok", isError: false });
+    allowCatalog.resolve();
+    onEvent({ type: "thinking", data: "Now water it." });
+    onEvent({ type: "tool_call", id: "water-1", name: "water", arguments: { tray: 1 } });
+    return { text: "" };
   });
+  if (queued) fixture.getAgentTools = async () => {
+    catalogStarted.resolve();
+    await allowCatalog.promise;
+    return [];
+  };
+  const gateway = await startDurableTestGateway({ extraYaml: "sdk: echo", fixtureExtensions: [fixture] });
   try {
     expect((await gateway.send("local", "Tend the tray", { clientSendId: "tend" })).status).toBe(202);
     const answer = (await readFeed(gateway)).items.at(-1)!;
@@ -205,6 +212,7 @@ it("keeps native thought and tool order in the settled trace, caps long argument
     expect(water.startedAt).toEqual(expect.any(Number));
     expect(water.endedAt).toBe(water.startedAt);
   } finally {
+    allowCatalog.resolve();
     await gateway.close();
   }
 });
