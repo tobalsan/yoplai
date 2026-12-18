@@ -139,24 +139,6 @@ const THINKING_UPDATE_INTERVAL_MS = 3000;
 const SLACK_CLIENT_PING_TIMEOUT_MS = 20_000;
 const PROGRESS_ORPHAN_TIMEOUT_MS = 60_000;
 
-async function recoverTimedOutSlackProgress(
-  owners: string[],
-  client: SlackWebClient
-): Promise<void> {
-  await getSlackProgressStore()?.recoverTimedOut(
-    owners,
-    PROGRESS_ORPHAN_TIMEOUT_MS,
-    async (record) => {
-      await client.chat.update({
-        channel: record.channel,
-        ts: record.ts,
-        text: "Interrupted.",
-        mrkdwn: true,
-      });
-    }
-  );
-}
-
 function createSocketModeApp(token: string, appToken: string, dedicated = false): App {
   return new App({
     token,
@@ -2094,10 +2076,28 @@ function wireSlackBot(w: SlackBotWiring): SlackBot {
         await app.stop();
         return;
       }
-      await recoverTimedOutSlackProgress(w.recoveryPrefixes(), client);
+      const recoverTimedOutSlackProgress = async () => {
+        try {
+          await getSlackProgressStore()?.recoverTimedOut(
+            w.recoveryPrefixes(),
+            PROGRESS_ORPHAN_TIMEOUT_MS,
+            async (record) => {
+              await client.chat.update({
+                channel: record.channel,
+                ts: record.ts,
+                text: "Interrupted.",
+                mrkdwn: true,
+              });
+            }
+          );
+        } catch (error) {
+          console.error(`${logPrefix} Progress recovery error:`, error);
+        }
+      };
+      await recoverTimedOutSlackProgress();
       if (stopped || signal?.aborted) return;
       progressRecovery = setInterval(() => {
-        void recoverTimedOutSlackProgress(w.recoveryPrefixes(), client);
+        void recoverTimedOutSlackProgress();
       }, PROGRESS_ORPHAN_TIMEOUT_MS);
       cleanupBroadcasts = setupSlackBroadcasts({
         client,
