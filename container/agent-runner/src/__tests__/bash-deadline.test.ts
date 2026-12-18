@@ -33,7 +33,7 @@ describe("native bash turn deadline", () => {
     expect(execute.mock.calls[0][4]).toBe(context);
   });
 
-  it("preserves a 900s budget with ample runtime and missing timeout behavior", async () => {
+  it("preserves a 900s budget with ample runtime", async () => {
     const tool = createDeadlineBashTool("/workspace", Date.now() + 1800_000);
     execute.mockResolvedValue({ content: [{ type: "text", text: "ok" }] });
     await tool.execute(
@@ -44,14 +44,22 @@ describe("native bash turn deadline", () => {
       context
     );
     expect(execute.mock.calls[0][1].timeout).toBe(900);
-    await tool.execute(
-      "other",
-      { command: "sleep infinity" },
-      undefined,
-      undefined,
-      context
-    );
-    expect(execute.mock.calls[1][1].timeout).toBeUndefined();
+  });
+
+  it.each([
+    ["omitted", { command: "true" }],
+    ["zero", { command: "true", timeout: 0 }],
+    ["negative", { command: "true", timeout: -5 }],
+    ["non-finite", { command: "true", timeout: NaN }],
+  ] as const)("uses 300s with ample runtime when the timeout is %s", async (_label, params) => {
+    const tool = createDeadlineBashTool("/workspace", Date.now() + 1800_000);
+    const content = [{ type: "text", text: "ok" }];
+    execute.mockResolvedValue({ content });
+
+    const result = await tool.execute("id", params, undefined, undefined, context);
+
+    expect(execute.mock.calls[0][1].timeout).toBe(300);
+    expect(result.content).toEqual(content);
   });
 
   it("includes the reduction on successful output and does not renew the deadline", async () => {
@@ -70,6 +78,7 @@ describe("native bash turn deadline", () => {
       type: "text",
       text: "timeout reduced to 9s: turn time limit",
     });
+    expect(execute.mock.calls[0][1].timeout).toBe(9);
     vi.setSystemTime(10_000);
     await expect(
       tool.execute(
