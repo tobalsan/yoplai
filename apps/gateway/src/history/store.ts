@@ -131,7 +131,7 @@ type HistoryEntry =
   | AssistantHistoryEntry
   | ToolResultHistoryEntry;
 
-// Meta entry for session-level metadata (e.g., thinkingLevel changes)
+// Meta entry for session-level metadata (e.g., chat titles)
 type MetaEntry = {
   type: "meta";
   key: string;
@@ -233,7 +233,7 @@ export async function markHistoryEnd(
 
 /**
  * Append a meta entry to the session's JSONL file
- * Format: {"type":"meta","key":"thinkingLevel","value":"medium","timestamp":...}
+ * Format: {"type":"meta","key":"title","value":"Planning","timestamp":...}
  */
 export async function appendSessionMeta(
   agentId: string,

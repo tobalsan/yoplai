@@ -4,7 +4,6 @@ import path from "node:path";
 import {
   DEFAULT_MAIN_KEY,
   type SessionEntry,
-  type ThinkLevel,
 } from "@mage/shared";
 import { CONFIG_DIR, loadConfig } from "../config/index.js";
 import { getUserSessionsPath } from "@mage/extension-multi-user/isolation";
@@ -33,10 +32,6 @@ function uuidv7(): string {
 export { DEFAULT_MAIN_KEY } from "@mage/shared";
 export type { SessionEntry } from "@mage/shared";
 
-type SessionStoreEntry = SessionEntry & {
-  thinkLevel?: ThinkLevel;
-};
-
 export const DEFAULT_IDLE_MINUTES = 360;
 export const DEFAULT_RESET_TRIGGERS = ["/new", "/reset"];
 export const DEFAULT_ABORT_TRIGGERS = ["/abort", "/stop"];
@@ -60,7 +55,7 @@ export function isAbortTrigger(
 }
 
 type StoreState = {
-  store: Record<string, SessionStoreEntry>;
+  store: Record<string, SessionEntry>;
   loaded: boolean;
   loadPromise?: Promise<void>;
   savePromise: Promise<void>;
@@ -97,7 +92,7 @@ async function ensureLoaded(userId?: string): Promise<void> {
       const parsed = JSON.parse(raw);
       state.store =
         parsed && typeof parsed === "object"
-          ? (parsed as Record<string, SessionStoreEntry>)
+          ? (parsed as Record<string, SessionEntry>)
           : {};
     } catch {
       state.store = {};
@@ -275,19 +270,6 @@ export async function getSessionCreatedAt(
 }
 
 /**
- * Get the thinkLevel for a session
- */
-export async function getSessionThinkLevel(
-  agentId: string,
-  sessionKey: string,
-  userId?: string
-): Promise<ThinkLevel | undefined> {
-  await ensureLoaded(userId);
-  const storeKey = `${agentId}:${sessionKey}`;
-  return getStoreState(userId).store[storeKey]?.thinkLevel;
-}
-
-/**
  * Restore session updatedAt to a previous value.
  * Used by heartbeat to avoid keeping sessions alive.
  * No-op if entry doesn't exist (safe for first-run).
@@ -307,34 +289,4 @@ export async function restoreSessionUpdatedAt(
     entry.updatedAt = originalUpdatedAt;
     await save(userId);
   }
-}
-
-/**
- * Set the thinkLevel for a session.
- * Creates entry if it doesn't exist.
- */
-export async function setSessionThinkLevel(
-  agentId: string,
-  sessionKey: string,
-  level: ThinkLevel,
-  sessionId?: string,
-  userId?: string
-): Promise<void> {
-  await ensureLoaded(userId);
-  const state = getStoreState(userId);
-  const storeKey = `${agentId}:${sessionKey}`;
-  const entry = state.store[storeKey];
-  if (entry) {
-    entry.thinkLevel = level;
-  } else {
-    // Create entry if missing (use provided sessionId or generate new)
-    const now = Date.now();
-    state.store[storeKey] = {
-      sessionId: sessionId ?? uuidv7(),
-      updatedAt: now,
-      createdAt: now,
-      thinkLevel: level,
-    };
-  }
-  await save(userId);
 }

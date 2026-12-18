@@ -331,14 +331,12 @@ describe("ChatView abort handling", () => {
     fetchSimpleHistoryMock.mockResolvedValue({
       messages: [],
       sessionId: "session-main",
-      thinkingLevel: undefined,
       isStreaming: false,
       activeTurn: null,
     });
     fetchFullHistoryMock.mockResolvedValue({
       messages: [],
       sessionId: "session-main",
-      thinkingLevel: undefined,
       isStreaming: false,
       activeTurn: null,
     });
@@ -2161,6 +2159,25 @@ describe("ChatView abort handling", () => {
     dispose();
   });
 
+  it.each([false, true])("omits per-chat effort for an OAuth agent (Durable: %s)", async (durable) => {
+    fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Orchard", authMode: "oauth", durable });
+    const legacyHistory = { messages: [], sessionId: "session-main", isStreaming: false, activeTurn: null, thinkingLevel: "low" };
+    fetchSimpleHistoryMock.mockResolvedValue(legacyHistory);
+    fetchFullHistoryMock.mockResolvedValue(legacyHistory);
+    const { container } = durable ? await renderDurableView() : renderView();
+    await waitFor(() => expect(getByRole(container, "group", { name: "Orchard" })).toBeTruthy());
+    expect(queryByRole(container, "combobox", { name: "Thinking level" })).toBeNull();
+    expect(queryByRole(container, "button", { name: "More chat controls" })).toBeNull();
+
+    fireEvent.input(getByRole(container, "textbox"), { target: { value: "/think high" } });
+    const send = container.querySelector<HTMLButtonElement>(".send-btn")!;
+    await waitFor(() => expect(send.disabled).toBe(false));
+    send.click();
+    await waitFor(() => expect(streamMessageMock).toHaveBeenCalledOnce());
+    expect(streamMessageMock.mock.calls[0][1]).toBe("/think high");
+    expect(streamMessageMock.mock.calls[0][7]).not.toHaveProperty("thinkLevel");
+  });
+
   it("restores a refused Main draft and uploads the same file on retry", async () => {
     fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Orchard", durable: true });
     const file = new File(["Orchard notes"], "orchard.txt", { type: "text/plain" });
@@ -2623,7 +2640,6 @@ describe("ChatView abort handling", () => {
           timestamp: 123,
         },
       ],
-      thinkingLevel: undefined,
       isStreaming: false,
       activeTurn: null,
     });
@@ -2686,7 +2702,6 @@ describe("ChatView abort handling", () => {
           timestamp: 130,
         },
       ],
-      thinkingLevel: undefined,
       isStreaming: false,
       activeTurn: null,
     });
@@ -2732,7 +2747,6 @@ describe("ChatView abort handling", () => {
           timestamp: 110,
         })),
       ],
-      thinkingLevel: undefined,
       isStreaming: false,
       activeTurn: null,
     });
@@ -2839,7 +2853,6 @@ describe("ChatView abort handling", () => {
           },
         },
       ],
-      thinkingLevel: undefined,
       isStreaming: false,
       activeTurn: null,
     });
@@ -2865,7 +2878,6 @@ describe("ChatView abort handling", () => {
           timestamp: 123,
         },
       ],
-      thinkingLevel: undefined,
       isStreaming: false,
       activeTurn: null,
     });
@@ -2889,7 +2901,6 @@ describe("ChatView abort handling", () => {
           timestamp: 123,
         },
       ],
-      thinkingLevel: undefined,
       isStreaming: false,
       activeTurn: null,
     });
@@ -2920,7 +2931,6 @@ describe("ChatView abort handling", () => {
           timestamp: 123,
         },
       ],
-      thinkingLevel: undefined,
       isStreaming: false,
       activeTurn: null,
     });
@@ -5548,7 +5558,6 @@ describe("ChatView abort handling", () => {
             },
           },
         ],
-        thinkingLevel: undefined,
         isStreaming: false,
         activeTurn: null,
       })
@@ -5565,7 +5574,6 @@ describe("ChatView abort handling", () => {
             timestamp: 124,
           },
         ],
-        thinkingLevel: undefined,
         isStreaming: false,
         activeTurn: null,
       });
@@ -5623,7 +5631,6 @@ describe("ChatView abort handling", () => {
           },
         },
       ],
-      thinkingLevel: undefined,
       isStreaming: false,
       activeTurn: null,
     });
@@ -5909,7 +5916,6 @@ describe("ChatView abort handling", () => {
     fetchFullHistoryMock
       .mockResolvedValueOnce({
         messages: [],
-        thinkingLevel: undefined,
         isStreaming: false,
         activeTurn: null,
       })
@@ -5930,7 +5936,6 @@ describe("ChatView abort handling", () => {
             },
           },
         ],
-        thinkingLevel: undefined,
         isStreaming: false,
         activeTurn: null,
       });
@@ -5991,7 +5996,6 @@ describe("ChatView abort handling", () => {
     fetchFullHistoryMock
       .mockResolvedValueOnce({
         messages: [],
-        thinkingLevel: undefined,
         isStreaming: false,
         activeTurn: null,
       })
@@ -6003,7 +6007,6 @@ describe("ChatView abort handling", () => {
             timestamp: 2,
           },
         ],
-        thinkingLevel: undefined,
         isStreaming: false,
         activeTurn: null,
       });
@@ -8884,7 +8887,6 @@ describe("ChatView abort handling", () => {
         },
         ...extra,
       ],
-      thinkingLevel: undefined,
       isStreaming: false,
       activeTurn: null,
     });
@@ -9234,7 +9236,6 @@ describe("ChatView project chip", () => {
     fetchFullHistoryMock.mockResolvedValue({
       messages: [],
       sessionId: "session-123",
-      thinkingLevel: undefined,
       isStreaming: false,
       activeTurn: null,
     });

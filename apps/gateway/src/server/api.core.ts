@@ -67,7 +67,6 @@ import type { FullHistoryMessage, SimpleHistoryMessage, HistoryViewMode } from "
 import type { AgentConfig, GatewayConfig } from "@mage/shared";
 import {
   getSessionEntry,
-  getSessionThinkLevel,
 } from "../sessions/index.js";
 import { resetSession, SessionStillStoppingError } from "../sessions/persistence.js";
 import { getSession, isLiveSessionHiddenFrom } from "../agents/sessions.js";
@@ -2121,12 +2120,6 @@ api.get("/agents/:id/history", async (c) => {
   }
   const fullMessages = view === "full" ? messages : await getFullSessionHistory(agentId, sessionId, userId);
 
-  // Only include thinkingLevel for OAuth agents
-  const thinkingLevel =
-    agent.auth?.mode === "oauth"
-      ? await getSessionThinkLevel(agentId, sessionKey, userId)
-      : undefined;
-
   const session = getSession(agentId, sessionId);
   const streaming = session?.isStreaming === true && !isLiveSessionHiddenFrom(session.storageOwnerId, userId);
   const turn = streaming ? session.currentTurn : null;
@@ -2156,7 +2149,6 @@ api.get("/agents/:id/history", async (c) => {
     activeContextUsage: activeContextUsage(fullMessages as FullHistoryMessage[]),
     sessionId,
     view,
-    thinkingLevel,
     isStreaming: streaming,
     activeTurn,
   });

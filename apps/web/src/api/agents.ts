@@ -3,7 +3,6 @@ import type {
   AgentStatusResponse,
   CapabilitiesResponse,
   FullHistoryMessage,
-  ThinkLevel,
 } from "./types";
 import type { Suggestion, WsActiveTurnSnapshot } from "@mage/shared/types";
 import { API_BASE, apiFetch as fetch, waitForSave } from "./core";
@@ -92,7 +91,6 @@ export type ActiveTurn = {
 export type HistoryResponse<T> = {
   messages: T[];
   sessionId?: string;
-  thinkingLevel?: ThinkLevel;
   isStreaming?: boolean;
   activeTurn?: ActiveTurn | null;
   nextCursor?: string;
@@ -135,7 +133,6 @@ export async function fetchFullHistory(
   return {
     messages: data.messages ?? [],
     sessionId: data.sessionId,
-    thinkingLevel: data.thinkingLevel,
     isStreaming: data.isStreaming,
     activeTurn: data.activeTurn ?? null,
     nextCursor: data.nextCursor,

@@ -137,6 +137,14 @@ it("starts one run for parallel sends and refuses the same ID after a restart", 
   expect(run).toHaveBeenCalledTimes(1);
 });
 
+it("accepts a former thinking command with a desktop turn ID", async () => {
+  run.mockResolvedValue({ text: "Ready" });
+  const app = await boot();
+  const message = "/think high";
+  expect(await app.send({ sessionId: "literal", turnId: randomUUID(), message })).toMatchObject({ type: "done" });
+  expect(run).toHaveBeenCalledWith(expect.objectContaining({ message }));
+});
+
 it("reports a failed turn and refuses invalid or untrusted sends", async () => {
   run.mockRejectedValue(new Error("Fake private diagnostic."));
   const app = await boot();
@@ -145,7 +153,7 @@ it("reports a failed turn and refuses invalid or untrusted sends", async () => {
   expect(await app.send({ sessionId, turnId }, "http://localhost:9999")).toMatchObject({ code: "invalid_turn" });
   expect(await app.send({ turnId })).toMatchObject({ message: "Supply a valid session ID with the turn ID." });
   expect(await app.send({ sessionId, turnId: "invalid" })).toMatchObject({ message: "Check the chat request. The turn ID must be a UUID." });
-  for (const message of ["/think", "  /abort", "/new"]) {
+  for (const message of ["  /abort", "/new"]) {
     expect(await app.send({ sessionId, turnId, message })).toMatchObject({
       type: "error", code: "invalid_turn", message: "Send a message without a slash command when you use a turn ID.",
     });

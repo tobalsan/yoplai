@@ -71,10 +71,9 @@ import {
   fetchAgentSessions,
 } from "../api";
 import { fetchChatProject } from "../api/chat-projects";
-import { canUseFullView, detailLevel as viewMode } from "../lib/detail-level";
+import { detailLevel as viewMode } from "../lib/detail-level";
 import type {
   Agent,
-  ThinkLevel,
 } from "../api/types";
 import {
   capabilities,
@@ -587,7 +586,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
   const {
     simpleMessages, fullMessages, streamingBlocks, streamingText, streamingFiles,
     activeTools, isStreaming: sessionStreaming, loading: sessionLoading, stopping, pendingQueuedMessages,
-    contextUsage, contextWarning, thinkingLevel,
+    contextUsage, contextWarning,
     compactStatusForCurrentSession,
   } = session;
   const [threadPosting, setThreadPosting] = createSignal<ReadonlySet<string>>(new Set());
@@ -791,7 +790,6 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
   let textareaRef: HTMLTextAreaElement | undefined;
   let fileInputRef: HTMLInputElement | undefined;
 
-  const showThinkingLevel = () => agent()?.authMode === "oauth" && canUseFullView();
 
   onMount(() => { void loadCapabilities().catch(() => undefined); });
 
@@ -1425,30 +1423,12 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
             </Show>
           </div>
         </div>
-        <Show when={showThinkingLevel() || agent()?.gateway}>
-          <ChatToolbarOverflow>
-            <Show when={showThinkingLevel()}>
-              <select
-                class="think-dropdown"
-                aria-label="Thinking level"
-                value={thinkingLevel() ?? ""}
-                onChange={(e) => {
-                  const val = e.currentTarget.value;
-                  session.selectThinking(val ? (val as ThinkLevel) : null);
-                }}
-              >
-                <option value="">Default</option>
-                <option value="off">Off</option>
-                <option value="low">Low</option>
-                <option value="medium">Medium</option>
-                <option value="high">High</option>
-                <option value="xhigh">XHigh</option>
-              </select>
-            </Show>
-            <Show when={agent()?.gateway}>
-              {(gateway) => <DeviceSettingsControl agentId={params.agentId} gateway={gateway()} chat={session.deviceChatName()} refreshKey={session.deviceApprovals().length} />}
-            </Show>
-          </ChatToolbarOverflow>
+        <Show when={agent()?.gateway}>
+          {(gateway) => (
+            <ChatToolbarOverflow>
+              <DeviceSettingsControl agentId={params.agentId} gateway={gateway()} chat={session.deviceChatName()} refreshKey={session.deviceApprovals().length} />
+            </ChatToolbarOverflow>
+          )}
         </Show>
         <Show when={shell()}>
           <button type="button" class="new-chat-btn memory-toolbar-button" aria-label="Memory"

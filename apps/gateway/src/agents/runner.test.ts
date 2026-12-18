@@ -6,8 +6,6 @@ const getAgent = vi.fn();
 const resolveWorkspaceDir = vi.fn((workspace: string) => workspace);
 const getSdkAdapter = vi.fn();
 const getDefaultSdkId = vi.fn(() => "pi");
-const getSessionThinkLevel = vi.fn();
-const setSessionThinkLevel = vi.fn();
 const appendSessionMeta = vi.fn();
 const appendRunFailureNotice = vi.fn();
 const notifyProviderQuota = vi.fn(async () => {});
@@ -41,12 +39,6 @@ vi.mock("../sessions/index.js", () => ({
 }));
 
 vi.mock("../tasks/store.js", () => ({ getTask, pauseTaskForControlCommand }));
-
-vi.mock("../sessions/store.js", () => ({
-  DEFAULT_MAIN_KEY: "main",
-  getSessionThinkLevel,
-  setSessionThinkLevel,
-}));
 
 vi.mock("../history/store.js", () => ({
   resolveSessionProject: vi.fn(async () => null),
@@ -119,7 +111,6 @@ function createAgent(config: Partial<AgentConfig>): AgentConfig {
 describe("runAgent session_history prompt gating", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    getSessionThinkLevel.mockResolvedValue("low");
   });
 
   async function run(sdk: "pi", config: Record<string, unknown> = {}) {
@@ -143,10 +134,9 @@ describe("runAgent session_history prompt gating", () => {
 describe("runAgent think level resolution", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    getSessionThinkLevel.mockResolvedValue("low");
   });
 
-  it("prefers agent.reasoning over legacy thinkLevel and persisted session state", async () => {
+  it("prefers agent.reasoning over the legacy agent thinkLevel", async () => {
     const adapter = createAdapter();
     getSdkAdapter.mockReturnValue(adapter);
     getAgent.mockReturnValue(
@@ -168,7 +158,6 @@ describe("runAgent think level resolution", () => {
     expect(adapter.run).toHaveBeenCalledWith(
       expect.objectContaining({ thinkLevel: "high" })
     );
-    expect(getSessionThinkLevel).not.toHaveBeenCalled();
   });
 
   it("falls back to legacy thinkLevel when reasoning is absent", async () => {
@@ -301,33 +290,32 @@ describe("runAgent user message pre-acceptance", () => {
     expect(adapter.run).toHaveBeenCalledTimes(1);
   });
 
-  it("pre-accepts the directive-stripped message", async () => {
-    const adapter = createAdapter();
-    getSdkAdapter.mockReturnValue(adapter);
-    getAgent.mockReturnValue(
-      createAgent({ auth: { mode: "oauth" }, reasoning: "high" })
-    );
+  it.each(["/think low say hi", "/think high", "/t high", "/think", "/think bogus"])(
+    "passes %s to the model as ordinary text at the agent's Reasoning level",
+    async (message) => {
+      vi.clearAllMocks();
+      const adapter = createAdapter();
+      getSdkAdapter.mockReturnValue(adapter);
+      getAgent.mockReturnValue(
+        createAgent({ auth: { mode: "oauth" }, reasoning: "high" })
+      );
+      const onEvent = vi.fn();
 
-    const { flushUserMessage } = await import("../history/store.js");
-    (flushUserMessage as ReturnType<typeof vi.fn>).mockClear();
+      const { runAgent } = await import("./runner.js");
+      const result = await runAgent({
+        agentId: "alpha",
+        message,
+        sessionId: "session-pre-4",
+        onEvent,
+      });
 
-    const { runAgent } = await import("./runner.js");
-    await runAgent({
-      agentId: "alpha",
-      message: "/think high say hi",
-      sessionId: "session-pre-4",
-    });
-
-    expect(flushUserMessage).toHaveBeenCalledTimes(1);
-    const acceptedBuffer = (flushUserMessage as ReturnType<typeof vi.fn>).mock
-      .calls[0][2] as { events: Array<{ type: string; text: string }> };
-    expect(acceptedBuffer.events).toEqual([
-      { type: "user", text: "say hi", attachments: undefined, timestamp: expect.any(Number) },
-    ]);
-    expect(adapter.run).toHaveBeenCalledWith(
-      expect.objectContaining({ message: "say hi" })
-    );
-  });
+      expect(adapter.run).toHaveBeenCalledWith(
+        expect.objectContaining({ message, thinkLevel: "high" })
+      );
+      expect(result.payloads).toEqual([{ text: "ok" }]);
+      expect(onEvent).not.toHaveBeenCalledWith(expect.objectContaining({ type: "text" }));
+    }
+  );
 
   it("single flush across thinking-level fallback retries", async () => {
     const adapter = createAdapter();

@@ -253,22 +253,6 @@
           max-width: 100%;
         }
 
-        .think-dropdown {
-          background: transparent;
-          color: var(--text-primary);
-          border: 1px solid color-mix(in srgb, var(--surface-2) 70%, transparent);
-          border-radius: var(--radius-sm);
-          padding: 7px 10px;
-          font-size: 12px;
-          cursor: pointer;
-          outline: none;
-        }
-
-        .think-dropdown:focus {
-          border-color: var(--accent);
-          box-shadow: 0 0 0 3px var(--accent-glow);
-        }
-
         .new-chat-btn {
           display: flex;
           align-items: center;
@@ -342,7 +326,6 @@
           .chat-toolbar { gap: 4px; padding-inline-end: 0; }
           .agent-info { gap: 4px; }
           .chat-toolbar .back-btn { width: 30px; }
-          .think-dropdown { padding-inline: 5px; }
         }
 
         @container shell-toolbar (max-width: 330px) {

@@ -30,11 +30,6 @@ import {
   getSessionEntry,
   isAbortTrigger,
 } from "../sessions/index.js";
-import { parseThinkDirective } from "../sessions/directives.js";
-import {
-  setSessionThinkLevel,
-  DEFAULT_MAIN_KEY,
-} from "../sessions/store.js";
 import { appendSessionMeta } from "../history/store.js";
 import { agentEventBus, type AgentStreamEvent } from "./events.js";
 import { logError, logInfo, logWarn } from "../logging.js";
@@ -367,98 +362,7 @@ export async function runAgent(
     return { payloads: [{ text }], meta: { durationMs: 0, sessionId } };
   }
 
-  // Resolve sessionKey for thinkLevel persistence (OAuth only)
-  const resolvedSessionKey = sessionKey ?? DEFAULT_MAIN_KEY;
-  const isOAuth = agent.auth?.mode === "oauth";
-
-  // Handle /think directive (OAuth agents only)
-  let directiveThinkLevel: ThinkLevel | undefined;
-  if (isOAuth) {
-    const directive = parseThinkDirective(message);
-    if (directive.hasDirective) {
-      // Update message with directive stripped
-      message = directive.message;
-
-      if (directive.thinkLevel) {
-        // /think level - update session state and persist
-        directiveThinkLevel = directive.thinkLevel;
-        await setSessionThinkLevel(
-          params.agentId,
-          resolvedSessionKey,
-          directive.thinkLevel,
-          sessionId,
-          sessionOwnerId
-        );
-        await appendSessionMeta(
-          params.agentId,
-          sessionId,
-          "thinkingLevel",
-          directive.thinkLevel,
-          sessionOwnerId
-        );
-
-        // If no remaining message, just acknowledge and return
-        if (!message.trim()) {
-          const ackText = `Thinking level set to: ${directive.thinkLevel}`;
-          emit({ type: "text", data: ackText });
-          emit({ type: "done", meta: { durationMs: 0 } });
-          return {
-            payloads: [{ text: ackText }],
-            meta: { durationMs: 0, sessionId },
-          };
-        }
-      } else if (directive.rawLevel) {
-        // Invalid level specified
-        const validLevels = [
-          "off",
-          "minimal",
-          "low",
-          "medium",
-          "high",
-          "xhigh",
-          "min",
-          "mid",
-          "med",
-          "max",
-          "ultra",
-          "none",
-        ];
-        const errText = `Invalid thinking level: "${directive.rawLevel}". Valid levels: ${validLevels.join(", ")}`;
-        emit({ type: "text", data: errText });
-        emit({ type: "done", meta: { durationMs: 0 } });
-        return {
-          payloads: [{ text: errText }],
-          meta: { durationMs: 0, sessionId },
-        };
-      } else {
-        // /think with no arg - show current level
-        const currentLevel =
-          params.thinkLevel ??
-          directiveThinkLevel ??
-          resolveAgentThinkLevel(agent) ??
-          "not set";
-        const statusText = `Current thinking level: ${currentLevel}`;
-        emit({ type: "text", data: statusText });
-        emit({ type: "done", meta: { durationMs: 0 } });
-        return {
-          payloads: [{ text: statusText }],
-          meta: { durationMs: 0, sessionId },
-        };
-      }
-    }
-  }
-
-  // Resolve thinkLevel:
-  // - OAuth: API param > Directive > Config > undefined
-  // - Non-OAuth: API param > Config > undefined (no directive/session support)
-  let resolvedThinkLevel: ThinkLevel | undefined;
-  if (isOAuth) {
-    resolvedThinkLevel =
-      params.thinkLevel ?? directiveThinkLevel ?? resolveAgentThinkLevel(agent);
-  } else {
-    // Non-OAuth: still honor API param and config, just no directive/session
-    resolvedThinkLevel = params.thinkLevel ?? resolveAgentThinkLevel(agent);
-  }
+  let resolvedThinkLevel = params.thinkLevel ?? resolveAgentThinkLevel(agent);
 
   if (resolvedThinkLevel) {
     lifecycle.setTraceMetadata({ thinkingLevel: resolvedThinkLevel });
@@ -478,7 +382,7 @@ export async function runAgent(
     queueMode: activeTask?.status === "active" ? "queue" : resolveQueueMode(agent, { durable: false }),
     message,
     sender: params.sender,
-    params: { ...params, message, thinkLevel: params.thinkLevel ?? directiveThinkLevel, sessionOwnerId: sessionOwnerId ?? null },
+    params: { ...params, message, sessionOwnerId: sessionOwnerId ?? null },
     checkAccess: () => checkLiveSessionOwner(sessionId),
   };
 
@@ -561,7 +465,7 @@ export async function runAgent(
     }
     const route = await routeSession({ ...routingContext(features.modelRouting), userMessageAt, onTraceMetadata: (metadata) => lifecycle.setTraceMetadata(metadata), signal: abortController.signal }, params.routingDependencies);
     effectiveModel = route.model ?? params.model;
-    resolvedThinkLevel = params.thinkLevel ?? directiveThinkLevel ?? route.effort ?? resolveAgentThinkLevel(agent);
+    resolvedThinkLevel = params.thinkLevel ?? route.effort ?? resolveAgentThinkLevel(agent);
     if (resolvedThinkLevel) lifecycle.setTraceMetadata({ thinkingLevel: resolvedThinkLevel });
     const runAgentConfig = { ...agent };
     if (route.suppressFallback) delete runAgentConfig.fallback_model;

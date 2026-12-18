@@ -3,7 +3,6 @@ import type {
   FileAttachment,
   SessionSummary,
   SessionSearchResult,
-  ThinkLevel,
 } from "./types";
 import { API_BASE, apiFetch as fetch } from "./core";
 import { dispatchWsEvent, getWsUrl, type WsStreamEvent } from "./ws";
@@ -66,7 +65,6 @@ export type StreamMessageOptions = {
   turnId?: string;
   projectId?: string;
   attachments?: FileAttachment[];
-  thinkLevel?: ThinkLevel;
   sessionId?: string;
 };
 
@@ -265,7 +263,6 @@ export function streamMessage(
     ...(options?.turnId !== undefined ? { turnId: options.turnId } : {}),
     ...(options?.projectId ? { projectId: options.projectId } : {}),
     ...(options?.attachments?.length ? { attachments: options.attachments } : {}),
-    ...(options?.thinkLevel ? { thinkLevel: options.thinkLevel } : {}),
   });
   let ws: WebSocket;
   let terminated = false;

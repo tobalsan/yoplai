@@ -24,7 +24,7 @@ A lock applies only when both the current mode and the stored lock mode are `enf
 
 `/new hi` with a logical `sessionKey` and no explicit `sessionId` rotates to a new unlocked session; the old session keeps its history and lock. Bare `/new` returns the introduction without a model call. Session deletion through the API calls `resetSession`, removing canonical history and its lock. `/new` does not rotate an explicitly addressed session ID.
 
-Effort precedence is the request's explicit `thinkLevel`, then the current message's `/think` directive (OAuth agents only), then route effort, then the agent default. Enforcing a lock suppresses `fallback_model`, including for a `usual` lock. Shadow and unlocked sessions retain the configured fallback.
+Effort precedence is a run's own level (a scheduled job or webhook's `reasoning`), then route effort, then the agent's Reasoning setting. Enforcing a lock suppresses `fallback_model`, including for a `usual` lock. Shadow and unlocked sessions retain the configured fallback.
 
 When the locked pool's 5-hour window is known exhausted, an eligible turn bypasses enforcement. A routed lock uses the other pick from the same category when available and the other pool is either healthy or unknown. That pick supplies its effort and suppresses fallback. If the lock is `usual`, the category is missing, or both pools are known exhausted, the turn uses the agent's usual model, effort, and fallback. The stored lock stays in history and applies again when quota no longer shows exhaustion.
 

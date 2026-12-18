@@ -148,7 +148,7 @@ describe("remote dashboard in a chat", () => {
       disconnect() {}
     });
     mountChat();
-    await waitFor(() => expect(getByRole(root, "combobox", { name: "Thinking level" })).toBeTruthy());
+    await waitFor(() => expect(getByRole(root, "button", { name: /^Device:/ })).toBeTruthy());
     const setWidth = (width: number) => {
       const toolbar = observed.find(({ target }) => target.matches(".shell-toolbar .chat-toolbar"));
       expect(toolbar).toBeTruthy();
@@ -161,16 +161,17 @@ describe("remote dashboard in a chat", () => {
     expect(queryByRole(root, "button", { name: /^Device:/ })).toBeNull();
     more.click();
     expect(queryByRole(root, "link", { name: "Open taskboard" })).toBeNull();
-    const level = getByRole(root, "combobox", { name: "Thinking level" });
-    getByRole(root, "button", { name: /^Device:/ }).click();
-    expect(getByRole(root, "group", { name: "Device access" })).toBeTruthy();
-    level.focus();
-    fireEvent.keyDown(level, { key: "Escape" });
-    expect(document.activeElement).toBe(more);
     expect(queryByRole(root, "combobox", { name: "Thinking level" })).toBeNull();
+    const device = getByRole(root, "button", { name: /^Device:/ });
+    device.click();
+    expect(getByRole(root, "group", { name: "Device access" })).toBeTruthy();
+    device.focus();
+    fireEvent.keyDown(device, { key: "Escape" });
+    expect(document.activeElement).toBe(more);
+    expect(queryByRole(root, "button", { name: /^Device:/ })).toBeNull();
     setWidth(1024);
     expect(queryByRole(root, "button", { name: "More chat controls" })).toBeNull();
-    expect(getByRole(root, "combobox", { name: "Thinking level" })).toBeTruthy();
+    expect(getByRole(root, "button", { name: /^Device:/ })).toBeTruthy();
   });
 
   it("opens the dashboard of a remote agent through the trusted host, with the gateway of the loaded agent", async () => {

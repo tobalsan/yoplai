@@ -1,7 +1,6 @@
 import { localUserName } from "../local-user/profile.js";
 import { isExtensionLoaded } from "../extensions/registry.js";
 import { findChatCommand } from "../agents/chat-command.js";
-import { parseThinkDirective } from "../sessions/directives.js";
 import { DEFAULT_RESET_TRIGGERS } from "../sessions/store.js";
 import { loadConfig } from "../config/index.js";
 import { resolveRunActor } from "../extensions/runtime.js";
@@ -12,7 +11,6 @@ import {
   type FileAttachment,
   type RunAgentResult,
   type StreamEvent,
-  type ThinkLevel,
   type WsSessionResetEvent,
 } from "@mage/shared";
 import type { AgentConfig } from "@mage/shared";
@@ -33,7 +31,6 @@ export type RawRunRequestInput = {
   sessionId?: unknown;
   turnId?: unknown;
   sessionKey?: unknown;
-  thinkLevel?: unknown;
   attachments?: unknown;
   projectId?: unknown;
   deviceTurnToken?: unknown;
@@ -132,7 +129,6 @@ export async function normalizeRunRequest({
     message: input.message,
     sessionId: input.sessionId,
     sessionKey: input.sessionKey,
-    thinkLevel: input.thinkLevel,
     deviceTurnToken: input.deviceTurnToken,
   });
   if (!parsed.success) {
@@ -149,7 +145,6 @@ export async function normalizeRunRequest({
     const config = loadConfig();
     const identity = { agentId: agent.id, source, userId, message: data.message, sessionId: data.sessionId, turnId, ...resolveRunActor(config, userId) };
     if (isAbortTrigger(data.message) || isAbortTrigger(data.message, DEFAULT_RESET_TRIGGERS) ||
-      (agent.auth?.mode === "oauth" && parseThinkDirective(data.message).hasDirective) ||
       await findChatCommand(extensionRuntime, agent, config, data.sessionId, identity, data.message)) {
       return { type: "validation_error", message: "Send a message without a slash command when you use a turn ID." };
     }
@@ -168,7 +163,6 @@ export async function normalizeRunRequest({
         attachments,
         sessionId: data.sessionId,
         sessionKey: data.sessionKey,
-        thinkLevel: data.thinkLevel,
         deviceTurnToken: data.deviceTurnToken,
         context: requestUserContext(authContext),
         extensionRuntime,
@@ -226,7 +220,6 @@ export async function normalizeRunRequest({
       sessionKey: resolvedSession ? undefined : (data.sessionKey ?? "main"),
       resolvedSession,
       projectId: data.projectId,
-      thinkLevel: data.thinkLevel as ThinkLevel | undefined,
       deviceTurnToken: data.deviceTurnToken,
       turnId,
       context: requestUserContext(authContext),

@@ -16,6 +16,7 @@ describe("live session ownership", () => {
   let stopAuth: (() => Promise<void>) | undefined;
   let baseUrl: string;
   let admin: string;
+  let adminId: string;
   let alice: string;
   let aliceId: string;
   let bob: string;
@@ -37,7 +38,7 @@ describe("live session ownership", () => {
     home = await fs.mkdtemp(path.join(os.tmpdir(), "mage-live-sessions-"));
     vi.stubEnv("MAGE_HOME", home);
     await writeTestV3Config(home, {
-      agents: [{ id: "shared", extraYaml: "auth:\n  mode: oauth" }],
+      agents: [{ id: "shared", extraYaml: "reasoning: high\nauth:\n  mode: oauth" }],
       extensions: { multiUser: { enabled: true, autoApprove: true, emailAndPassword: { enabled: true }, sessionSecret: "fixture-session-secret-for-local-tests" } },
     });
     vi.resetModules();
@@ -57,7 +58,7 @@ describe("live session ownership", () => {
     server = startServer(0, "127.0.0.1", runtime);
     if (!server.listening) await once(server, "listening");
     baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    ({ cookie: admin } = await signUp("admin"));
+    ({ cookie: admin, id: adminId } = await signUp("admin"));
     ({ cookie: alice, id: aliceId } = await signUp("alice"));
     ({ cookie: bob, id: bobId } = await signUp("bob"));
   });
@@ -115,6 +116,48 @@ describe("live session ownership", () => {
     expect(response.status).toBe(200);
     return response.json();
   }
+
+  it.each(["low", "bogus"])("ignores legacy chat effort %s on HTTP and WebSocket", async (thinkLevel) => {
+    const socket = await connect(alice);
+    const adapter = await holdAdapter();
+    adapter.release();
+    try {
+      const httpSend = { sessionId: `legacy-http-${thinkLevel}`, thinkLevel };
+      expect((await sendHttp(alice, "HTTP prompt", httpSend)).status).toBe(200);
+      const wsSend = { type: "send", agentId: "shared", message: "Socket prompt", sessionId: `legacy-ws-${thinkLevel}`, thinkLevel } as const;
+      socket.send(wsSend);
+      await vi.waitFor(() => expect(socket.events).toContainEqual(expect.objectContaining({ type: "done" })));
+      expect(adapter.run.mock.calls.map(([params]) => [params.message, params.thinkLevel])).toEqual([
+        ["HTTP prompt", "high"],
+        ["Socket prompt", "high"],
+      ]);
+    } finally {
+      socket.close();
+      adapter.restore();
+    }
+  });
+
+  it("loads classic history without exposing a legacy session effort", async () => {
+    const { getUserSessionsPath, getUserHistoryDir } = await import("@mage/extension-multi-user/isolation");
+    const store = getUserSessionsPath(adminId, home);
+    const historyDir = getUserHistoryDir(adminId, home);
+    const sessionId = "legacy-effort";
+    await fs.mkdir(path.dirname(store), { recursive: true });
+    const legacy = JSON.stringify({ "shared:main": { sessionId, thinkLevel: "low", createdAt: 100, updatedAt: 100 } });
+    await fs.writeFile(store, legacy);
+    await fs.mkdir(historyDir, { recursive: true });
+    await fs.writeFile(path.join(historyDir, `shared-${sessionId}.jsonl`), [
+      JSON.stringify({ type: "meta", key: "thinkingLevel", value: "low", timestamp: 100 }),
+      JSON.stringify({ type: "history", role: "user", timestamp: 101, content: [{ type: "text", text: "Old chat" }] }),
+      "",
+    ].join("\n"));
+    const response = await fetch(`${baseUrl}/api/agents/shared/history`, { headers: { Cookie: admin } });
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body).toMatchObject({ sessionId, messages: [expect.objectContaining({ role: "user" })] });
+    expect(body).not.toHaveProperty("thinkingLevel");
+    expect(await fs.readFile(store, "utf8")).toBe(legacy);
+  });
 
   it("sends run status and completion details only to the owner's sockets", async () => {
     const sockets = await Promise.all([connect(alice), connect(alice), connect(bob)]);

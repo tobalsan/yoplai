@@ -232,7 +232,7 @@ describe("session model routing through runAgent", () => {
     expect(classifier.classifyCategory).toHaveBeenCalledTimes(1);
   });
 
-  it("preserves an explicit /think level when work is deferred behind the greeting", async () => {
+  it("preserves internal run effort when work is deferred behind the greeting", async () => {
     agent.auth = { mode: "oauth" };
     configure();
     const gate = barrier();
@@ -244,7 +244,7 @@ describe("session model routing through runAgent", () => {
     const greeting = send("hi");
     try {
       await gate.entered;
-      await send("/think medium Build a report");
+      await send("Build a report", { thinkLevel: "medium" });
     } finally { gate.release(); }
     await greeting;
     expect(setup.efforts).toEqual(["low", "medium"]);
@@ -421,17 +421,13 @@ describe("session model routing through runAgent", () => {
     expect(await readSessionMeta(agent.id, sessionId, "modelRoute")).toMatchObject({ kind: "routed", model: "selected" });
   });
 
-  it.each([
-    ["Build a report", "medium", "medium"],
-    ["/think medium Build a report", undefined, "medium"],
-    ["/think medium Build a report", "low", "low"],
-  ] as const)("honors explicit effort for %s with API effort %s", async (message, thinkLevel, expected) => {
+  it("uses internal run effort ahead of route effort and the agent default", async () => {
     agent.auth = { mode: "oauth" };
     configure();
     classifier.classifyCategory.mockResolvedValueOnce({ status: "ok", latencyMs: 3, category: "work", score: 0.8, probabilities: { work: 0.8 }, orders: [{ ms: 2, completed: true }, { ms: 3, completed: true }] });
-    await send(message, { thinkLevel });
+    await send("Build a report", { thinkLevel: "medium" });
     expect(models).toEqual(["selected"]);
-    expect(setup.efforts).toEqual([expected]);
+    expect(setup.efforts).toEqual(["medium"]);
     expect(await readSessionMeta(agent.id, sessionId, "modelRoute")).toMatchObject({ effort: "high", score: 0.8 });
   });
 
