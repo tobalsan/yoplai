@@ -1,4 +1,4 @@
-import { EXTENSION_TO_MIME_TYPES } from "@mage/shared/media-types";
+import { detectImageMimeType, EXTENSION_TO_MIME_TYPES } from "@mage/shared/media-types";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -97,23 +97,6 @@ export function resolveUploadMimeType(
   return normalizedMimeType;
 }
 
-/**
- * Get file extension from MIME type
- */
-function getExtensionFromMime(
-  mimeType: string,
-  originalFilename?: string
-): string {
-  const allowedExtensions = MIME_TO_EXTENSIONS[mimeType] ?? [];
-
-  if (originalFilename) {
-    const ext = getExtension(originalFilename);
-    if (ext && allowedExtensions.includes(ext)) return ext;
-  }
-
-  return allowedExtensions[0] ?? "bin";
-}
-
 function sanitizeFilename(
   filename: string | undefined,
   fallback: string
@@ -139,19 +122,19 @@ export async function saveUploadedFile(
   binding?: { agentId?: string; sessionId?: string }
 ): Promise<UploadResult> {
   const resolvedMimeType = resolveUploadMimeType(mimeType, originalFilename);
-  const originalExt = getExtension(originalFilename);
-  const ext =
-    originalExt && ALLOWED_EXTENSIONS.has(originalExt)
-      ? originalExt
-      : getExtensionFromMime(resolvedMimeType, originalFilename);
-  const fileId = randomUUID();
-  const filename = `${fileId}.${ext}`;
-  const filepath = path.join(getMediaInboundDir(), filename);
-
   const buffer = Buffer.isBuffer(data) ? data : Buffer.from(data);
   if (buffer.length > MAX_UPLOAD_SIZE_BYTES) {
     throw new UploadTooLargeError(buffer.length);
   }
+
+  const storedMimeType = (resolvedMimeType.startsWith("image/") ? detectImageMimeType(buffer) : undefined)
+    ?? resolvedMimeType;
+  const ext = storedMimeType === resolvedMimeType
+    ? getExtension(originalFilename) ?? MIME_TO_EXTENSIONS[resolvedMimeType]?.[0]
+    : MIME_TO_EXTENSIONS[storedMimeType]?.[0];
+  const fileId = randomUUID();
+  const filename = `${fileId}.${ext ?? "bin"}`;
+  const filepath = path.join(getMediaInboundDir(), filename);
 
   await ensureMediaDirectories();
   await fs.writeFile(filepath, buffer);
@@ -161,7 +144,7 @@ export async function saveUploadedFile(
     filename: sanitizeFilename(originalFilename, filename),
     storedFilename: filename,
     path: filepath,
-    mimeType: resolvedMimeType,
+    mimeType: storedMimeType,
     size: buffer.length,
     agentId: binding?.agentId,
     sessionId: binding?.sessionId,
@@ -170,7 +153,7 @@ export async function saveUploadedFile(
   return {
     path: filepath,
     filename,
-    mimeType: resolvedMimeType,
+    mimeType: storedMimeType,
     size: buffer.length,
   };
 }

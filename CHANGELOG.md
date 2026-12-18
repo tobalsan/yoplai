@@ -11,6 +11,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- Correct mislabeled raster image uploads while keeping their display names, and repair image MIME types in existing Pi-backed Durable chats when sending them to the model.
+
 - Gateway shutdown releases the MCP Apps port promptly and logs the stalled step before forcing exit when teardown exceeds its deadline.
 
 - Chats can switch providers when their locked provider runs out of 5-hour quota. Quota failures prompt users to resend when the next turn can switch.

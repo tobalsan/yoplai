@@ -2,6 +2,7 @@ import path from "node:path";
 import type { AssistantImages, ImageApi, ImageModel } from "@earendil-works/pi-ai";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type { GatewayConfig } from "@mage/shared";
+import { detectImageMimeType } from "@mage/shared/media-types";
 import { CONFIG_DIR } from "../config/index.js";
 import { logWarn } from "../logging.js";
 import { extractCodexAccountId } from "../model-quota/identity.js";
@@ -58,13 +59,6 @@ function codexHttpError(status: number, error?: CodexImageResponse["error"]): Er
 
 function checkCancelled(signal?: AbortSignal): void {
   if (signal?.aborted) throw finalError("Image generation was cancelled");
-}
-
-function detectImageMimeType(bytes: Buffer): GeneratedImage["mimeType"] | undefined {
-  if (bytes.subarray(0, 8).toString("hex") === "89504e470d0a1a0a") return "image/png";
-  if (bytes.subarray(0, 3).toString("hex") === "ffd8ff") return "image/jpeg";
-  if (bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP") return "image/webp";
-  return undefined;
 }
 
 async function generateCodexImage(
@@ -144,7 +138,9 @@ async function generateCodexImage(
   if (typeof data !== "string" || !data) throw finalError("Image generation returned no image");
   const bytes = Buffer.from(data, "base64");
   const mimeType = detectImageMimeType(bytes);
-  if (!mimeType) throw finalError("Image generation returned an unsupported image format");
+  if (!mimeType || mimeType === "image/gif") {
+    throw finalError("Image generation returned an unsupported image format");
+  }
   return { bytes, mimeType };
 }
 
@@ -192,6 +188,8 @@ export async function generateImage(
   if (!image?.data) throw finalError("Image generation returned no image");
   const bytes = Buffer.from(image.data, "base64");
   const mimeType = detectImageMimeType(bytes);
-  if (mimeType !== image.mimeType) throw finalError("Image generation returned an invalid image");
+  if (!mimeType || mimeType === "image/gif" || mimeType !== image.mimeType) {
+    throw finalError("Image generation returned an invalid image");
+  }
   return { bytes, mimeType };
 }
