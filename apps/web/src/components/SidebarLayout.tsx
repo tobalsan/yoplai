@@ -1,10 +1,26 @@
 import { useHref, useResolvedPath } from "@solidjs/router";
-import { For, Show, createContext, useContext, type Accessor, type JSX } from "solid-js";
+import { For, Show, createContext, onCleanup, onMount, useContext, type Accessor, type JSX } from "solid-js";
+import { createScrollReveal } from "../lib/scroll-reveal";
 import "./SidebarLayout.css";
 
-/** The panel of one section's sidebar: a landmark named after the section. */
+/** The panel of one section's sidebar: a landmark named after the section. Its scrollbar shows only while it scrolls. */
 export function SidebarNav(props: { label: string; class?: string; children: JSX.Element }) {
-  return <nav class={props.class ? `sidebar-nav ${props.class}` : "sidebar-nav"} aria-label={props.label}>{props.children}</nav>;
+  const reveal = createScrollReveal();
+  let nav!: HTMLElement;
+  // A classic (always-on) scrollbar reserves a gutter; the CSS takes it out of the right padding so both sides match.
+  onMount(() => {
+    const measure = () => {
+      const border = parseFloat(getComputedStyle(nav).borderRightWidth) || 0;
+      nav.style.setProperty("--sidebar-nav-gutter", `${Math.max(0, nav.offsetWidth - nav.clientWidth - border)}px`);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(nav);
+    onCleanup(() => observer.disconnect());
+  });
+  return <nav ref={nav} class={props.class ? `sidebar-nav ${props.class}` : "sidebar-nav"} classList={{ scrolling: reveal.scrolling() }}
+    aria-label={props.label} onScroll={reveal.onScroll}>{props.children}</nav>;
 }
 
 export function SidebarHeader(props: {

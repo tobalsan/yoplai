@@ -7,7 +7,21 @@
   overflow-y: auto;
   background: var(--bg-surface);
   border-right: 1px solid var(--border-default);
+  /* Scrollbar hidden until the sidebar scrolls, like the chat history list (createScrollReveal).
+     A classic scrollbar's gutter is always reserved and comes out of the right padding (SidebarNav measures it). */
+  padding-right: max(0px, calc(10px - var(--sidebar-nav-gutter, 0px)));
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  transition: scrollbar-color 300ms ease;
 }
+
+.sidebar-nav.scrolling {
+  scrollbar-color: var(--border-default) transparent;
+}
+
+/* scrollbar-color inherits; scrollers inside the sidebar keep their own. */
+:where(.sidebar-nav > *) { scrollbar-color: auto; }
 
 .sidebar-header {
   display: flex;

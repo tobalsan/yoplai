@@ -9,6 +9,7 @@ import { SidebarCurrentSection } from "./SidebarLayout";
 import { sectionForPath, sectionHome, type SectionId } from "../lib/sections";
 import { AccountTeamsProvider } from "../lib/account-teams";
 import { stripBase } from "../lib/path";
+import { createScrollReveal } from "../lib/scroll-reveal";
 import {
   sidebarCollapsed,
   setSidebarCollapsedPersistent,
@@ -69,6 +70,7 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
   const [isMobile, setIsMobile] = createSignal(false);
   const [retainDrawer, setRetainDrawer] = createSignal(false);
   let main!: HTMLDivElement;
+  const mainReveal = createScrollReveal();
 
   // The section decides which sidebar the host shows. A section without one gets a full-width page.
   const section = () => sectionForPath(stripBase(activeLocation().pathname));
@@ -337,7 +339,7 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
         <Show when={isMobile() && !sidebarCollapsed() && !zenMode()}>
           <div class="sidebar-scrim" aria-hidden="true" onClick={closeDrawer} />
         </Show>
-        <div class="left-nav-main" ref={main}>{props.children}</div>
+        <div class="left-nav-main" classList={{ scrolling: mainReveal.scrolling() }} ref={main} onScroll={mainReveal.onScroll}>{props.children}</div>
       </div>
       <style>{`
         .left-nav-shell {
@@ -455,7 +457,16 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
           min-height: 0;
           overflow-x: hidden;
           overflow-y: auto;
+          /* Scrollbar hidden until the page scrolls, like the chat history list (createScrollReveal). */
+          scrollbar-width: thin;
+          scrollbar-color: transparent transparent;
+          transition: scrollbar-color 300ms ease;
         }
+        .left-nav-main.scrolling {
+          scrollbar-color: var(--border-default) transparent;
+        }
+        /* scrollbar-color inherits; scrollers inside the page keep their own. */
+        :where(.left-nav-main > *) { scrollbar-color: auto; }
         .navigation-progress {
           position: fixed;
           inset: 0 0 auto;

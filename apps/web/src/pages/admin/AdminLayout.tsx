@@ -1,4 +1,5 @@
 import { Show, type JSX } from "solid-js";
+import { createScrollReveal } from "../../lib/scroll-reveal";
 
 export default function AdminLayout(props: {
   title: string;
@@ -6,9 +7,10 @@ export default function AdminLayout(props: {
   description?: string;
   children?: JSX.Element;
 }) {
+  const reveal = createScrollReveal();
   return (
     <>
-      <section class={`admin-page ${props.class ?? ""}`}>
+      <section class={`admin-page ${props.class ?? ""}`} classList={{ scrolling: reveal.scrolling() }} onScroll={reveal.onScroll}>
         <header class="admin-page-header">
           <div>
             <h1>{props.title}</h1>
@@ -22,10 +24,18 @@ export default function AdminLayout(props: {
           height: 100%;
           overflow: auto;
           padding: 28px;
+          /* Scrollbar hidden until the page scrolls, like the chat history list (createScrollReveal). */
+          scrollbar-width: thin;
+          scrollbar-color: transparent transparent;
+          transition: scrollbar-color 300ms ease;
           background:
             radial-gradient(circle at top right, color-mix(in srgb, var(--accent) 10%, transparent), transparent 24%),
             var(--bg-primary);
         }
+
+        .admin-page.scrolling { scrollbar-color: var(--border-default) transparent; }
+        /* scrollbar-color inherits; scrollers inside the page keep their own. */
+        :where(.admin-page > *) { scrollbar-color: auto; }
 
         .admin-page-header {
           display: flex;
