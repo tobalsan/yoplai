@@ -62,7 +62,7 @@ export async function admitSlackSender(
       if (reason === "lookup_failed") entries.delete(user);
       else entry.expiresAt = Date.now() + CACHE_MS;
       if (!reason) return { ok: true };
-      getSlackContext().logger.warn(`${logPrefix} Slack sender refused`, { user, reason });
+      getSlackContext().logger?.warn(`${logPrefix} Slack sender refused`, { user, reason });
       return { ok: false, reason };
     }),
   };

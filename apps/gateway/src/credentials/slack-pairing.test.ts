@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({
   handler: undefined as ((args: { message: Record<string, unknown>; client: unknown }) => Promise<void>) | undefined,
   client: {
     auth: { test: vi.fn(async () => ({ user_id: "Ubot", team_id: "T1" })) },
+    users: { info: vi.fn(async () => ({ ok: true, user: { team_id: "T1" } })) },
     chat: { postMessage: vi.fn(async () => ({ ts: "reply" })), postEphemeral: vi.fn(), update: vi.fn(), delete: vi.fn() },
     reactions: { add: vi.fn(), remove: vi.fn() },
     conversations: { info: vi.fn(async () => ({ channel: { name: "shared" } })), history: vi.fn(async () => ({ messages: [] })) },
@@ -74,6 +75,9 @@ it("resolves real pairings to each sender's personal credentials in one thread, 
   });
   try {
     await bot?.start();
+    state.client.users.info.mockRejectedValueOnce(new Error("Slack unavailable"));
+    await send("UA", "2.0");
+    expect(selected).toEqual([]);
     await send("UA", "2.1");
     for (const [slackUser, id] of [["UA", "alice"], ["UB", "bob"]]) {
       const link = await service.issue("T1", slackUser, { users: { info } });
