@@ -1,5 +1,8 @@
-import { For, Show, type JSX } from "solid-js";
+import { createMemo, For, Show, type JSX } from "solid-js";
 import type { WsDeviceApprovalRequest } from "@mage/shared";
+import { Button } from "../ui/Button";
+import { Icon, type IconName } from "../ui/Icon";
+import { ThreadWorking } from "./ThreadWorking";
 import type { DeviceApprovalItem } from "./createChatSession";
 
 type ApprovalArguments = { command?: unknown; path?: unknown; content?: unknown; edits?: unknown };
@@ -27,26 +30,22 @@ function text(value: unknown): string {
   }
 }
 
-const ACTIONS: Record<string, string> = {
-  device_bash: "run a command",
-  device_write: "write a file",
-  device_edit: "edit a file",
-  device_read: "read a file",
-};
-
-function title(request: WsDeviceApprovalRequest): string {
-  return `A remote agent wants to ${ACTIONS[request.tool] ?? "use a tool"} on this device`;
-}
+const ACTIONS = new Map<string, { action: string; icon: IconName }>([
+  ["device_bash", { action: "run a command", icon: "terminal" }],
+  ["device_write", { action: "write a file", icon: "pencil" }],
+  ["device_edit", { action: "edit a file", icon: "pencil" }],
+  ["device_read", { action: "read a file", icon: "file-text" }],
+]);
 
 function argumentsOf(request: WsDeviceApprovalRequest): ApprovalArguments {
   return request.arguments && typeof request.arguments === "object" ? (request.arguments as ApprovalArguments) : {};
 }
 
-function Block(props: { label: string; value: unknown; limited: boolean }): JSX.Element {
+function Block(props: { label?: string; value: unknown; limited: boolean }): JSX.Element {
   const shown = () => text(props.value);
   return (
     <div class="device-approval-block">
-      <div class="device-approval-label">{props.label}</div>
+      <Show when={props.label}><div class="device-approval-label">{props.label}</div></Show>
       <pre class="device-approval-text">{shown()}</pre>
       <Show when={props.limited && shown().includes(CUT_MARK)}>
         <p class="device-approval-warning">This card does not show all of the text. The call uses the full text.</p>
@@ -57,9 +56,17 @@ function Block(props: { label: string; value: unknown; limited: boolean }): JSX.
 
 function Detail(props: { request: WsDeviceApprovalRequest }): JSX.Element {
   const args = () => argumentsOf(props.request);
+  const command = () => (
+    <>
+      <Block value={args().command} limited={false} />
+      <Show when={typeof props.request.cwd === "string" && props.request.cwd !== ""}>
+        <p class="device-approval-cwd">in <code>{escapeHidden(props.request.cwd)}</code></p>
+      </Show>
+    </>
+  );
   return (
-    <Show when={props.request.tool !== "device_bash"} fallback={<Block label="Command" value={args().command} limited={false} />}>
-      <Block label="Path" value={args().path} limited={true} />
+    <Show when={props.request.tool !== "device_bash"} fallback={command()}>
+      <Block value={args().path} limited={true} />
       <Show when={args().content !== undefined}>
         <Block label="Content" value={args().content} limited={true} />
       </Show>
@@ -76,41 +83,58 @@ export function DeviceApprovalCards(props: {
   items: DeviceApprovalItem[];
   connectionLost: boolean;
   onAnswer: (approvalId: string, approve: boolean) => void;
+  onChangeAccess: () => void;
 }) {
+  const waiting = createMemo(() => props.items.filter((item) => item.state !== "timeout"));
   return (
-    <For each={props.items}>
-      {(item) => (
-        <Show when={item.state !== "timeout"} fallback={<p role="status" class="device-approval-timeout">A device call got no answer in time.</p>}>
-          <section class="device-approval" aria-label={title(item.request)}>
-            <strong>{title(item.request)}</strong>
-            <div class="device-approval-agent">
-              Agent: <span>{escapeHidden(props.agentName)}</span>
-            </div>
-            <Detail request={item.request} />
-            <Show when={props.connectionLost}>
-              <p class="device-approval-warning">The connection is lost. You cannot answer until it returns.</p>
-            </Show>
-            <div class="device-approval-actions">
-              <button
-                type="button"
-                class="device-button primary"
-                disabled={item.state === "answered" || props.connectionLost}
-                onClick={() => props.onAnswer(item.request.approvalId, true)}
-              >
-                Approve
-              </button>
-              <button
-                type="button"
-                class="device-button"
-                disabled={item.state === "answered" || props.connectionLost}
-                onClick={() => props.onAnswer(item.request.approvalId, false)}
-              >
-                Refuse
-              </button>
-            </div>
-          </section>
+    <Show when={props.items.length}>
+      <div class="device-approvals">
+        <For each={props.items.filter((item) => item.state === "timeout")}>
+          {() => <p role="status" class="device-approval-timeout">A device call got no answer in time.</p>}
+        </For>
+        <Show when={waiting().length}>
+          <div class="device-approval-waiting" role="status">
+            <ThreadWorking decorative />
+            <span>Waiting for your OK…</span>
+          </div>
         </Show>
-      )}
-    </For>
+        <For each={waiting()}>
+          {(item) => {
+            const tool = ACTIONS.get(item.request.tool);
+            const title = () => `${escapeHidden(props.agentName)} wants to ${tool?.action ?? "use a tool"} on this Mac`;
+            return (
+              <section class="device-approval" role="group" aria-label={title()}>
+                <div class="device-approval-title">
+                  <Icon name={tool?.icon ?? "terminal"} aria-hidden="true" />
+                  <span>{title()}</span>
+                </div>
+                <Detail request={item.request} />
+                <Show when={props.connectionLost}>
+                  <p class="device-approval-warning">The connection is lost. You cannot answer until it returns.</p>
+                </Show>
+                <div class="device-approval-actions">
+                  <Button
+                    data-device-approval-action="allow"
+                    disabled={item.state === "answered" || props.connectionLost}
+                    onClick={() => props.onAnswer(item.request.approvalId, true)}
+                  >
+                    Allow
+                  </Button>
+                  <Button
+                    disabled={item.state === "answered" || props.connectionLost}
+                    onClick={() => props.onAnswer(item.request.approvalId, false)}
+                  >
+                    Refuse
+                  </Button>
+                  <Button data-device-approval-action="access" variant="ghost" onClick={props.onChangeAccess}>
+                    Change access
+                  </Button>
+                </div>
+              </section>
+            );
+          }}
+        </For>
+      </div>
+    </Show>
   );
 }

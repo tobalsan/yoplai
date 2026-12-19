@@ -19,6 +19,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 - Refreshed direct-chat message styling with channel attribution, recent day labels, visible reply actions, and smaller image previews.
 - Redraw chat and room composers, show what Send does during an agent run, and move model repair beside the draft.
+- Device approval cards show the command’s working folder, indicate when the linked agent is waiting, and open the chat’s device access controls.
 
 - Durable conversation tabs and the Threads menu follow the Mage design, with Nova on each conversation that has a live agent run.
 - **⚠ BREAKING**: A `theme.css` that sets `--accent` to restyle primary should rename it to `--primary`; `--accent` now sets the orange brand accent.

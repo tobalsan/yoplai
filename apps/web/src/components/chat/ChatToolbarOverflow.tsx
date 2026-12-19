@@ -1,7 +1,7 @@
-import { createEffect, createSignal, createUniqueId, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { createEffect, createSignal, createUniqueId, on, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { Icon } from "../ui/Icon";
 
-export function ChatToolbarOverflow(props: { children: JSX.Element }) {
+export function ChatToolbarOverflow(props: { children: JSX.Element; openRequest: number }) {
   const [compact, setCompact] = createSignal(false);
   const [open, setOpen] = createSignal(false);
   const id = createUniqueId();
@@ -20,6 +20,10 @@ export function ChatToolbarOverflow(props: { children: JSX.Element }) {
     observer.observe(toolbar);
     onCleanup(() => observer.disconnect());
   });
+
+  createEffect(on(() => props.openRequest, () => {
+    if (compact()) setOpen(true);
+  }, { defer: true }));
 
   createEffect(() => {
     if (!open()) return;
