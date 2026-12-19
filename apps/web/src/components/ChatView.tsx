@@ -1,3 +1,5 @@
+import { createAgentJobs } from "./chat/agent-jobs";
+import { JobsPanel } from "./chat/JobsPanel";
 import { createAgentExtensions } from "./chat/agent-extensions";
 import { ExtensionsPanel } from "./chat/ExtensionsPanel";
 import { useRequester } from "../lib/requester";
@@ -389,7 +391,23 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
     content: () => <ExtensionsPanel agentName={agent.latest?.name ?? "the agent"} extensions={extensions}
       hasPanel={(id) => panels.panels().some((panel) => panel.id === id)} openPanel={panels.open} />,
   };
-  const panels = createPanelHost(() => shell() ? [extensionsPanel, memoryPanel] : [extensionsPanel], "agent-chat");
+  const jobsAgentId = createMemo(() => extensionsRequester().isExtensionEnabled("scheduler") ? extensionsAgent()?.id : undefined);
+  const jobs = createAgentJobs(jobsAgentId, extensionsGateway, extensionsRequester, () => panels.isOpen("jobs"));
+  const jobsPanel: PanelDefinition = {
+    id: "jobs",
+    label: "Jobs",
+    title: () => "Jobs",
+    icon: () => <Icon name="calendar-clock" aria-hidden="true" />,
+    detail: jobs.nextHint,
+    attention: jobs.attention,
+    onOpen: jobs.refresh,
+    content: () => <JobsPanel agentName={agent.latest?.name ?? "the agent"} state={jobs} />,
+  };
+  const panels = createPanelHost(() => [
+    extensionsPanel,
+    ...(jobsAgentId() ? [jobsPanel] : []),
+    ...(shell() ? [memoryPanel] : []),
+  ], "agent-chat");
   useBeforeLeave((event) => {
     if (event.defaultPrevented) return;
     if (settingsOpen() && settingsSaving()) { event.preventDefault(); return; }
@@ -550,6 +568,12 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
     const stop = thread ? undefined : subscribeToFeed(agentId, FEED_PAGE_SIZE, (frame) => {
       feed.onFrame(frame);
       if (frame.type === "feed_snapshot") void subagents.refresh();
+      if (agentId === jobsAgentId()) {
+        const items = frame.type === "feed_snapshot" ? frame.items : frame.type === "feed_delta" ? frame.upsert : [];
+        for (const item of items) {
+          if (item.role === "event" && item.kind === "background" && item.surface === "job") jobs.noteJobEvent(item.run);
+        }
+      }
     }, feed.disconnected, () => {
       threads.refresh();
       void subagents.refresh();

@@ -2,7 +2,7 @@ import type { ScheduleAlert, ScheduleJob as StoredScheduleJob, ScheduleRun, Sche
 import { API_BASE, apiFetch } from "./core";
 import { gatewayApiPath, type GatewayName } from "./gateway";
 
-export type ScheduleJob = StoredScheduleJob & { createdByDisplayName?: string; ownerDisplayName?: string; state?: { runningForMs?: number } };
+export type ScheduleJob = StoredScheduleJob & { createdByDisplayName?: string; ownerDisplayName?: string; state?: { nextRunAtMs?: number; lastStatus?: "ok" | "error"; lastRunAtMs?: number; runningForMs?: number } };
 
 export async function fetchScheduleAlerts(gateway?: GatewayName): Promise<ScheduleAlert[]> {
   const controller = new AbortController();

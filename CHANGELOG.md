@@ -13,6 +13,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 - Added an Artifacts API for browsing shared files and app views across agents, rooms, and linked gateways.
 - View and switch agent extensions from chat, with an alert when a connection needs attention.
+- View and manage an agent’s scheduled jobs from chat, with recent runs and an alert when the latest run fails.
 
 - Durable chat and room traces show tool timing and short CLI tool output previews.
 

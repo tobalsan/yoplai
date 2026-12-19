@@ -3050,6 +3050,96 @@ describe("ChatView abort handling", () => {
     dispose();
   });
 
+  it("opens and closes Jobs in a classic chat with the scheduler enabled", async () => {
+    const caps = { version: 2, agents: ["agent-1"], multiUser: false, extensions: { scheduler: true } };
+    setCapabilitiesForTests(caps);
+    fetchCapabilitiesMock.mockResolvedValue(caps);
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).startsWith("/api/schedules?agent=")) return Response.json([{
+        id: "bank", name: "Bank sync", schedule: { cron: "0 7 * * 1,4" }, payload: {},
+        state: { lastStatus: "error", nextRunAtMs: Date.now() + 86_400_000 },
+      }]);
+      return Response.json({});
+    }));
+    const { container, dispose } = renderView();
+    try {
+      await waitFor(() => getByRole(container, "button", { name: "Jobs, needs attention" }));
+      const jobs = getByRole(container, "button", { name: "Jobs, needs attention" });
+      jobs.click();
+      const panel = getByRole(container, "region", { name: "Jobs" });
+      expect(jobs.getAttribute("aria-pressed")).toBe("true");
+      expect(getByText(panel, "1 job")).toBeTruthy();
+      expect(getByText(panel, "Bank sync")).toBeTruthy();
+      expect(getByText(panel, /Monday and Thursday at .* · next /)).toBeTruthy();
+      jobs.click();
+      expect(queryByRole(container, "region", { name: "Jobs" })).toBeNull();
+    } finally {
+      dispose();
+    }
+  });
+
+  it("settles a Durable job event after the ledger has caught up with the scheduler", async () => {
+    const caps = { version: 2, agents: ["agent-1"], multiUser: false, extensions: { scheduler: true }, enableCronMonitoring: true };
+    setCapabilitiesForTests(caps);
+    fetchCapabilitiesMock.mockResolvedValue(caps);
+    fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Ledger", durable: true });
+    const socket = installFeedSocket();
+    const seen: string[] = [];
+    let phase = "before";
+    const startedAt = "2025-12-01T07:00:00Z";
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith("/api/schedules?agent=")) {
+        seen.push("jobs:" + phase);
+        return Response.json([{ id: "bank", name: "Bank sync", schedule: { cron: "0 7 * * 1,4" }, payload: {},
+          state: phase === "running" ? { runningForMs: 200 } : phase === "quiet" ? { lastStatus: "ok" } : {} }]);
+      }
+      if (url === "/api/schedules/agent-1/bank/runs") {
+        seen.push("runs:" + phase);
+        return Response.json({ runs: phase === "before" ? [] : [{
+          id: "run", startedAt, status: phase === "saved" || phase === "quiet" ? "error" : "running", error: "Bank unavailable",
+        }] });
+      }
+      if (url.includes("/feed?")) return Response.json(feedWindow([feedMessage(1)]));
+      return Response.json({});
+    }));
+    const { container, dispose } = await renderDurableView();
+    try {
+      await waitFor(() => expect(seen).toContain("runs:before"));
+      expect(getByRole(container, "button", { name: "Jobs" })).toBeTruthy();
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      phase = "running";
+      socket().frame({ type: "feed_snapshot", agentId: "agent-1", seq: 1, hasBefore: false, live: null, items: [{
+        id: "digest", role: "event", kind: "background", surface: "job", name: "Bank sync",
+        text: "Sample bank check", timestamp: 1, status: "done", run: "job:bank:one",
+      }] });
+      await waitFor(() => expect(seen).toContain("runs:running"));
+      phase = "gap";
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(seen).toContain("runs:gap");
+      expect(queryByRole(container, "button", { name: "Jobs, needs attention" })).toBeNull();
+      phase = "saved";
+      await vi.advanceTimersByTimeAsync(2_000);
+      const button = getByRole(container, "button", { name: "Jobs, needs attention" });
+      expect(queryByRole(container, "region", { name: "Jobs" })).toBeNull();
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(seen.filter((read) => read === "runs:saved")).toHaveLength(1);
+      button.click();
+      await waitFor(() => expect(queryByText(container, "Bank unavailable")).toBeTruthy());
+      // The scheduler remembers a later quiet success that has no saved run.
+      phase = "quiet";
+      socket().frame({ type: "feed_delta", agentId: "agent-1", seq: 2, hasBefore: false, live: null, upsert: [{
+        id: "quiet", role: "event", kind: "background", surface: "job", name: "Bank sync",
+        text: "Sample bank check", timestamp: 2, status: "done", run: "job:bank:two",
+      }] });
+      await waitFor(() => expect(queryByRole(container, "button", { name: "Jobs" })).toBeTruthy());
+      expect(queryByText(container, "Bank unavailable")).toBeTruthy();
+    } finally {
+      dispose();
+      vi.useRealTimers();
+    }
+  });
+
   it.each([
     { agentId: "cedar", gateway: undefined, enabled: true, durable: true, shell: true, phone: false },
     { agentId: "cedar@desk", gateway: "desk", enabled: true, durable: true, shell: true, phone: false },
@@ -3094,6 +3184,7 @@ describe("ChatView abort handling", () => {
         if (shell) await waitFor(() => expect(queryByRole(container, "tab", { name: /^Glaze/ })).not.toBeNull());
         expect(!!queryByRole(container, "tab", { name: "Main" })).toBe(shell);
         expect(!!queryByRole(container, "button", { name: "Memory" })).toBe(shell && !phone);
+        expect(queryByRole(container, "button", { name: /^Jobs/ })).toBeNull();
         const label = phone ? "Agent tools, needs attention" : "Extensions, needs attention";
         await waitFor(() => expect(queryByRole(container, "button", { name: label })).toBeTruthy());
         const expectedCatalog = gateway
