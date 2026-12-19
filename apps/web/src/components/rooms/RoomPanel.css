@@ -80,6 +80,7 @@
 
 .room-panel-fi { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: var(--r-md); background: var(--sunken); color: var(--ink-muted); }
 .room-panel-fi .lucide { width: 16px; height: 16px; }
+.room-panel-file .room-panel-copy { row-gap: 8px; }
 .room-panel-file-open { padding: 0; border: 0; background: none; text-align: left; cursor: pointer; }
 .room-panel-file-open:hover { text-decoration: underline; text-underline-offset: 3px; }
 .room-panel-drop { position: relative; border-radius: var(--r-md); }

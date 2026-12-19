@@ -25,8 +25,20 @@ import { RoomAgentAvatar, RoomPersonAvatar } from "./RoomAgentAvatar";
 import { Tooltip } from "../ui/Tooltip";
 import { formatElapsed, type RoomRunSelection } from "./MentionPill";
 import { RoomFilePreview } from "./RoomFilePreview";
-import { fileTypeLabel, roomFileIcon } from "./roomFiles";
+import { fileExtension, fileTypeLabel, roomFileIcon } from "./roomFiles";
 import "./RoomPanel.css";
+
+function roomPanelFileIcon(file: ChatProjectFile) {
+  switch (fileExtension(file)) {
+    case "doc":
+    case "docx":
+      return "file-text";
+    case "md":
+      return "file";
+    default:
+      return roomFileIcon(file);
+  }
+}
 
 type TextSection = "instructions" | "notes";
 type RoomFileData = { items: ChatProjectFile[] };
@@ -455,7 +467,7 @@ export function RoomPanel(props: {
             <Show when={props.files}>
               <ul class="room-panel-list">
                 <For each={props.files?.items} fallback={<li class="room-panel-empty">No files yet.</li>}>{(file) => <li class="room-panel-file">
-                  <span class="room-panel-fi"><Icon name={roomFileIcon(file)} aria-hidden="true" /></span>
+                  <span class="room-panel-fi"><Icon name={roomPanelFileIcon(file)} aria-hidden="true" /></span>
                   <span class="room-panel-copy">
                     <button type="button" class="room-panel-nm room-panel-file-open" onClick={() => setPreviewing(file)}>{file.name}</button>
                     <span class="room-panel-desc">{[fileTypeLabel(file), formatFileSize(file.size)].filter(Boolean).join(" · ")}</span>
