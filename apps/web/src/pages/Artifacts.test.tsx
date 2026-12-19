@@ -27,6 +27,10 @@ it("keeps local artifacts reachable while a linked computer is down, then merges
   try {
     expect(getByRole(document.body, "status", { name: "Loading artifacts" })).toBeTruthy();
     await findByRole(document.body, "button", { name: "Preview Local report" });
+    const preview = getByRole(document.body, "region", { name: "Artifact preview" });
+    expect(getByRole(preview, "link", { name: "Show in sage's chat" })).toBeTruthy();
+    expect(queryByRole(document.body, "link", { name: "Download Local report" })).toBeNull();
+    expect(queryByRole(document.body, "button", { name: "Download Local report" })).toBeNull();
     const warning = await findByRole(document.body, "alert");
     expect(warning.textContent).toContain("Couldn't reach east");
     eastReady = true;
