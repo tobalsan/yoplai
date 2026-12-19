@@ -3,6 +3,7 @@
   --canvas: #f7f7f5;
   --surface: #ffffff;
   --raised: #ffffff;
+  --extension-logo-tile: var(--raised);
   --sunken: #f0f0ed;
   --hover: #f0f0ed;
   --selected: #e8e8e4;
@@ -112,6 +113,7 @@
   --canvas: #0b0b0b;
   --surface: #121212;
   --raised: #1a1a1a;
+  --extension-logo-tile: oklch(0.97 0.004 80);
   --sunken: #070707;
   --hover: #1f1f1f;
   --selected: #262626;

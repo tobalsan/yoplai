@@ -84,7 +84,7 @@ export function useRequester(gateway: Accessor<GatewayName>, linkRevision: Acces
       localClis: caps?.localClis === true,
       enableCronMonitoring: caps?.enableCronMonitoring === true,
       user: caps?.user,
-      isExtensionEnabled: (id) => caps?.extensions[id] === true,
+      isExtensionEnabled: (id) => caps?.extensions?.[id] === true,
       retry: () => batch(() => {
         setRemoteAttempts(gatewayKey(name), (old) => (old ?? 0) + 1);
         retryGatewayDiscovery();

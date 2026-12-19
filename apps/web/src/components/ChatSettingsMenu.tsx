@@ -14,6 +14,7 @@ import { MainAgentPicker } from "./MainAgentPicker";
 export function ChatSettingsMenu(props: {
   agentId: string;
   settingsAgentId?: string | null;
+  showSchedules?: boolean;
   sessionId?: string | null;
   projectId?: string;
   projectName?: string;
@@ -163,7 +164,20 @@ export function ChatSettingsMenu(props: {
             <Icon name="folder" /><span class="chat-settings-project">{name()}</span>
           </A>
         }</Show>
-        <Show when={props.settingsAgentId}>{(id) => <A role="menuitem" href={`/agents/${encodeURIComponent(id())}/edit`} state={{ backTo: `${location.pathname}${location.search}` }} onClick={() => setOpen(false)}><Icon name="settings" aria-hidden="true" />Extensions and schedules</A>}</Show>
+        <Show when={props.settingsAgentId}>{(id) => {
+          const edit = () => `/agents/${encodeURIComponent(id())}/edit`;
+          const backState = () => ({ backTo: location.pathname + location.search });
+          return <>
+            <A role="menuitem" href={edit()} state={backState()} onClick={() => setOpen(false)}>
+              <Icon name="settings" aria-hidden="true" />Edit agent
+            </A>
+            <Show when={props.showSchedules}>
+              <A role="menuitem" href={edit() + "?tab=schedules"} state={backState()} onClick={() => setOpen(false)}>
+                <Icon name="calendar-clock" aria-hidden="true" />Extensions and schedules
+              </A>
+            </Show>
+          </>;
+        }}</Show>
       </div>
     </div>
     <Show when={agents()}>{(choices) => <Portal>

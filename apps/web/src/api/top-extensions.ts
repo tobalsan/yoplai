@@ -15,8 +15,8 @@ export type AdminTopExtensions = TopExtensions & { candidates: TopExtensionCandi
 export const EMPTY_TOP_EXTENSIONS: TopExtensions = { extensions: [], mcp: [], system: { extensions: [], mcp: [] } };
 
 /** Global Top and system flags; any signed-in user may read them. */
-export async function fetchTopExtensions(gateway?: GatewayName): Promise<TopExtensions> {
-  const res = await fetch(gatewayApiPath(gateway, `${API_BASE}/top-extensions`));
+export async function fetchTopExtensions(gateway?: GatewayName, signal?: AbortSignal): Promise<TopExtensions> {
+  const res = await fetch(gatewayApiPath(gateway, `${API_BASE}/top-extensions`), signal && { signal });
   if (!res.ok) throw new Error("Failed to fetch top extensions");
   return res.json() as Promise<TopExtensions>;
 }

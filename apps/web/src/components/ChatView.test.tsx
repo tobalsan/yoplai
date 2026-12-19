@@ -285,8 +285,8 @@ function renderView() {
 async function openAgentSettingsHref(container: HTMLElement): Promise<string | null | undefined> {
   await waitFor(() => expect(queryByRole(container, "button", { name: "More" })).not.toBeNull());
   queryByRole(container, "button", { name: "More" })!.click();
-  await waitFor(() => expect(queryByRole(container, "menuitem", { name: "Extensions and schedules" })).not.toBeNull());
-  return queryByRole(container, "menuitem", { name: "Extensions and schedules" })?.getAttribute("href");
+  await waitFor(() => expect(queryByRole(container, "menuitem", { name: "Edit agent" })).not.toBeNull());
+  return queryByRole(container, "menuitem", { name: "Edit agent" })?.getAttribute("href");
 }
 
 describe("ChatView abort handling", () => {
@@ -1097,7 +1097,7 @@ describe("ChatView abort handling", () => {
     button.click();
     expect(queryByRole(container, "menu")).not.toBeNull();
     expect(queryByRole(container, "menuitem", { name: "Set as default agent" })).not.toBeNull();
-    expect(queryByRole(container, "menuitem", { name: "Extensions and schedules" })?.getAttribute("href")).toBe("/agents/agent-1/edit");
+    expect(queryByRole(container, "menuitem", { name: "Edit agent" })?.getAttribute("href")).toBe("/agents/agent-1/edit");
     fireEvent.keyDown(document, { key: "Escape" });
     expect(queryByRole(container, "menu")).toBeNull();
     button.click();
@@ -1932,7 +1932,7 @@ describe("ChatView abort handling", () => {
     const { container, dispose } = renderView();
     await waitFor(() => expect(queryByRole(container, "button", { name: "More" })).not.toBeNull());
     queryByRole(container, "button", { name: "More" })!.click();
-    await waitFor(() => expect(queryByRole(container, "menuitem", { name: "Extensions and schedules" })?.getAttribute("href")).toBe("/agents/pom%40ams/edit"));
+    await waitFor(() => expect(queryByRole(container, "menuitem", { name: "Edit agent" })?.getAttribute("href")).toBe("/agents/pom%40ams/edit"));
     dispose();
   });
 
@@ -2002,7 +2002,7 @@ describe("ChatView abort handling", () => {
     vi.useFakeTimers();
     try {
       queryByRole(container, "menuitem", { name: "Share link" })!.click();
-      expect(queryByRole(container, "menuitem", { name: "Extensions and schedules" })).not.toBeNull();
+      expect(queryByRole(container, "menuitem", { name: "Edit agent" })).not.toBeNull();
       const composer = queryByRole(container, "textbox") as HTMLTextAreaElement;
       composer.value = "A new request during sharing";
       fireEvent.input(composer);
@@ -3056,6 +3056,7 @@ describe("ChatView abort handling", () => {
     { agentId: "cedar@desk", gateway: "desk", enabled: false, durable: true, shell: false, phone: false },
     { agentId: "cedar@desk", gateway: "desk", enabled: true, durable: undefined, shell: false, phone: false },
     { agentId: "cedar@desk", gateway: "desk", enabled: true, durable: true, shell: true, phone: true },
+    { agentId: "cedar", gateway: undefined, enabled: false, durable: true, shell: false, phone: true },
   ])(
     "shows the expected shell for $agentId (device enabled=$enabled, agent durable=$durable, phone=$phone)",
     async ({ agentId, gateway, enabled, durable, shell, phone }) => {
@@ -3078,6 +3079,8 @@ describe("ChatView abort handling", () => {
         const path = String(input);
         if (path.endsWith("/me/durable-mode")) return Response.json({ enabled });
         if (path.includes("/feed?")) return Response.json(feedWindow([feedMessage(1)]));
+        if (path.endsWith("/extensions")) return Response.json({ extensions: [{ id: "atlas", displayName: "Atlas", enabled: true, oauth: { provider: "atlas", scopes: [] } }] });
+        if (path.endsWith("/top-extensions")) return Response.json({ extensions: [], mcp: [], system: { extensions: [], mcp: [] } });
         if (path.endsWith("/memory")) return Response.json({ topics: [], plan: { goals: [], nextSteps: [], updatedAt: null }, gauge: { inputTokens: 0, ceilingTokens: null } });
         if (path.endsWith("/threads")) return Response.json([{ id: "glaze", title: "Glaze", closed: false, generation: 1, lastActivityAt: 2 }]);
         if (path.endsWith("/relay/device-links")) return Response.json([{ name: "desk", connected: true }]);
@@ -3091,15 +3094,29 @@ describe("ChatView abort handling", () => {
         if (shell) await waitFor(() => expect(queryByRole(container, "tab", { name: /^Glaze/ })).not.toBeNull());
         expect(!!queryByRole(container, "tab", { name: "Main" })).toBe(shell);
         expect(!!queryByRole(container, "button", { name: "Memory" })).toBe(shell && !phone);
-        expect(!!queryByRole(container, "button", { name: "Agent tools" })).toBe(shell && phone);
+        const label = phone ? "Agent tools, needs attention" : "Extensions, needs attention";
+        await waitFor(() => expect(queryByRole(container, "button", { name: label })).toBeTruthy());
+        const expectedCatalog = gateway
+          ? `/api/relay/gateways/${gateway}/api/agents/${encodeURIComponent(agentId)}/extensions`
+          : `/api/agents/${encodeURIComponent(agentId)}/extensions`;
+        expect(fetchMock).toHaveBeenCalledWith(expectedCatalog, expect.anything());
+        const extensions = getByRole(container, "button", { name: label });
+        expect(extensions.getAttribute("aria-pressed")).toBe("false");
+        extensions.click();
+        expect(getByRole(container, "region", { name: "Extensions" })).toBeTruthy();
+        expect(extensions.getAttribute("aria-pressed")).toBe("true");
+        extensions.click();
+        expect(queryByRole(container, "region", { name: "Extensions" })).toBeNull();
         const more = getByRole(container, "button", { name: "More" });
         more.click();
         expect(!!queryByRole(container, "menuitem", { name: "New chat" })).toBe(!shell);
         more.click();
-        if (phone) {
-          const tools = getByRole(container, "button", { name: "Agent tools" });
+        if (phone && shell) {
+          const tools = extensions;
           tools.click();
           expect(tools.getAttribute("aria-pressed")).toBe("true");
+          expect(getByRole(container, "tab", { name: /Extensions/, selected: true })).toBeTruthy();
+          getByRole(container, "tab", { name: "Memory" }).click();
           expect(getByRole(container, "tab", { name: "Memory", selected: true })).toBeTruthy();
           tools.click();
           expect(tools.getAttribute("aria-pressed")).toBe("false");
@@ -3122,7 +3139,7 @@ describe("ChatView abort handling", () => {
         }
         if (shell) {
           expect(fetchMock).toHaveBeenCalledWith(`/api/agents/${encodeURIComponent(agentId)}/feed?limit=50`, expect.anything());
-        } else {
+        } else if (gateway) {
           const callbacks = subscribeToSessionMock.mock.calls.at(-1)?.[2] as SubscriptionCallbacks;
           historyText = "Remote Main settled.";
           callbacks.onHistoryUpdated?.("thread:side");
