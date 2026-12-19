@@ -11,6 +11,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Added
 
+- Added an Artifacts API for browsing shared files and app views across agents, rooms, and linked gateways.
+
 - Durable chat and room traces show tool timing and short CLI tool output previews.
 
 ### Fixed

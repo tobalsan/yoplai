@@ -493,8 +493,8 @@ export class RoomStore {
     if (role) return { id, name: project.name, role, ownerUserId, archived: this.isArchived(id) };
   }
 
-  /** Lists the rooms the user can reach: the live ones, or only the archived ones with `archived`. */
-  async list(userId: string, { archived = false } = {}): Promise<RoomListItem[]> {
+  /** Resolves accessible room metadata without updating unread state or reading the room log. */
+  async listAccessibleRooms(userId: string, { archived = false } = {}): Promise<RoomSummary[]> {
     const rooms = this.open().prepare(`
       SELECT id, archivedAt FROM rooms
       WHERE hostPeer IS NULL AND archivedAt IS ${archived ? "NOT NULL" : "NULL"} AND (ownerUserId = ? OR id IN (SELECT roomId FROM room_members WHERE userId = ?)
@@ -503,6 +503,13 @@ export class RoomStore {
     `).all(userId, userId) as Array<Pick<Room, "id" | "archivedAt">>;
     const archivedAt = new Map(rooms.map((room) => [room.id, room.archivedAt]));
     const summaries = await Promise.all(rooms.map(({ id }) => this.resolve(id, userId)));
+    return summaries.flatMap((room) => room && this.mayAccess(room.id, userId)
+      ? [{ ...room, archivedAt: archivedAt.get(room.id) }] : []);
+  }
+
+  /** Lists the rooms the user can reach: the live ones, or only the archived ones with `archived`. */
+  async list(userId: string, options?: { archived?: boolean }): Promise<RoomListItem[]> {
+    const summaries = await this.listAccessibleRooms(userId, options);
     return summaries.flatMap((room) => {
       if (!room || !this.mayAccess(room.id, userId)) return [];
       const { id } = room;
@@ -518,8 +525,9 @@ export class RoomStore {
         SELECT 1 FROM room_log WHERE roomId = ? AND seq > ?
         AND (authorKind = 'agent' OR (authorKind = 'user' AND authorId != ?)) LIMIT 1
       `).get(id, state.readSeq, userId);
-      return [{ ...room, pinned: !!state.pinned, unread, working: this.runs.has(id) || this.threadWorking(id),
-        ...(archivedAt.get(id) != null && { archivedAt: archivedAt.get(id) as number }) }];
+      const { archivedAt, ...metadata } = room;
+      return [{ ...metadata, pinned: !!state.pinned, unread, working: this.runs.has(id) || this.threadWorking(id),
+        ...(archivedAt != null && { archivedAt }) }];
     });
   }
 

@@ -1195,6 +1195,12 @@ export class DurableHost {
     return describeThread(id, thread, items);
   }
 
+  async threadTitles(owner: string): Promise<ReadonlyMap<string, string>> {
+    const threads = await this.threadsFor(owner);
+    return new Map(Object.entries(threads).flatMap(([id, thread]) =>
+      thread.title ? [[threadRef(id), thread.title]] : []));
+  }
+
   async listThreads(owner: string) {
     if (!await this.mayReadFeed(owner, owner)) throw new ThreadError(404, "Agent not found");
     const threads = await this.threadsFor(owner);

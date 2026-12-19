@@ -793,6 +793,17 @@ and includes the archive flag when needed.
 An unsafe session ID returns 400. Missing or foreign sessions and agents
 unavailable in Durable mode return 404. Agent access denial returns 403.
 
+## Artifacts
+
+`GET /api/artifacts` lists captured agent files, external MCP App views, and accessible live room files newest first. Multi-user requests use the caller's own captures and current agent and room access. Dashboard and extension-frame views are excluded.
+
+- `agentId` limits the list to one accessible agent and skips room files.
+- `kind` accepts `file`, `app`, or `room-file`. `roomId` scopes the list to one accessible live room.
+- `q` matches title, filename, app server or tool, or a stored thread title, case-insensitively.
+- `limit` defaults to 50 and accepts 1 through 200. Pass `nextCursor` as `cursor` with the same filters to read the next page.
+
+The response contains `items`, matching `total` before pagination, `agentTotal` before kind, room, and search filters, and `nextCursor` (null on the last page). On a linked gateway use `/api/relay/gateways/:name/api/artifacts`.
+
 ## Rooms
 
 A room uses the owner's chat project ID. Create a room directly to list it

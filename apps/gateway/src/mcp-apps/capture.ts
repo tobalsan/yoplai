@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { ExtensionFrameViewSchema, isExtensionPageUrl, type Extension, type ExtensionAgentToolContext, type McpToolMetadata, type McpAppViewReference, type McpAppView, type McpAppFile } from "@mage/shared";
+import { ExtensionFrameViewSchema, McpAppFileSchema, type ArtifactItem, isExtensionPageUrl, type Extension, type ExtensionAgentToolContext, type McpToolMetadata, type McpAppViewReference, type McpAppView, type McpAppFile } from "@mage/shared";
 import { getUserHistoryDir } from "@mage/extension-multi-user/isolation";
 import { CONFIG_DIR } from "../config/index.js";
 import { logWarn } from "../logging.js";
@@ -18,6 +18,8 @@ export type McpAppRecord = {
   args: unknown;
   result: Record<string, unknown>;
   createdAt: number;
+  entryId?: string;
+  title?: string;
 };
 
 type RecordScope = { agentId: string; sessionId: string; ownerUserId?: string | null };
@@ -59,9 +61,22 @@ export function clearMcpAppViews(identity: CaptureIdentity): void {
 }
 
 function recordDirectory(scope: RecordScope): string | undefined {
-  if (![scope.agentId, scope.sessionId, ...(scope.ownerUserId ? [scope.ownerUserId] : [])]
-    .every(part => /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/.test(part))) return;
+  if (![scope.agentId, scope.sessionId, ...(scope.ownerUserId ? [scope.ownerUserId] : [])].every(safeScopePart)) return;
   return path.join(getUserHistoryDir(scope.ownerUserId ?? undefined, CONFIG_DIR), "mcp-apps", scope.agentId, scope.sessionId);
+}
+
+const safeScopePart = (part: string) => /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/.test(part);
+const recordName = (name: string) => /^[a-f0-9]{32,128}\.json$/.test(name);
+
+async function readRecord(dir: string, name: string, scope: RecordScope): Promise<McpAppRecord | undefined> {
+  try {
+    const record = JSON.parse(await fs.readFile(path.join(dir, name), "utf8")) as McpAppRecord;
+    if (record.recordId === name.slice(0, -5) && record.agentId === scope.agentId &&
+      record.sessionId === scope.sessionId && record.ownerUserId === (scope.ownerUserId ?? null) &&
+      typeof record.toolCallId === "string" && typeof record.server === "string" &&
+      typeof record.tool === "string" && typeof record.resourceUri === "string" &&
+      record.result && Array.isArray(record.result.content)) return record;
+  } catch { /* An incomplete or unreadable record cannot authorize a view. */ }
 }
 
 export async function readMcpAppRecord(scope: RecordScope, toolCallId: string): Promise<McpAppRecord | undefined> {
@@ -69,26 +84,16 @@ export async function readMcpAppRecord(scope: RecordScope, toolCallId: string): 
   if (!dir) return;
   const files = recordFiles.get(dir) ?? new Map<string, string>();
   recordFiles.set(dir, files);
-  const read = async (name: string): Promise<McpAppRecord | undefined> => {
-    try {
-      const record = JSON.parse(await fs.readFile(path.join(dir, name), "utf8")) as McpAppRecord;
-      if (record.recordId === name.slice(0, -5) && record.agentId === scope.agentId &&
-        record.sessionId === scope.sessionId && record.ownerUserId === (scope.ownerUserId ?? null) &&
-        typeof record.toolCallId === "string" && typeof record.server === "string" &&
-        typeof record.tool === "string" && typeof record.resourceUri === "string" &&
-        record.result && Array.isArray(record.result.content)) return record;
-    } catch { /* An incomplete or unreadable record cannot authorize a view. */ }
-  };
   const cached = files.get(toolCallId);
   if (cached) {
-    const record = await read(cached);
+    const record = await readRecord(dir, cached, scope);
     if (record?.toolCallId === toolCallId) return record;
     files.delete(toolCallId);
   }
   const names = await fs.readdir(dir).catch(() => []);
   for (const name of names) {
-    if (!/^[a-f0-9]{32,128}\.json$/.test(name)) continue;
-    const record = await read(name);
+    if (!recordName(name)) continue;
+    const record = await readRecord(dir, name, scope);
     if (!record) continue;
     files.set(record.toolCallId, name);
     if (record.toolCallId === toolCallId) return record;
@@ -100,7 +105,11 @@ export async function deleteMcpAppRecords(scope: RecordScope): Promise<void> {
   if (!dir) return;
   clearMcpAppViews({ agentId: scope.agentId, sessionId: scope.sessionId, sessionOwnerId: scope.ownerUserId ?? null });
   recordFiles.delete(dir);
-  await fs.rm(dir, { recursive: true, force: true });
+  try {
+    await fs.rm(dir, { recursive: true, force: true });
+  } finally {
+    artifactIndex.delete(scope.ownerUserId ?? undefined);
+  }
 }
 
 export async function captureMcpApp(
@@ -150,12 +159,13 @@ export async function captureMageView(context: CaptureContext, view: McpAppView,
   const record: McpAppRecord = {
     recordId: randomBytes(24).toString("hex"), agentId: context.agentId,
     sessionId: context.sessionId, ownerUserId, toolCallId: context.toolCallId,
-    ...view, args, result, createdAt: Date.now(),
+    ...view, args, result, createdAt: Date.now(), ...(extras.title ? { title: extras.title } : {}),
   };
   const dir = recordDirectory(record);
   if (!dir) return;
   const target = path.join(dir, `${record.recordId}.json`);
   const temporary = `${target}.tmp`;
+  let published = false;
   try {
     const serialized = JSON.stringify(record);
     if (Buffer.byteLength(serialized, "utf8") > 5 * 1024 * 1024) {
@@ -165,6 +175,7 @@ export async function captureMageView(context: CaptureContext, view: McpAppView,
     await fs.mkdir(dir, { recursive: true });
     await fs.writeFile(temporary, serialized, { mode: 0o600 });
     await fs.rename(temporary, target);
+    published = true;
     if (context.signal?.aborted) {
       await fs.rm(target, { force: true });
       return;
@@ -180,5 +191,54 @@ export async function captureMageView(context: CaptureContext, view: McpAppView,
   } catch {
     await fs.rm(temporary, { force: true }).catch(() => {});
     logWarn("[mcp-apps] capture unavailable", { agentId: record.agentId, sessionId: record.sessionId, toolCallId: record.toolCallId, outcome: "write_failed" });
+  } finally {
+    if (published) artifactIndex.delete(ownerUserId ?? undefined);
   }
+}
+
+type CapturedArtifact = Exclude<ArtifactItem, { kind: "room-file" }>;
+const artifactIndex = new Map<string | undefined, Promise<readonly CapturedArtifact[]>>();
+
+export async function listCapturedArtifacts(userId?: string): Promise<readonly CapturedArtifact[]> {
+  if (userId !== undefined && !safeScopePart(userId)) return [];
+  let pending = artifactIndex.get(userId);
+  if (!pending) {
+    pending = scanCapturedArtifacts(userId);
+    artifactIndex.set(userId, pending);
+  }
+  return pending;
+}
+
+async function scanCapturedArtifacts(userId?: string): Promise<CapturedArtifact[]> {
+  const root = path.join(getUserHistoryDir(userId, CONFIG_DIR), "mcp-apps");
+  const entries = (dir: string) => fs.readdir(dir, { withFileTypes: true }).catch(() => []);
+  const items: CapturedArtifact[] = [];
+  for (const agent of await entries(root)) {
+    if (!agent.isDirectory() || !safeScopePart(agent.name)) continue;
+    for (const session of await entries(path.join(root, agent.name))) {
+      if (!session.isDirectory() || !safeScopePart(session.name)) continue;
+      const dir = path.join(root, agent.name, session.name);
+      for (const file of await entries(dir)) {
+        if (!file.isFile() || !recordName(file.name)) continue;
+        const record = await readRecord(dir, file.name, { agentId: agent.name, sessionId: session.name, ownerUserId: userId });
+        const item = record && summarizeArtifact(record);
+        if (item) items.push(item);
+      }
+    }
+  }
+  return items;
+}
+
+function summarizeArtifact(record: McpAppRecord): CapturedArtifact | undefined {
+  const { recordId, agentId, sessionId, toolCallId, createdAt, resourceUri, server, tool, title, entryId } = record;
+  if (!Number.isFinite(createdAt) || resourceUri === mageDashboardView.resourceUri ||
+    resourceUri === mageExtensionFrameView.resourceUri) return;
+  const base = { id: recordId, recordId, agentId, sessionId, toolCallId, createdAt,
+    ...(typeof entryId === "string" ? { entryId } : {}) };
+  if (server === mageFileView.server && tool === mageFileView.tool && resourceUri === mageFileView.resourceUri) {
+    const file = McpAppFileSchema.safeParse(record.result.structuredContent);
+    if (!file.success) return;
+    return { ...base, ...file.data, kind: "file", title: file.data.title || file.data.filename };
+  }
+  return { ...base, kind: "app", server, tool, resourceUri, title: typeof title === "string" && title ? title : tool };
 }
