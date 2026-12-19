@@ -874,8 +874,8 @@ export function AgentSidebar(props: AgentSidebarProps) {
           container-type: size;
           width: 100%;
           height: 100%;
-          background: var(--bg-surface);
-          border-right: 1px solid var(--border-default);
+          background: var(--canvas);
+          border-right: 1px solid var(--line-control);
           display: flex;
           flex-direction: column;
           overflow: hidden;
