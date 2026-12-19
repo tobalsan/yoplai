@@ -16,13 +16,18 @@ export function fileExtension(file: ChatProjectFile) {
   return ext;
 }
 
+export function roomFileIcon(file: ChatProjectFile): IconName {
+  const ext = fileExtension(file);
+  return Object.hasOwn(fileIcons, ext) ? fileIcons[ext] ?? "file" : "file";
+}
+
 const fileKinds: Record<string, string> = {
   xlsx: "Spreadsheet", xls: "Spreadsheet", csv: "Spreadsheet", md: "Markdown", txt: "Text", docx: "Document", doc: "Document",
 };
 
 export function fileTypeLabel(file: ChatProjectFile) {
   const ext = fileExtension(file);
-  return fileKinds[ext] ?? (ext && ext.length <= 5 ? ext.toUpperCase() : "");
+  return Object.hasOwn(fileKinds, ext) ? fileKinds[ext]! : (ext && ext.length <= 5 ? ext.toUpperCase() : "");
 }
 
 export function fileMeta(file: ChatProjectFile) {

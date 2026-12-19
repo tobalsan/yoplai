@@ -189,10 +189,10 @@ export function CreateProjectModal(props: CreateProjectModalProps) {
           justify-content: center;
           gap: 8px;
           padding: 10px 12px;
-          border: 1px dashed var(--border-default);
+          border: 1px dashed var(--line-control);
           border-radius: 8px;
           background: transparent;
-          color: var(--text-secondary);
+          color: var(--ink-muted);
           font: inherit;
           font-size: 13px;
           cursor: pointer;
@@ -200,9 +200,9 @@ export function CreateProjectModal(props: CreateProjectModalProps) {
         }
         .create-project-dropzone:hover:not(:disabled),
         .create-project-dropzone--dragging {
-          background: var(--bg-raised);
-          border-color: var(--text-secondary);
-          color: var(--text-primary);
+          background: var(--hover);
+          border-color: var(--ink-muted);
+          color: var(--ink);
         }
         .create-project-dropzone:disabled { cursor: not-allowed; opacity: 0.5; }
         .create-project-file-list {
@@ -219,22 +219,22 @@ export function CreateProjectModal(props: CreateProjectModalProps) {
           gap: 6px;
           max-width: 100%;
           padding: 3px 4px 3px 10px;
-          border: 1px solid var(--border-default);
+          border: 1px solid var(--line-control);
           border-radius: 999px;
-          background: var(--bg-raised);
+          background: var(--hover);
           font-size: 12px;
-          color: var(--text-primary);
+          color: var(--ink);
         }
         .create-project-file-name {
           overflow: hidden;
           text-overflow: ellipsis;
           white-space: nowrap;
         }
-        .create-project-file-size { color: var(--text-secondary); white-space: nowrap; }
+        .create-project-file-size { color: var(--ink-muted); white-space: nowrap; }
         .create-project-file-remove {
           border: none;
           background: transparent;
-          color: var(--text-secondary);
+          color: var(--ink-muted);
           width: 20px;
           height: 20px;
           border-radius: 50%;
@@ -242,8 +242,8 @@ export function CreateProjectModal(props: CreateProjectModalProps) {
           transition: background 160ms ease, color 160ms ease;
         }
         .create-project-file-remove:hover:not(:disabled) {
-          background: var(--bg-overlay);
-          color: var(--text-primary);
+          background: var(--raised);
+          color: var(--ink);
         }
       `}</style>
     </Modal>

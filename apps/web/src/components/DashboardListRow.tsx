@@ -134,31 +134,31 @@ export function DashboardListActions(props: {
         </span>
       </Show>
       <style>{`
-        .dashboard-list-row { container-type: inline-size; border-bottom: 1px solid var(--border-subtle); }
+        .dashboard-list-row { container-type: inline-size; border-bottom: 1px solid var(--line); }
         .dashboard-list-row__grid { display: grid; grid-template-columns: minmax(0, 1fr) 112px auto; align-items: center; column-gap: 16px; row-gap: 6px; padding: 12px 0; }
         .dashboard-list-row__grid-single { grid-template-columns: minmax(0, 1fr) auto; }
         .dashboard-list-row__text { min-width: 0; }
-        .dashboard-list-row__text strong { display: block; font-weight: 600; color: var(--text-primary); overflow-wrap: anywhere; }
-        .dashboard-list-row__meta { display: block; margin-top: 2px; font-size: 12px; color: var(--text-secondary); }
+        .dashboard-list-row__text strong { display: block; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+        .dashboard-list-row__meta { display: block; margin-top: 2px; font-size: 12px; color: var(--ink-muted); }
         .dashboard-list-row__access { display: flex; }
-        .dashboard-access-pill { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border: 1px solid var(--border-default); border-radius: 999px; background: var(--bg-raised); color: var(--text-secondary); font-size: 11px; font-weight: 550; line-height: 1; white-space: nowrap; }
+        .dashboard-access-pill { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border: 1px solid var(--line-control); border-radius: 999px; background: var(--hover); color: var(--ink-muted); font-size: 11px; font-weight: 550; line-height: 1; white-space: nowrap; }
         .dashboard-access-pill .lucide { width: 10px; height: 10px; }
-        .dashboard-access-pill--shared { border-color: color-mix(in srgb, var(--primary) 35%, transparent); background: color-mix(in srgb, var(--primary) 12%, transparent); color: color-mix(in srgb, var(--primary) 75%, var(--text-primary)); }
+        .dashboard-access-pill--shared { border-color: color-mix(in srgb, var(--primary) 35%, transparent); background: color-mix(in srgb, var(--primary) 12%, transparent); color: color-mix(in srgb, var(--primary) 75%, var(--ink)); }
         .dashboard-list-row__actions { display: flex; align-items: center; gap: 4px; }
         .dashboard-slot { display: flex; }
         .dashboard-slot--open, .dashboard-slot--chat { width: 72px; }
         .dashboard-slot--copy { width: 100px; }
         .dashboard-slot--manage { width: 140px; }
         .dashboard-slot--delete { width: 80px; }
-        .dashboard-action { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--text-secondary); font: inherit; font-size: 13px; text-decoration: none; white-space: nowrap; cursor: pointer; }
+        .dashboard-action { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-muted); font: inherit; font-size: 13px; text-decoration: none; white-space: nowrap; cursor: pointer; }
         .dashboard-action .lucide { width: 12px; height: 12px; }
-        .dashboard-action:hover { background: var(--bg-raised); color: var(--text-primary); }
+        .dashboard-action:hover { background: var(--hover); color: var(--ink); }
         .dashboard-action:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-        .dashboard-action--danger { color: var(--color-danger, #dc2626); }
-        .dashboard-action--danger:hover { color: var(--color-danger, #dc2626); background: color-mix(in srgb, var(--color-danger, #dc2626) 12%, transparent); }
+        .dashboard-action--danger { color: var(--danger); }
+        .dashboard-action--danger:hover { color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); }
         .dashboard-action--pin { justify-content: center; width: 40px; height: 40px; padding: 0; }
-        .dashboard-action--pin[aria-pressed="true"] { color: var(--primary); background: var(--primary-bg, rgba(59, 130, 246, 0.14)); }
-        .dashboard-action--pin:active:not(:disabled) { background: var(--bg-raised); }
+        .dashboard-action--pin[aria-pressed="true"] { color: var(--primary); background: var(--primary-bg); }
+        .dashboard-action--pin:active:not(:disabled) { background: var(--hover); }
         .dashboard-action--pin:disabled { opacity: 0.5; cursor: wait; }
         @container (max-width: 640px) {
           .dashboard-list-row__grid { grid-template-columns: minmax(0, 1fr) auto; }

@@ -24,7 +24,7 @@
   align-items: center;
   gap: 7px;
   margin: 0 0 8px;
-  color: var(--text-tertiary);
+  color: var(--ink-faint);
   font-size: 13px;
   font-weight: 500;
 }
@@ -36,7 +36,7 @@
 @media (max-width: 768px) {
   .settings-frame:has(> .settings-list-page) {
     min-height: 100%;
-    background: var(--bg-surface);
+    background: var(--surface);
   }
 
   .settings-frame-head,
@@ -53,7 +53,7 @@
     min-height: 44px;
     margin: 0 0 8px -6px;
     padding: 0 6px;
-    color: var(--text-secondary);
+    color: var(--ink-muted);
     font-size: 16px;
     text-decoration: none;
   }

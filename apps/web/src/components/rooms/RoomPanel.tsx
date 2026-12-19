@@ -20,7 +20,7 @@ import { ActionMenu as Menu, createMenuDismiss } from "../ui/ActionMenu";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { RoomAgentAvatar, RoomPersonAvatar } from "./RoomAgentAvatar";
 import { RoomFilePreview } from "./RoomFilePreview";
-import { fileExtension, fileIcons, fileMeta } from "./roomFiles";
+import { fileMeta, roomFileIcon } from "./roomFiles";
 import "./RoomPanel.css";
 
 type TextSection = "instructions" | "notes";
@@ -406,7 +406,7 @@ export function RoomPanel(props: {
             <Show when={props.files}>
               <ul class="room-panel-list">
                 <For each={props.files?.items} fallback={<li class="room-panel-empty">No files yet.</li>}>{(file) => <li class="room-panel-file">
-                  <span class="room-panel-fi"><Icon name={fileIcons[fileExtension(file)] ?? "file"} aria-hidden="true" /></span>
+                  <span class="room-panel-fi"><Icon name={roomFileIcon(file)} aria-hidden="true" /></span>
                   <span class="room-panel-copy">
                     <button type="button" class="room-panel-nm room-panel-file-open" onClick={() => setPreviewing(file)}>{file.name}</button>
                     <span class="room-panel-desc">{fileMeta(file)}</span>

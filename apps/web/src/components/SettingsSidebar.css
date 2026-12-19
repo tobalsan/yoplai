@@ -7,7 +7,7 @@
 }
 
 .settings-sidebar .sidebar-group-aside .lucide {
-  color: var(--ink-faint, var(--text-tertiary));
+  color: var(--ink-faint);
   width: 10px; height: 10px;
 }
 
@@ -17,7 +17,7 @@
 
 .settings-sidebar .sidebar-group-aside {
   font-size: 12px;
-  color: var(--text-tertiary);
+  color: var(--ink-faint);
 }
 
 /* /settings on a phone: the list is the page, so it takes the full width and has no rail edge. */

@@ -33,10 +33,10 @@ export function Button(props: ButtonProps) {
       </button>
       <style>{`
         .ui-button {
-          border: 1px solid var(--border-default);
+          border: 1px solid var(--line-control);
           border-radius: 8px;
-          background: var(--bg-overlay);
-          color: var(--text-primary);
+          background: var(--raised);
+          color: var(--ink);
           padding: 7px 12px;
           font-size: 13px;
           cursor: pointer;
@@ -80,11 +80,11 @@ export function Button(props: ButtonProps) {
         .ui-button--ghost {
           border: none;
           background: transparent;
-          color: var(--text-secondary);
+          color: var(--ink-muted);
         }
 
         .ui-button--ghost:hover:not(:disabled) {
-          background: var(--bg-raised);
+          background: var(--hover);
         }
       `}</style>
     </>

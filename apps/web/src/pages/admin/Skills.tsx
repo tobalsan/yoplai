@@ -175,59 +175,59 @@ function AdminSkillsView(props: { gateway?: GatewayName; requester: Accessor<Req
       .admin-skills-section { max-width: 1120px; }
       .admin-skills-section + .admin-skills-section { margin-top: 40px; }
       .admin-skills-section-header { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; margin-bottom: 12px; }
-      .admin-skills-section-header h2 { margin: 0; font-size: 16px; font-weight: 600; color: var(--text-primary); }
-      .admin-skills-section-header p { flex-basis: 100%; margin: 4px 0 0; font-size: 13px; color: var(--text-secondary); }
-      .admin-skills-count { padding: 1px 8px; border-radius: 999px; background: var(--bg-raised); color: var(--text-secondary); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
-      .admin-skills-panel { container-type: inline-size; border: 1px solid var(--border-default); border-radius: 12px; background: var(--bg-surface); overflow-x: auto; }
-      .admin-skills-table { width: 100%; min-width: 760px; border-collapse: collapse; font-size: 14px; color: var(--text-primary); }
+      .admin-skills-section-header h2 { margin: 0; font-size: 16px; font-weight: 600; color: var(--ink); }
+      .admin-skills-section-header p { flex-basis: 100%; margin: 4px 0 0; font-size: 13px; color: var(--ink-muted); }
+      .admin-skills-count { padding: 1px 8px; border-radius: 999px; background: var(--hover); color: var(--ink-muted); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+      .admin-skills-panel { container-type: inline-size; border: 1px solid var(--line-control); border-radius: 12px; background: var(--surface); overflow-x: auto; }
+      .admin-skills-table { width: 100%; min-width: 760px; border-collapse: collapse; font-size: 14px; color: var(--ink); }
       .admin-skills-table-single { min-width: 0; }
-      .admin-skills-table th { padding: 10px 16px; text-align: left; font-size: 12px; font-weight: 500; color: var(--text-tertiary); border-bottom: 1px solid var(--border-default); white-space: nowrap; }
-      .admin-skills-table td { padding: 14px 16px; vertical-align: top; border-bottom: 1px solid var(--border-subtle); }
+      .admin-skills-table th { padding: 10px 16px; text-align: left; font-size: 12px; font-weight: 500; color: var(--ink-faint); border-bottom: 1px solid var(--line-control); white-space: nowrap; }
+      .admin-skills-table td { padding: 14px 16px; vertical-align: top; border-bottom: 1px solid var(--line); }
       .admin-skills-table tbody tr:last-child td { border-bottom: 0; }
-      .admin-skills-table tbody tr:hover td { background: color-mix(in srgb, var(--bg-raised) 40%, transparent); }
+      .admin-skills-table tbody tr:hover td { background: color-mix(in srgb, var(--hover) 40%, transparent); }
       .admin-skills-skill { min-width: 0; }
       .admin-skills-table .admin-skills-skill { width: 42%; }
-      .admin-skills-skill a { font-weight: 600; color: var(--text-primary); text-decoration: none; overflow-wrap: anywhere; }
+      .admin-skills-skill a { font-weight: 600; color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
       .admin-skills-skill a:hover { text-decoration: underline; }
       .admin-skills-skill a:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 3px; }
-      .admin-skills-skill p { margin: 4px 0 0; font-size: 13px; line-height: 1.45; color: var(--text-secondary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 72ch; }
+      .admin-skills-skill p { margin: 4px 0 0; font-size: 13px; line-height: 1.45; color: var(--ink-muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 72ch; }
       .admin-skills-flags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-      .admin-skills-pill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border-default); font-size: 12px; color: var(--text-secondary); white-space: nowrap; }
-      .admin-skills-pill--warn { border-color: color-mix(in srgb, #d97706 40%, transparent); background: color-mix(in srgb, #f59e0b 12%, transparent); color: var(--text-primary); }
+      .admin-skills-pill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line-control); font-size: 12px; color: var(--ink-muted); white-space: nowrap; }
+      .admin-skills-pill--warn { border-color: color-mix(in srgb, var(--warning) 40%, transparent); background: color-mix(in srgb, var(--warning) 12%, transparent); color: var(--ink); }
       .admin-skills-access { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
-      .admin-skills-muted { color: var(--text-tertiary); }
+      .admin-skills-muted { color: var(--ink-faint); }
       .admin-skills-table .admin-skills-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
       .admin-skills-nowrap { white-space: nowrap; }
       .admin-skills-table .admin-skills-actions { padding-top: 9px; text-align: right; white-space: nowrap; }
       .admin-skills-row-actions, .admin-skills-agent-actions { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; flex-shrink: 0; }
-      .admin-skills-row-actions .ui-button, .admin-skills-agent-actions .ui-button { padding: 4px 10px; font-size: 12.5px; color: var(--text-secondary); background: var(--bg-surface); }
-      .admin-skills-row-actions .ui-button:hover:not(:disabled), .admin-skills-agent-actions .ui-button:hover:not(:disabled) { background: var(--bg-raised); color: var(--text-primary); }
+      .admin-skills-row-actions .ui-button, .admin-skills-agent-actions .ui-button { padding: 4px 10px; font-size: 12.5px; color: var(--ink-muted); background: var(--surface); }
+      .admin-skills-row-actions .ui-button:hover:not(:disabled), .admin-skills-agent-actions .ui-button:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
       .admin-skills-row-actions .ui-button .lucide, .admin-skills-agent-actions .ui-button .lucide { width: 11px; height: 11px; }
-      .admin-skills-actions [data-tone=danger] { color: var(--color-danger, #dc2626); }
+      .admin-skills-actions [data-tone=danger] { color: var(--danger); }
       .admin-skills-system { list-style: none; margin: 0; padding: 0; }
-      .admin-skills-system li { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; padding: 14px 16px; border-bottom: 1px solid var(--border-subtle); }
+      .admin-skills-system li { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
       .admin-skills-system li:last-child { border-bottom: 0; }
       .admin-skills-system-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex-shrink: 0; font-size: 13px; }
       .admin-skills-agent-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; font-size: 14px; }
       .admin-skills-agent-actions { gap: 16px; }
-      .admin-skills-system-switch { display: inline-flex; align-items: center; gap: 8px; padding-left: 16px; border-left: 1px solid var(--border-subtle); font-size: 12.5px; color: var(--text-secondary); cursor: pointer; }
-      .admin-skills-system-switch input { appearance: none; position: relative; flex: none; width: 30px; height: 18px; margin: 0; border: 1px solid var(--border-default); border-radius: 18px; background: var(--bg-raised); cursor: pointer; transition: background-color 150ms; }
-      .admin-skills-system-switch input::before { content: ''; position: absolute; width: 12px; height: 12px; left: 2px; top: 2px; border-radius: 50%; background: var(--text-tertiary); transition: transform 150ms cubic-bezier(0.23, 1, 0.32, 1), background-color 150ms; }
+      .admin-skills-system-switch { display: inline-flex; align-items: center; gap: 8px; padding-left: 16px; border-left: 1px solid var(--line); font-size: 12.5px; color: var(--ink-muted); cursor: pointer; }
+      .admin-skills-system-switch input { appearance: none; position: relative; flex: none; width: 30px; height: 18px; margin: 0; border: 1px solid var(--line-control); border-radius: 18px; background: var(--hover); cursor: pointer; transition: background-color 150ms; }
+      .admin-skills-system-switch input::before { content: ''; position: absolute; width: 12px; height: 12px; left: 2px; top: 2px; border-radius: 50%; background: var(--ink-faint); transition: transform 150ms cubic-bezier(0.23, 1, 0.32, 1), background-color 150ms; }
       .admin-skills-system-switch input:checked { background: var(--primary); border-color: transparent; }
       .admin-skills-system-switch input:checked::before { background: var(--on-ink); transform: translateX(12px); }
       .admin-skills-system-switch input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
       .admin-skills-system-switch:has(input:disabled) { opacity: .5; cursor: default; }
       .admin-skills-agent-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
       .admin-skills-agent-actions .ui-button { padding: 5px 10px; }
-      .admin-skills-path-warning { margin: 12px 0 4px; padding: 10px 12px; border: 1px solid color-mix(in srgb, #d97706 40%, transparent); border-radius: 10px; background: color-mix(in srgb, #f59e0b 12%, transparent); font-size: 13px; color: var(--text-primary); }
+      .admin-skills-path-warning { margin: 12px 0 4px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--warning) 40%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--warning) 12%, transparent); font-size: 13px; color: var(--ink); }
       .admin-skills-path-warning p { margin: 0; }
       .admin-skills-path-warning ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 2px; }
       .admin-skills-path-warning code { font-size: 12px; overflow-wrap: anywhere; }
-      .admin-skills-owner-field { display: grid; gap: 6px; margin: 16px 0 4px; font-size: 13px; font-weight: 500; color: var(--text-secondary); }
-      .admin-skills-owner-picker { border: 1px solid var(--border-default); border-radius: 8px; background: var(--bg-surface); font-size: 14px; font-weight: 400; color: var(--text-primary); }
-      .admin-skills-empty { margin: 0; padding: 20px 16px; font-size: 14px; color: var(--text-secondary); }
-      .admin-skills-notice { max-width: 1120px; margin: 0 0 16px; padding: 12px 16px; border: 1px solid var(--border-default); border-radius: 12px; background: var(--bg-surface); color: var(--text-secondary); font-size: 14px; }
-      .admin-skills-error { color: var(--text-primary); background: color-mix(in srgb, #ef4444 10%, var(--bg-surface)); }
+      .admin-skills-owner-field { display: grid; gap: 6px; margin: 16px 0 4px; font-size: 13px; font-weight: 500; color: var(--ink-muted); }
+      .admin-skills-owner-picker { border: 1px solid var(--line-control); border-radius: 8px; background: var(--surface); font-size: 14px; font-weight: 400; color: var(--ink); }
+      .admin-skills-empty { margin: 0; padding: 20px 16px; font-size: 14px; color: var(--ink-muted); }
+      .admin-skills-notice { max-width: 1120px; margin: 0 0 16px; padding: 12px 16px; border: 1px solid var(--line-control); border-radius: 12px; background: var(--surface); color: var(--ink-muted); font-size: 14px; }
+      .admin-skills-error { color: var(--ink); background: color-mix(in srgb, var(--danger) 10%, var(--surface)); }
       .admin-skills-link-button { border: 0; padding: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
       .admin-skills-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
       /* Only when the table does not fit (e.g. a zoomed-in browser): tighter cells and icon-only actions. */

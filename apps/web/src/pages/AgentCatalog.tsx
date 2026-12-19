@@ -158,18 +158,18 @@ export function AgentCatalog(props: { hideHeading?: boolean }) {
         .catalog-heading {
           font-size: 24px;
           font-weight: 600;
-          color: var(--text-primary);
+          color: var(--ink);
           margin-bottom: 20px;
         }
 
         .loading, .error {
           padding: 24px;
           text-align: center;
-          color: var(--text-tertiary);
+          color: var(--ink-faint);
         }
 
         .error {
-          color: #e55;
+          color: var(--danger);
         }
 
         .catalog-grid {
@@ -187,16 +187,16 @@ export function AgentCatalog(props: { hideHeading?: boolean }) {
           text-align: center;
           height: 100%;
           padding: 20px 16px;
-          background: var(--bg-surface);
-          border: 1px solid var(--scrollbar-thumb);
+          background: var(--surface);
+          border: 1px solid var(--ink-faint);
           border-radius: 12px;
           transition: border-color 0.2s ease, background 0.2s ease;
         }
 
         .catalog-card:hover,
         .catalog-card:focus-within {
-          border-color: var(--border-default);
-          background: var(--bg-raised);
+          border-color: var(--line-control);
+          background: var(--hover);
         }
 
         .catalog-edit {
@@ -210,8 +210,8 @@ export function AgentCatalog(props: { hideHeading?: boolean }) {
           width: 28px;
           height: 28px;
           border-radius: 8px;
-          color: var(--text-secondary);
-          background: color-mix(in srgb, var(--bg-surface) 80%, transparent);
+          color: var(--ink-muted);
+          background: color-mix(in srgb, var(--surface) 80%, transparent);
           text-decoration: none;
           opacity: 0;
           transition: opacity 0.2s ease, background 0.2s ease, color 0.2s ease;
@@ -230,8 +230,8 @@ export function AgentCatalog(props: { hideHeading?: boolean }) {
         .catalog-card.is-main,
         .catalog-card.is-main:hover,
         .catalog-card.is-main:focus-within {
-          border-color: var(--tone-user);
-          box-shadow: 0 0 0 1px color-mix(in srgb, var(--tone-user) 35%, transparent), 0 0 18px color-mix(in srgb, var(--tone-user) 28%, transparent);
+          border-color: var(--success);
+          box-shadow: 0 0 0 1px color-mix(in srgb, var(--success) 35%, transparent), 0 0 18px color-mix(in srgb, var(--success) 28%, transparent);
         }
 
         .catalog-star {
@@ -247,28 +247,28 @@ export function AgentCatalog(props: { hideHeading?: boolean }) {
           padding: 0;
           border: 0;
           border-radius: 8px;
-          color: var(--text-secondary);
-          background: color-mix(in srgb, var(--bg-surface) 80%, transparent);
+          color: var(--ink-muted);
+          background: color-mix(in srgb, var(--surface) 80%, transparent);
           cursor: pointer;
           opacity: 0;
           transition: opacity 0.2s ease, background 0.2s ease, color 0.2s ease;
         }
 
         .catalog-star:hover:not(:disabled) {
-          background: var(--border-default);
-          color: var(--text-primary);
+          background: var(--line-control);
+          color: var(--ink);
         }
 
         .catalog-star.is-main {
-          color: var(--tone-user);
+          color: var(--success);
           cursor: default;
         }
 
-        .catalog-star:focus-visible { outline: 2px solid var(--tone-user); outline-offset: 2px; }
+        .catalog-star:focus-visible { outline: 2px solid var(--success); outline-offset: 2px; }
 
         .catalog-edit:hover {
-          background: var(--border-default);
-          color: var(--text-primary);
+          background: var(--line-control);
+          color: var(--ink);
         }
 
         .catalog-avatar {
@@ -276,7 +276,7 @@ export function AgentCatalog(props: { hideHeading?: boolean }) {
           width: calc(100% + 32px);
           aspect-ratio: 1 / 1;
           border-radius: 12px 12px 0 0;
-          background: var(--bg-raised);
+          background: var(--hover);
           display: flex;
           align-items: center;
           justify-content: center;
@@ -293,9 +293,9 @@ export function AgentCatalog(props: { hideHeading?: boolean }) {
           height: 26px;
           padding: 0 10px;
           border-radius: 999px;
-          background: var(--bg-surface);
-          color: var(--text-primary);
-          box-shadow: 0 0 0 1px var(--border-default), 0 1px 3px var(--shadow-md);
+          background: var(--surface);
+          color: var(--ink);
+          box-shadow: 0 0 0 1px var(--line-control), 0 1px 3px color-mix(in srgb, var(--scrim) 50%, transparent);
           font-size: 12px;
           font-weight: 600;
           line-height: 26px;
@@ -318,12 +318,12 @@ export function AgentCatalog(props: { hideHeading?: boolean }) {
         .catalog-name {
           font-size: 16px;
           font-weight: 700;
-          color: var(--text-primary);
+          color: var(--ink);
         }
 
         .catalog-description {
           font-size: 12px;
-          color: var(--text-tertiary);
+          color: var(--ink-faint);
           margin-top: 6px;
         }
 
@@ -337,7 +337,7 @@ export function AgentCatalog(props: { hideHeading?: boolean }) {
         .catalog-divider {
           width: 100%;
           height: 1px;
-          background: var(--border-default);
+          background: var(--line-control);
           margin: 14px 0;
           margin-top: auto;
         }
@@ -346,8 +346,8 @@ export function AgentCatalog(props: { hideHeading?: boolean }) {
           display: inline-block;
           padding: 8px 20px;
           border-radius: 8px;
-          background: var(--bg-raised);
-          color: var(--text-primary);
+          background: var(--hover);
+          color: var(--ink);
           text-decoration: none;
           font-size: 14px;
           font-weight: 500;
@@ -355,7 +355,7 @@ export function AgentCatalog(props: { hideHeading?: boolean }) {
         }
 
         .catalog-chat-link:hover {
-          background: var(--border-default);
+          background: var(--line-control);
         }
 
         @media (max-width: 768px) {

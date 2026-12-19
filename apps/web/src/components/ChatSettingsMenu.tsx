@@ -128,10 +128,10 @@ export function ChatSettingsMenu(props: {
     </Portal>}</Show>
     <style>{`
       .chat-settings { position: relative; }
-      .chat-settings-menu { position: absolute; top: calc(100% + 8px); right: 0; z-index: 30; min-width: 208px; padding: 4px; border: 1px solid var(--border-default); border-radius: 8px; background: var(--bg-surface); box-shadow: 0 4px 12px var(--shadow-md); }
-      .chat-settings-menu > button, .chat-settings-menu > a { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; border: none; background: transparent; color: var(--text-secondary); font: inherit; font-size: 12px; text-decoration: none; text-align: left; cursor: pointer; }
-      .chat-settings-menu > :hover { background: var(--bg-raised); color: var(--text-primary); }
-      .chat-settings-menu > :focus-visible { outline: 2px solid var(--text-secondary); outline-offset: -2px; }
+      .chat-settings-menu { position: absolute; top: calc(100% + 8px); right: 0; z-index: 30; min-width: 208px; padding: 4px; border: 1px solid var(--line-control); border-radius: 8px; background: var(--surface); box-shadow: 0 4px 12px color-mix(in srgb, var(--scrim) 50%, transparent); }
+      .chat-settings-menu > button, .chat-settings-menu > a { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; border: none; background: transparent; color: var(--ink-muted); font: inherit; font-size: 12px; text-decoration: none; text-align: left; cursor: pointer; }
+      .chat-settings-menu > :hover { background: var(--hover); color: var(--ink); }
+      .chat-settings-menu > :focus-visible { outline: 2px solid var(--ink-muted); outline-offset: -2px; }
       .chat-settings-menu svg { flex: 0 0 16px; width: 16px; text-align: center; }
       .chat-settings-menu > :disabled { opacity: .5; cursor: wait; }
       .chat-settings-menu .chat-settings-check { margin-left: auto; }

@@ -1,8 +1,8 @@
 /* Nova palette: the chat toolbar shows the same orb while the agent works. */
 :is(.durable-agent-list, .chat-toolbar) {
-  --e1: var(--live);
-  --e2: oklch(from var(--live) calc(l + .1) calc(c * .75) h);
-  --e3: oklch(from var(--live) calc(l + .04) calc(c * .9) h);
+  --e1: var(--accent);
+  --e2: oklch(from var(--accent) calc(l + .1) calc(c * .75) h);
+  --e3: oklch(from var(--accent) calc(l + .04) calc(c * .9) h);
   --t-close: 240ms;
   --t-fade: 280ms;
   --ease-out: cubic-bezier(.2, .8, .2, 1);
@@ -65,7 +65,7 @@
   height: 28px;
   border-radius: 6px;
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--ink-muted);
   font-size: 12px;
   line-height: 1;
   cursor: pointer;
@@ -73,14 +73,14 @@
 
 .durable-section-add:is(:hover, :focus-visible),
 .durable-agent-heading .session-actions summary:is(:hover, :focus-visible) {
-  background: var(--bg-raised);
-  color: var(--text-primary);
+  background: var(--hover);
+  color: var(--ink);
 }
 
 .durable-section-add:focus-visible,
 .durable-agent-heading .session-actions summary:focus-visible,
 .durable-room-empty button:focus-visible {
-  outline: 2px solid var(--text-secondary);
+  outline: 2px solid var(--ink-muted);
   outline-offset: -2px;
 }
 
@@ -100,7 +100,7 @@
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--ink-muted);
   text-align: left;
   font: inherit;
   font-size: 12px;
@@ -109,10 +109,10 @@
 
 button.durable-group-heading { cursor: pointer; }
 button.durable-group-heading:is(:hover, :focus-visible) {
-  background: var(--bg-raised);
-  color: var(--text-primary);
+  background: var(--hover);
+  color: var(--ink);
 }
-button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secondary); outline-offset: -2px; }
+button.durable-group-heading:focus-visible { outline: 2px solid var(--ink-muted); outline-offset: -2px; }
 .durable-group-header:is(:hover, :focus-within) .durable-group-heading { padding-right: 33px; }
 
 .durable-group-name {
@@ -136,20 +136,20 @@ button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secon
 .durable-group-status { gap: 6px; }
 .durable-group-faces .session-avatar {
   --av: 18px;
-  box-shadow: 0 0 0 2px var(--bg-surface);
+  box-shadow: 0 0 0 2px var(--surface);
   font-size: 10px;
 }
 .durable-group-faces .session-avatar + .session-avatar { margin-left: -5px; }
-.durable-group-more { margin-left: 4px; font-size: 11px; color: var(--text-tertiary); }
+.durable-group-more { margin-left: 4px; font-size: 11px; color: var(--ink-faint); }
 
 .durable-group-rename {
   flex: 1;
   min-width: 0;
   padding: 3px 5px;
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--line-control);
   border-radius: 4px;
-  background: var(--bg-base);
-  color: var(--text-primary);
+  background: var(--canvas);
+  color: var(--ink);
   font: inherit;
 }
 .durable-group-rename:focus { outline: 1px solid var(--focus-ring); }
@@ -157,7 +157,7 @@ button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secon
 .durable-group-empty,
 .durable-group-menu-label {
   padding: 6px 8px;
-  color: var(--text-tertiary);
+  color: var(--ink-faint);
   font-size: 11px;
 }
 
@@ -169,15 +169,15 @@ button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secon
   align-items: center;
   justify-content: center;
   gap: 8px;
-  border: 1px dashed var(--border-default);
+  border: 1px dashed var(--line-control);
   border-radius: 8px;
-  color: var(--text-secondary);
+  color: var(--ink-muted);
   font-size: 12px;
 }
 
 .durable-drop-into {
   border-radius: 6px;
-  color: var(--text-primary);
+  color: var(--ink);
   background: color-mix(in srgb, var(--primary) 14%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 45%, transparent);
 }
@@ -196,9 +196,9 @@ button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secon
   position: sticky;
   top: 0;
   z-index: 3;
-  background: var(--bg-surface);
+  background: var(--surface);
   /* Draw the divider above the gap so both are inside the sticky hit area. */
-  background-image: linear-gradient(var(--border-default), var(--border-default));
+  background-image: linear-gradient(var(--line-control), var(--line-control));
   background-position: left bottom 8px;
   background-repeat: no-repeat;
   background-size: 100% 1px;
@@ -227,12 +227,12 @@ button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secon
 :is(.durable-pinned-tile, .durable-pinned-card) .durable-agent-name {
   display: block;
   text-align: center;
-  color: var(--text-secondary);
+  color: var(--ink-muted);
   font-size: 11px;
   font-weight: 500;
 }
 
-.durable-pinned-tile:is(.unread, :has(.active)) .durable-agent-name { color: var(--text-primary); }
+.durable-pinned-tile:is(.unread, :has(.active)) .durable-agent-name { color: var(--ink); }
 
 :is(.durable-pinned-tile, .durable-pinned-card) :is(.durable-agent-description, .durable-agent-time) { display: none; }
 :is(.durable-pinned-tile, .durable-pinned-card) .durable-agent-meta {
@@ -249,14 +249,14 @@ button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secon
 .session-action.durable-agent-delete-action,
 .session-action.durable-agent-delete-action .lucide { color: var(--danger); }
 .session-action.durable-agent-delete-action:enabled:is(:hover, :focus-visible) {
-  background: color-mix(in oklch, var(--danger-solid) 12%, transparent);
+  background: color-mix(in oklch, var(--danger) 12%, transparent);
 }
 
 .durable-agent-delete-note {
   max-width: 220px;
   margin: -4px 0 0;
   padding: 0 10px 6px 34px;
-  color: var(--text-tertiary);
+  color: var(--ink-faint);
   font-size: 11px;
   line-height: 14px;
   white-space: normal;
@@ -265,8 +265,8 @@ button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secon
 .durable-agent-confirm {
   padding: 8px 6px 6px 8px;
   border-radius: 8px;
-  background: color-mix(in oklch, var(--danger-solid) 7%, var(--bg-surface));
-  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--danger-solid) 24%, transparent);
+  background: color-mix(in oklch, var(--danger) 7%, var(--surface));
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--danger) 24%, transparent);
 }
 
 .durable-agent-confirm-copy {
@@ -288,7 +288,7 @@ button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secon
 
 .durable-agent-confirm-copy p {
   margin: 2px 0 0;
-  color: var(--text-secondary);
+  color: var(--ink-muted);
   font-size: 12px;
   line-height: 16px;
   text-wrap: pretty;
@@ -311,15 +311,15 @@ button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secon
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--ink-muted);
   font: inherit;
   font-size: 12px;
   font-weight: 500;
 }
 
 .durable-agent-confirm-actions button:enabled:hover {
-  background: var(--bg-raised);
-  color: var(--text-primary);
+  background: var(--hover);
+  color: var(--ink);
 }
 
 .durable-agent-confirm-actions .durable-agent-confirm-delete {
@@ -335,7 +335,7 @@ button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secon
 .durable-agent-confirm-actions button:focus-visible,
 .durable-agent-confirm-delete:focus,
 .durable-agent-delete-error button:focus-visible {
-  outline: 2px solid var(--text-secondary);
+  outline: 2px solid var(--ink-muted);
   outline-offset: 1px;
 }
 
@@ -360,7 +360,7 @@ button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secon
 }
 
 .durable-pinned-tile.confirming-delete .session-avatar {
-  box-shadow: 0 0 0 2px var(--bg-surface), 0 0 0 4px var(--danger-solid);
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--danger);
 }
 
 .durable-agent-leaving { overflow: hidden; }
@@ -380,14 +380,14 @@ button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secon
   border: 0;
   padding: 0;
   background: none;
-  color: var(--text-secondary);
+  color: var(--ink-muted);
   font: inherit;
   font-weight: 500;
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 
-.durable-agent-delete-error button:hover { color: var(--text-primary); }
+.durable-agent-delete-error button:hover { color: var(--ink); }
 
 @media (max-width: 768px) {
   .durable-agent-confirm-copy strong { font-size: 15px; line-height: 19px; }
@@ -489,7 +489,7 @@ button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secon
 .durable-agent-description,
 .durable-agent-time,
 .durable-agent-error {
-  color: var(--text-secondary);
+  color: var(--ink-muted);
   font-size: 11px;
 }
 
@@ -516,8 +516,8 @@ button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secon
 
 :where(.durable-agent-list, .durable-agent-drag-card) {
   --dnd-accent: var(--primary);
-  --dnd-lift-bg: var(--bg-surface);
-  --dnd-lift-shadow: 0 0 0 1px rgba(17, 24, 39, .06), 0 2px 4px rgba(17, 24, 39, .06), 0 14px 32px -8px rgba(17, 24, 39, .22);
+  --dnd-lift-bg: var(--surface);
+  --dnd-lift-shadow: 0 0 0 1px var(--line), var(--elev-3);
   --ease-shift: cubic-bezier(.2, .8, .2, 1);
   --ease-land: cubic-bezier(.3, 1.25, .5, 1);
   --t-shift: 200ms;
@@ -529,8 +529,8 @@ button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secon
 }
 
 [data-theme="dark"] :where(.durable-agent-list, .durable-agent-drag-card) {
-  --dnd-lift-bg: color-mix(in srgb, var(--bg-raised) 70%, var(--bg-surface));
-  --dnd-lift-shadow: 0 0 0 1px rgba(255, 255, 255, .06), 0 2px 4px rgba(0, 0, 0, .4), 0 14px 32px -8px rgba(0, 0, 0, .7);
+  --dnd-lift-bg: color-mix(in srgb, var(--hover) 70%, var(--surface));
+  --dnd-lift-shadow: 0 0 0 1px var(--line), var(--elev-3);
 }
 
 html.durable-agent-grabbing,
@@ -626,15 +626,15 @@ html.durable-agent-grabbing * {
 }
 
 .durable-agent-who {
-  color: var(--text-tertiary);
+  color: var(--ink-faint);
 }
 
 .durable-agent-row.unread .durable-agent-description {
-  color: var(--text-primary);
+  color: var(--ink);
 }
 
 .durable-agent-row.unread .durable-agent-who {
-  color: var(--text-secondary);
+  color: var(--ink-muted);
 }
 
 .durable-agent-meta {
@@ -653,7 +653,7 @@ html.durable-agent-grabbing * {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--live);
+  background: var(--accent);
 }
 
 .durable-agent-list .durable-agent-row > .session-actions {
@@ -756,7 +756,7 @@ html.durable-agent-grabbing * {
   min-height: 32px;
   align-items: center;
   padding-left: 6px;
-  color: var(--text-primary);
+  color: var(--ink);
   text-decoration: none;
 }
 
@@ -764,7 +764,7 @@ html.durable-agent-grabbing * {
 .durable-room-line { display: flex; min-width: 0; align-items: baseline; gap: 4px; }
 .durable-room-line > .remote-agent-mark {
   margin-left: 0;
-  color: var(--text-tertiary);
+  color: var(--ink-faint);
   font-size: 11px;
   font-weight: 500;
 }
@@ -784,9 +784,9 @@ html.durable-agent-grabbing * {
   height: 36px;
   place-items: center;
   border-radius: 11px;
-  background: var(--bg-base);
-  box-shadow: inset 0 0 0 1px var(--border-default);
-  color: var(--text-secondary);
+  background: var(--canvas);
+  box-shadow: inset 0 0 0 1px var(--line-control);
+  color: var(--ink-muted);
   font-size: 19px;
   font-weight: 500;
 }
@@ -798,7 +798,7 @@ html.durable-agent-grabbing * {
   display: flex;
   bottom: auto;
   padding: 0;
-  background: var(--bg-raised);
+  background: var(--hover);
   border-radius: 6px;
 }
 
@@ -806,7 +806,7 @@ html.durable-agent-grabbing * {
   width: 18px;
   flex: none;
   text-align: center;
-  color: var(--text-tertiary);
+  color: var(--ink-faint);
   font-size: 16px;
   font-weight: 500;
   line-height: 1;
@@ -836,18 +836,18 @@ html.durable-agent-grabbing * {
   font: inherit;
   cursor: pointer;
 }
-.durable-rooms-toggle:hover { background: var(--bg-raised); }
-.durable-rooms-toggle:focus-visible { outline: 2px solid var(--text-secondary); outline-offset: 1px; }
-.durable-rooms-toggle .durable-group-chevron { color: var(--text-tertiary); }
+.durable-rooms-toggle:hover { background: var(--hover); }
+.durable-rooms-toggle:focus-visible { outline: 2px solid var(--ink-muted); outline-offset: 1px; }
+.durable-rooms-toggle .durable-group-chevron { color: var(--ink-faint); }
 .durable-group-chevron.durable-rooms-collapsed { transform: rotate(-90deg); }
-.durable-sec-gap { height: 1px; margin: 8px 4px 5px; background: var(--border-default); }
+.durable-sec-gap { height: 1px; margin: 8px 4px 5px; background: var(--line-control); }
 /* The divider already separates Rooms from Agents; keep ALG-886's 14px section gap in total. */
 .durable-sec-gap + .durable-agents-heading { margin-top: 0; }
 
 .durable-room-empty {
   flex: none;
   padding: 2px 6px 4px;
-  color: var(--text-tertiary);
+  color: var(--ink-faint);
   font-size: 12px;
   line-height: 17px;
   text-wrap: pretty;
@@ -881,15 +881,15 @@ html.durable-agent-grabbing * {
 }
 
 .new-room-form { gap: 16px; }
-.new-room-form label { color: var(--text-primary); }
+.new-room-form label { color: var(--ink); }
 .new-room-form :is(input:not([type="checkbox"]), select) {
   width: 100%;
   min-height: 36px;
   padding: 6px 8px;
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--line-control);
   border-radius: 6px;
-  background: var(--bg-base);
-  color: var(--text-primary);
+  background: var(--canvas);
+  color: var(--ink);
   font: inherit;
 }
 

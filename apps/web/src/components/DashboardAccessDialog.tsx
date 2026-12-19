@@ -149,21 +149,21 @@ export function DashboardAccessDialog(props: {
       <style>{`
         .share-add, .share-person, .share-general { display: flex; align-items: center; gap: 10px; }
         .share-add .share-select { flex: 1; min-width: 0; }
-        .share-heading { margin: 20px 0 8px; font-size: 13px; font-weight: 600; color: var(--text-primary); }
+        .share-heading { margin: 20px 0 8px; font-size: 13px; font-weight: 600; color: var(--ink); }
         .share-list { list-style: none; margin: 0; padding: 0; }
-        .share-person { padding: 8px 0; border-bottom: 1px solid var(--border-subtle); }
+        .share-person { padding: 8px 0; border-bottom: 1px solid var(--line); }
         .share-person__text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-        .share-person__text strong { font-weight: 600; color: var(--text-primary); overflow-wrap: anywhere; }
-        .share-person__text span, .share-owner { font-size: 12px; color: var(--text-secondary); overflow-wrap: anywhere; }
-        .share-avatar { flex: none; width: 32px; height: 32px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; background: var(--bg-raised); color: var(--text-secondary); border: 1px solid var(--border-subtle); }
+        .share-person__text strong { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+        .share-person__text span, .share-owner { font-size: 12px; color: var(--ink-muted); overflow-wrap: anywhere; }
+        .share-avatar { flex: none; width: 32px; height: 32px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; background: var(--hover); color: var(--ink-muted); border: 1px solid var(--line); }
         .share-general { padding-top: 4px; flex-wrap: wrap; }
-        .share-select { padding: 7px 8px; font: inherit; font-size: 13px; color: var(--text-primary); background: var(--bg-surface); border: 1px solid var(--border-default); border-radius: 6px; }
-        .share-select:hover:not(:disabled) { background: var(--bg-raised); }
+        .share-select { padding: 7px 8px; font: inherit; font-size: 13px; color: var(--ink); background: var(--surface); border: 1px solid var(--line-control); border-radius: 6px; }
+        .share-select:hover:not(:disabled) { background: var(--hover); }
         .share-select:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-        .share-remove { flex: none; width: 28px; height: 28px; border: 0; border-radius: 6px; background: transparent; color: var(--text-secondary); cursor: pointer; }
-        .share-remove:hover:not(:disabled) { background: var(--bg-raised); color: var(--text-primary); }
+        .share-remove { flex: none; width: 28px; height: 28px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-muted); cursor: pointer; }
+        .share-remove:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
         .share-remove:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-        .share-note { display: flex; gap: 8px; margin: 20px 0 0; font-size: 12px; color: var(--text-secondary); }
+        .share-note { display: flex; gap: 8px; margin: 20px 0 0; font-size: 12px; color: var(--ink-muted); }
         .share-note .lucide { margin-top: 2px; }
       `}</style>
     </Modal>

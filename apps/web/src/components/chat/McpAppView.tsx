@@ -392,12 +392,12 @@ export function McpAppView(props: { agentId: string; sessionId: string; viewKey:
     for (const remove of retiring) remove();
     window.removeEventListener("pagehide", pageHide);
   });
-  return <section class="mcp-app-view" style={{ display: "flex", "flex-direction": "column", height: props.mode === "panel" ? "100%" : undefined, "min-height": "0", "min-width": "0", overflow: "hidden", border: view()?.prefersBorder ? "1px solid var(--border-subtle)" : "none", "border-radius": "8px" }}>
-    <Show when={!!view() || props.mode === "panel"}><header class="mcp-app-view-header" classList={{ "mcp-app-file-header": !!file() }} style={{ display: "flex", "align-items": "center", gap: "8px", "font-size": "0.75rem", color: "var(--text-secondary)" }}>
+  return <section class="mcp-app-view" style={{ display: "flex", "flex-direction": "column", height: props.mode === "panel" ? "100%" : undefined, "min-height": "0", "min-width": "0", overflow: "hidden", border: view()?.prefersBorder ? "1px solid var(--line)" : "none", "border-radius": "8px" }}>
+    <Show when={!!view() || props.mode === "panel"}><header class="mcp-app-view-header" classList={{ "mcp-app-file-header": !!file() }} style={{ display: "flex", "align-items": "center", gap: "8px", "font-size": "0.75rem", color: "var(--ink-muted)" }}>
       <Show when={!!file()} fallback={<><strong>{serverLabel(view()?.server ?? props.viewKey.split("\n")[0])}</strong><span style={{ flex: "1" }}>MCP App</span></>}>
         <span class="file-icon" aria-hidden="true">{getFileIcon(file()!.mimeType)}</span>
         <div style={{ flex: "1 1 100px", "min-width": "0" }}>
-          <strong title={fileName()} style={{ display: "block", overflow: "hidden", "text-overflow": "ellipsis", "white-space": "nowrap", color: "var(--text-primary)" }}>{fileName()}</strong>
+          <strong title={fileName()} style={{ display: "block", overflow: "hidden", "text-overflow": "ellipsis", "white-space": "nowrap", color: "var(--ink)" }}>{fileName()}</strong>
           <span>{fileDescription()}</span>
         </div>
         <a class="file-download" href={`/api/media/download/${file()!.fileId}`} download="" aria-label="Download" title="Download"><Icon name="download" aria-hidden="true" /></a>

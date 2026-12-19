@@ -4,10 +4,10 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--line-control);
   border-radius: 8px;
-  background: var(--bg-surface);
-  color: var(--text-primary);
+  background: var(--surface);
+  color: var(--ink);
 }
 .frame-view-panel {
   height: 100%;
@@ -30,7 +30,7 @@
   white-space: nowrap;
 }
 .frame-view-header > .lucide {
-  color: var(--ink-muted, var(--text-secondary));
+  color: var(--ink-muted);
 }
 .frame-view-open,
 .frame-view-header > .ui-button {
@@ -44,22 +44,22 @@
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--ink-muted);
   font-size: 14px;
   text-decoration: none;
   flex-shrink: 0;
 }
 .frame-view-open:hover,
 .frame-view-header > .ui-button:hover {
-  color: var(--text-primary);
-  background: var(--bg-raised);
+  color: var(--ink);
+  background: var(--hover);
 }
 .frame-view-header > .ui-button[aria-pressed="true"] {
   color: var(--on-ink);
   background: var(--primary);
 }
 .frame-view-open:active {
-  background: var(--bg-overlay);
+  background: var(--raised);
 }
 .frame-view-open:focus-visible {
   outline: 2px solid var(--focus-ring);
@@ -74,7 +74,7 @@
   margin: 0;
   padding: 8px 12px;
   font-size: 13px;
-  color: var(--text-secondary);
+  color: var(--ink-muted);
 }
 .frame-view-notice p,
 .frame-view-error p {
@@ -84,16 +84,16 @@
   overflow-wrap: anywhere;
 }
 .frame-view-error {
-  color: var(--text-primary);
-  border-top: 1px solid var(--border-default);
-  background: var(--bg-raised);
+  color: var(--ink);
+  border-top: 1px solid var(--line-control);
+  background: var(--hover);
 }
 .frame-view iframe {
   display: block;
   width: 100%;
   height: 600px;
   border: 0;
-  background: var(--bg-base);
+  background: var(--canvas);
 }
 .frame-view-panel iframe {
   flex: 1;

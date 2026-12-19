@@ -185,8 +185,8 @@ function ManagementSettings(props: { gateway: GatewayName }) {
     </section>
     <style>{`
       .agent-management-subagents { max-width: 680px; margin-top: 44px; }
-      .agent-management-section-heading { margin: 0 0 12px; color: var(--text-primary); font-size: 18px; font-weight: 700; line-height: 1.5; }
-      .agent-management-subagents > p { margin: -8px 0 22px; color: var(--text-secondary); font-size: 14px; }
+      .agent-management-section-heading { margin: 0 0 12px; color: var(--ink); font-size: 18px; font-weight: 700; line-height: 1.5; }
+      .agent-management-subagents > p { margin: -8px 0 22px; color: var(--ink-muted); font-size: 14px; }
     `}</style>
   </>;
 }

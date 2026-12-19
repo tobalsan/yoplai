@@ -2,13 +2,13 @@
   max-width: 720px;
   margin: 0 auto;
   padding: 36px 40px 64px;
-  color: var(--text-primary);
+  color: var(--ink);
   line-height: 1.45;
 }
 
 .account-teams-intro { margin-bottom: 24px; }
 .account-teams-intro h1 { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -.01em; }
-.account-teams-intro p, .account-teams > p, .account-teams > section > p, .account-teams-failure p { margin: 0; color: var(--text-secondary); font-size: 14px; }
+.account-teams-intro p, .account-teams > p, .account-teams > section > p, .account-teams-failure p { margin: 0; color: var(--ink-muted); font-size: 14px; }
 .account-teams-intro p { margin-top: 6px; max-width: 60ch; }
 .account-teams > section + section { margin-top: 24px; }
 .account-teams-gateway {
@@ -24,19 +24,19 @@
   align-items: center;
   gap: 8px;
   margin: 0;
-  color: var(--text-secondary);
+  color: var(--ink-muted);
   font-size: 13px;
   font-weight: 600;
 }
 .account-teams-gateway a { text-decoration: none; }
-.account-teams-gateway .lucide { color: var(--ink-faint, var(--text-tertiary)); width: 11px; height: 11px; }
+.account-teams-gateway .lucide { color: var(--ink-faint); width: 11px; height: 11px; }
 .account-teams-failure { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 
 .account-team {
   padding: 16px;
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--line-control);
   border-radius: 10px;
-  background: var(--bg-surface);
+  background: var(--surface);
 }
 .account-team + .account-team { margin-top: 12px; }
 .account-team-head { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; }
@@ -47,14 +47,15 @@
   width: 36px;
   height: 36px;
   border-radius: 8px;
-  color: white;
+  color-scheme: dark;
+  color: CanvasText;
   font-size: 15px;
 }
 .account-team-title { flex: 1 1 140px; min-width: 0; }
 .account-team-title h3 { margin: 0; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 .account-team-title p {
   margin: 2px 0 0;
-  color: var(--text-secondary);
+  color: var(--ink-muted);
   font-size: 13px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -68,9 +69,9 @@
   margin: 14px 0 0 50px;
 }
 .account-team-rows dt, .account-team-muted { padding-top: 5px; }
-.account-team-rows dt { color: var(--text-tertiary); font-size: 12.5px; }
+.account-team-rows dt { color: var(--ink-faint); font-size: 12.5px; }
 .account-team-rows dd { margin: 0; }
-.account-team-muted { display: inline-block; color: var(--text-secondary); font-size: 13px; }
+.account-team-muted { display: inline-block; color: var(--ink-muted); font-size: 13px; }
 .account-team-chips {
   display: flex;
   flex-wrap: wrap;
@@ -88,7 +89,7 @@
   max-width: 100%;
   padding: 0 10px 0 4px;
   border-radius: 999px;
-  background: var(--bg-raised);
+  background: var(--hover);
   font-size: 13px;
   overflow-wrap: anywhere;
 }
@@ -100,8 +101,8 @@
   height: 20px;
   overflow: hidden;
   border-radius: 50%;
-  background: var(--bg-surface);
-  color: var(--text-secondary);
+  background: var(--surface);
+  color: var(--ink-muted);
   font-size: 10px;
   font-weight: 600;
 }

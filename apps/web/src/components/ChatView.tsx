@@ -1650,12 +1650,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
           }
           onClick={() => fileInputRef?.click()}
         >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path
-              fill="currentColor"
-              d="M16.5 6.5v9.1a4.5 4.5 0 0 1-9 0V6.3a3.3 3.3 0 0 1 6.6 0v8.8a2.1 2.1 0 1 1-4.2 0V7.2h1.6v7.9a.5.5 0 1 0 1 0V6.3a1.7 1.7 0 0 0-3.4 0v9.3a2.9 2.9 0 0 0 5.8 0V6.5h1.6z"
-            />
-          </svg>
+          <Icon name="paperclip" aria-hidden="true" />
         </button>
           <textarea
             ref={textareaRef}

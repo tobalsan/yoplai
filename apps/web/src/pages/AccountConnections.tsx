@@ -106,26 +106,26 @@ function PairingsView(props: { gateway?: GatewayName }) {
 }
 
 const ACCOUNT_CONNECTIONS_STYLES = `
-  .account-connections p { margin: 0 0 22px; color: var(--text-secondary); font-size: 14px; }
+  .account-connections p { margin: 0 0 22px; color: var(--ink-muted); font-size: 14px; }
   .account-connections .account-page-header p { margin: 6px 0 0; }
-  .pairing-gateway { display: flex; align-items: center; gap: 8px; margin: 28px 0 8px; color: var(--text-primary); font-size: 15px; font-weight: 600; }
-  .pairing-gateway .lucide { color: var(--ink-faint, var(--text-tertiary)); width: 12px; height: 12px; }
+  .pairing-gateway { display: flex; align-items: center; gap: 8px; margin: 28px 0 8px; color: var(--ink); font-size: 15px; font-weight: 600; }
+  .pairing-gateway .lucide { color: var(--ink-faint); width: 12px; height: 12px; }
   .pairing-gateway-group:first-of-type .pairing-gateway { margin-top: 0; }
-  .pairing-list:has(.account-pairing) { border-top: 1px solid var(--border-default); }
+  .pairing-list:has(.account-pairing) { border-top: 1px solid var(--line-control); }
   .account-pairing-list { margin: 0; padding: 0; list-style: none; }
-  .account-pairing { display: flex; align-items: center; gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--border-default); }
+  .account-pairing { display: flex; align-items: center; gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--line-control); }
   .account-pairing > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .account-pairing strong, .account-pairing span { display: block; }
-  .account-pairing strong { color: var(--text-primary); font-size: 14.5px; font-weight: 600; }
-  .account-pairing > div span { margin-top: 2px; color: var(--text-secondary); font-size: 13px; }
-  .account-pairing .account-pairing-channel { display: grid; flex: none; place-items: center; width: 32px; height: 32px; margin: 0; border-radius: 8px; background: var(--bg-raised); color: var(--text-secondary); font-size: 14px; }
-  .account-pairing button { flex: none; min-height: 32px; border: 1px solid var(--border-default); border-radius: 7px; padding: 0 12px; background: transparent; color: var(--text-primary); font: inherit; font-size: 13px; cursor: pointer; }
-  .account-pairing button:hover:not(:disabled) { background: var(--bg-raised); }
+  .account-pairing strong { color: var(--ink); font-size: 14.5px; font-weight: 600; }
+  .account-pairing > div span { margin-top: 2px; color: var(--ink-muted); font-size: 13px; }
+  .account-pairing .account-pairing-channel { display: grid; flex: none; place-items: center; width: 32px; height: 32px; margin: 0; border-radius: 8px; background: var(--hover); color: var(--ink-muted); font-size: 14px; }
+  .account-pairing button { flex: none; min-height: 32px; border: 1px solid var(--line-control); border-radius: 7px; padding: 0 12px; background: transparent; color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
+  .account-pairing button:hover:not(:disabled) { background: var(--hover); }
   .account-pairing button:disabled { opacity: .55; cursor: default; }
-  .account-pairing button:focus-visible { outline: 2px solid var(--text-secondary); outline-offset: 1px; }
-  .account-connections .pairing-empty { margin: 0; padding: 14px 0; border-top: 1px solid var(--border-default); border-bottom: 1px solid var(--border-default); color: var(--text-tertiary); font-size: 13.5px; }
+  .account-pairing button:focus-visible { outline: 2px solid var(--ink-muted); outline-offset: 1px; }
+  .account-connections .pairing-empty { margin: 0; padding: 14px 0; border-top: 1px solid var(--line-control); border-bottom: 1px solid var(--line-control); color: var(--ink-faint); font-size: 13.5px; }
   .pairing-section p { margin: 0; padding: 14px 0; font-size: 13.5px; }
-  .account-connections-error { color: var(--tone-error, #e55) !important; }
+  .account-connections-error { color: var(--danger) !important; }
   @media (max-width: 768px) {
     .account-pairing button { min-height: 44px; }
   }

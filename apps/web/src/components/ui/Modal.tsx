@@ -137,18 +137,18 @@ export function Modal(props: ModalProps) {
           align-items: center;
           justify-content: center;
           padding: 24px;
-          background: rgba(0, 0, 0, 0.45);
+          background: var(--scrim);
         }
 
         .ui-modal {
           width: min(480px, 100%);
           max-height: calc(100vh - 48px);
           overflow-y: auto;
-          border: 1px solid var(--border-default);
+          border: 1px solid var(--line-control);
           border-radius: 10px;
-          background: var(--bg-surface);
-          color: var(--text-primary);
-          box-shadow: 0 24px 70px rgba(0, 0, 0, 0.38);
+          background: var(--surface);
+          color: var(--ink);
+          box-shadow: var(--elev-3);
         }
 
         .ui-modal--sm {
@@ -161,7 +161,7 @@ export function Modal(props: ModalProps) {
 
         .ui-modal__header {
           padding: 16px 18px 10px;
-          border-bottom: 1px solid var(--border-subtle);
+          border-bottom: 1px solid var(--line);
         }
 
         .ui-modal__header h2 {
@@ -182,7 +182,7 @@ export function Modal(props: ModalProps) {
           border: 0;
           border-radius: 6px;
           background: transparent;
-          color: var(--text-secondary);
+          color: var(--ink-muted);
           cursor: pointer;
         }
 
@@ -192,8 +192,8 @@ export function Modal(props: ModalProps) {
         }
 
         .ui-modal__close:hover:not(:disabled) {
-          background: var(--bg-raised);
-          color: var(--text-primary);
+          background: var(--hover);
+          color: var(--ink);
         }
 
         .ui-modal__header--hidden {
@@ -224,8 +224,8 @@ export function Modal(props: ModalProps) {
           margin-bottom: 12px;
           padding: 10px 12px;
           border-radius: 6px;
-          background: color-mix(in srgb, var(--tone-error, #dc2626) 10%, transparent);
-          color: var(--tone-error, #dc2626);
+          background: color-mix(in srgb, var(--danger) 10%, transparent);
+          color: var(--danger);
           font-size: 13px;
         }
       `}</style>
