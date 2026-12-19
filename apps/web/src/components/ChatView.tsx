@@ -1694,21 +1694,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
               }
               aria-label="Send message"
             >
-              <svg
-                class="send-icon"
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-              >
-                <path
-                  d="M5 12h14M12 5l7 7-7 7"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                />
-              </svg>
+              <Icon name="arrow-up" class="send-icon" aria-hidden="true" />
             </button>
           }
         >

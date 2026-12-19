@@ -231,7 +231,7 @@
           background: var(--surface-1);
           border: 1px solid color-mix(in srgb, var(--surface-2) 82%, transparent);
           border-radius: 24px;
-          box-shadow: 0 12px 38px color-mix(in srgb, #000 8%, transparent);
+          box-shadow: 0 12px 38px var(--shadow-md);
           transition: border-color 0.2s ease, box-shadow 0.2s ease;
         }
 
@@ -261,7 +261,7 @@
           border-color: color-mix(in srgb, var(--primary) 44%, var(--surface-2));
           box-shadow:
             0 0 0 3px var(--primary-glow),
-            0 14px 42px color-mix(in srgb, #000 10%, transparent);
+            0 14px 42px color-mix(in srgb, var(--scrim) 25%, transparent);
         }
 
         .input {
@@ -323,7 +323,7 @@
         }
 
         .send-btn:not(:disabled):hover .send-icon {
-          transform: translateX(2px);
+          transform: translateY(-2px);
         }
 
         .stop-btn {
@@ -347,6 +347,7 @@
 
         .stop-btn:hover:not(:disabled) {
           background: color-mix(in srgb, var(--ink, var(--text-primary)) 86%, var(--on-ink, var(--bg-surface)));
+          color: var(--on-ink, var(--bg-surface));
         }
 
         .stop-btn.stopping {
@@ -372,7 +373,7 @@
 
         .context-ring:hover { background: var(--bg-raised); }
         .context-ring:focus-visible { outline: 2px solid var(--focus-ring); }
-        .context-ring.warning { color: var(--tone-warning, #b7791f); }
+        .context-ring.warning { color: var(--quota-warn); }
         .context-ring.danger { color: var(--error); }
         .context-ring-track { stroke: var(--border-default); }
         .context-ring-fill { stroke: currentColor; transform: rotate(-90deg); transform-origin: center; }
@@ -415,10 +416,10 @@
           box-sizing: border-box;
           margin: 0 auto 8px;
           padding: 8px 10px;
-          border: 1px solid color-mix(in srgb, #ef4444 35%, transparent);
+          border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
           border-radius: 10px;
-          background: color-mix(in srgb, #ef4444 10%, transparent);
-          color: #fca5a5;
+          background: color-mix(in srgb, var(--danger) 10%, transparent);
+          color: var(--tone-error);
           font-size: 12px;
           line-height: 1.4;
         }
