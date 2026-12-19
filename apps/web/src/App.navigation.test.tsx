@@ -232,7 +232,7 @@ it("keeps the chat transcript and Settings panel visible while models load", asy
   const settings = holdResponse("/api/agents/demo/settings");
   dispose = render(() => <App />, root);
   const transcript = await findByRole(root, "region", { name: "Chat transcript" });
-  const settingsButton = within(getByRole(root, "banner")).getByRole("button", { name: "Settings", exact: true });
+  const settingsButton = within(getByRole(root, "banner")).getByRole("button", { name: "Settings" });
   const editableSettings = {
     name: agent.name,
     canEditAgent: true,
