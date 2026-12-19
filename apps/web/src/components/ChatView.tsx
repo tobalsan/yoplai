@@ -1,6 +1,7 @@
 import { Icon } from "./ui/Icon";
 import { createFileDrop } from "./chat/file-drop";
-import { PendingAttachments } from "./chat/PendingAttachments";
+import { ComposerAttachmentNotices } from "./chat/PendingAttachments";
+import { ComposerSend, ComposerSurface } from "./chat/ComposerSurface";
 import { DURABLE_MAIN_SESSION_ID, isDurableChatId, targetsDurableMain } from "@mage/shared/types";
 import { AgentSettingsSidebar } from "./agent-management/AgentSettingsSidebar";
 import { createDiscardPrompt } from "./agent-management/discard";
@@ -789,6 +790,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
   let chatViewRef: HTMLDivElement | undefined;
   let messagesContainerRef: HTMLDivElement | undefined;
   let textareaRef: HTMLTextAreaElement | undefined;
+  let composerZoneRef: HTMLDivElement | undefined;
   let fileInputRef: HTMLInputElement | undefined;
 
 
@@ -849,7 +851,10 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
   onMount(() => {
     const container = messagesContainerRef;
     if (!container || typeof ResizeObserver === "undefined") return;
-    const resize = new ResizeObserver(() => {
+    const resize = new ResizeObserver((entries) => {
+      if (composerZoneRef && entries.some(({ target }) => target === composerZoneRef)) {
+        container.style.setProperty("--composer-height", `${composerZoneRef.offsetHeight}px`);
+      }
       if (!autoScrollPinned() || feed()?.detached()) return;
       container.scrollTop = container.scrollHeight;
       recordProgrammaticScroll();
@@ -857,6 +862,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
     const observe = () => {
       resize.disconnect();
       for (const element of [container, ...container.children]) resize.observe(element);
+      if (composerZoneRef) resize.observe(composerZoneRef);
     };
     const children = new MutationObserver(observe);
     observe();
@@ -1026,9 +1032,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
   const resizeTextarea = () => {
     if (!textareaRef) return;
     textareaRef.style.height = "auto";
-    const lineHeight = 22;
-    const maxHeight = lineHeight * 10;
-    textareaRef.style.height = `${Math.min(textareaRef.scrollHeight, maxHeight)}px`;
+    textareaRef.style.height = `${textareaRef.scrollHeight}px`;
   };
   createEffect(on(composer, () => queueMicrotask(resizeTextarea), { defer: true }));
 
@@ -1049,7 +1053,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
     onFiles: addPendingFiles,
     onRefusal: setUploadError,
   });
-  const { isFileDragActive, activeDropZone } = drop;
+
 
   createEffect(() => {
     const window = feed();
@@ -1365,6 +1369,18 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
   });
 
   const agentClosing = () => modeEnabled() && agentExitPhase(params.agentId)?.closing === true;
+  const agentName = () => agent()?.name ?? "the agent";
+  const busyMode = () => agent()?.queueMode ?? (agent()?.durable ? "steer" : "queue");
+  const hasDraft = () => !!input().trim() || annotations.notes().length > 0;
+  const blockedBusyFiles = () => isStreaming() && pendingFiles().length > 0;
+  const busyHint = () => {
+    if (blockedBusyFiles()) return "Wait for the current response before attaching files.";
+    switch (busyMode()) {
+      case "steer": return `${agentName()} reads this before its next step`;
+      case "queue": return `Sends when ${agentName()} is done`;
+      case "interrupt": return `Stops ${agentName()} and sends this`;
+    }
+  };
   const agentWorking = () => modeEnabled() ? !!agentActivity(params.agentId)?.running : isStreaming();
   const agentSubtitle = () => agent()?.role?.trim() || agent()?.description;
   let toolbarRef!: HTMLDivElement;
@@ -1473,7 +1489,6 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
       inert={settingsOpen()}
       onClick={handleCodeCopy}
       classList={{
-        "drop-active": isFileDragActive(),
         "hero-mode": heroPhase() !== "off",
         "hero-sent": heroPhase() === "exiting" || heroPhase() === "off",
       }}
@@ -1481,13 +1496,6 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
       <div class="chat-main">
       <Show when={shell()}>
         <DurableThreadTabs agentId={params.agentId} threads={threads} />
-      </Show>
-      <Show when={firstChat.failed() || missingModel()}>
-        <div class="desktop-chat-repair">
-          <Show when={firstChat.failed()}><p role="alert">{configuredPlatformName()} could not complete the first turn.</p></Show>
-          <Show when={firstChat.failed()}><Button onClick={() => void firstChat.retry()}>Try again</Button></Show>
-          <Button onClick={() => navigate(repairModel())}>Fix model access</Button>
-        </div>
       </Show>
       <Show when={firstChat.readError()}><p role="status">{configuredPlatformName()} could not check the first turn. {configuredPlatformName()} will try again.</p></Show>
       <ArchivedSessionBanner
@@ -1532,7 +1540,6 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
             }
           }}
           classList={{
-            "drop-target": isFileDragActive() && activeDropZone() === "history",
             "feed-messages": !!feed(),
           }}
         >
@@ -1560,7 +1567,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
           </Show>
         </div>
 
-        <div class="composer-zone">
+        <div class="composer-zone" ref={composerZoneRef}>
         <Show when={feed()?.detached()}>
           <Button class="ui-button feed-jump" onClick={jumpToLatest}>
             Jump to latest
@@ -1572,7 +1579,6 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
         <Show when={feedChat()?.subagents} keyed>{(chat) =>
           <SubagentRunningStrip chat={chat} onShow={(id) => void jumpToSubagentDispatch(id)} />
         }</Show>
-        <PendingAttachments files={composer().files} drop={drop} error={durableSendError()} />
 
       <Show when={annotations.notes().length > 0}>
         <ul class="annotation-notes" aria-label="Dashboard notes">
@@ -1599,7 +1605,21 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
         </ul>
       </Show>
 
-      <div class="input-area" classList={{ "drop-active": isFileDragActive() }}>
+      <Show when={firstChat.failed() || missingModel()}>
+        <div class="desktop-chat-repair">
+          <Icon name="circle-exclamation-point" aria-hidden="true" />
+          <p role="alert">{firstChat.failed()
+            ? `${configuredPlatformName()} could not complete the first turn.`
+            : `${agent()?.model?.model} isn't set up on this computer, so ${agentName()} can't reply.`}</p>
+          <div class="desktop-chat-repair-actions">
+            <Show when={firstChat.failed()}><Button onClick={() => void firstChat.retry()}>Try again</Button></Show>
+            <Button variant="primary" onClick={() => navigate(repairModel())}>Fix model access</Button>
+          </div>
+        </div>
+      </Show>
+
+      <ComposerAttachmentNotices drop={drop.isFileDragActive()} error={composer().files.uploadError() || durableSendError()} />
+      <div class="input-area">
         <input
           ref={fileInputRef}
           class="file-input"
@@ -1614,43 +1634,61 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
             e.currentTarget.value = "";
           }}
         />
-        <div
-          class="input-pill"
-          classList={{
-            "drop-target":
-              isFileDragActive() && activeDropZone() === "composer",
-          }}
-        >
-          <Show when={isFileDragActive() && activeDropZone() === "composer"}>
-            <div class="input-drop-hint">Drop files to attach</div>
+        <ComposerSurface
+          files={composer().files}
+          attachDisabled={loading() || uploadingFiles() || isStreaming() || impersonationStatus()?.active}
+          onAttach={() => fileInputRef?.click()}
+          actions={<>
+          <Show when={!shell() && contextUsage()}>
+            {(usage) => <ContextUsageRing inputTokens={usage().inputTokens} maxTokens={usage().maxTokens} />}
           </Show>
-        <button
-          type="button"
-          class="pill-btn attach-btn"
-          classList={{
-            "drop-target": isFileDragActive() && activeDropZone() === "attach",
-          }}
-          aria-label="Attach files"
-          disabled={
-            loading() ||
-            uploadingFiles() ||
-            isStreaming() ||
-            impersonationStatus()?.active
-          }
-          onClick={() => fileInputRef?.click()}
+          <Show when={isStreaming() && hasDraft()}>
+            <span class="composer-busy-hint">{busyHint()}</span>
+          </Show>
+          <Show when={isStreaming()}>
+            <Button
+              class={`pill-btn stop-btn${stopping() ? " stopping" : ""}${hasDraft() ? " stop-icon" : ""}`}
+              disabled={stopping()}
+              onClick={() => void handleStop()}
+              aria-label="Stop agent"
+              aria-busy={stopping()}
+            >
+              <span class="stop-square" aria-hidden="true" />
+              <Show when={!hasDraft()}><span class="stop-btn-label">{stopping() ? "Stopping…" : "Stop"}</span></Show>
+            </Button>
+          </Show>
+          <Show when={!isStreaming() || hasDraft()}>
+            <ComposerSend
+              label="Send message"
+              onClick={handleSend}
+              disabled={
+                impersonationStatus()?.active ||
+                (!hasDraft() && pendingFiles().length === 0) ||
+                blockedBusyFiles() ||
+                loading() ||
+                uploadingFiles() ||
+                (threads.draftActive() && (draftSending() || threads.busy())) ||
+                compactStatusForCurrentSession()?.state === "running"
+              }
+            />
+          </Show>
+          </>}
         >
-          <Icon name="paperclip" aria-hidden="true" />
-        </button>
           <textarea
             ref={textareaRef}
             class="input"
             placeholder={
               impersonationStatus()?.active
                 ? "Read-only — exit impersonation to send."
-                : shell() && activeDashboardTitle() ? `Message about ${activeDashboardTitle()}…` : "Message..."
+                : shell() && activeDashboardTitle()
+                  ? `Message about ${activeDashboardTitle()}…`
+                  : isStreaming() && busyMode() === "steer"
+                    ? `Add to what ${agentName()} is doing…`
+                    : `Message ${agentName()}…`
             }
             value={input()}
             disabled={impersonationStatus()?.active}
+            readOnly={uploadingFiles()}
             onInput={(e) => {
               setInput(e.currentTarget.value);
               resizeTextarea();
@@ -1659,43 +1697,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
             onPaste={handlePaste}
             rows={1}
           />
-          <Show when={!shell() && contextUsage()}>
-            {(usage) => <ContextUsageRing inputTokens={usage().inputTokens} maxTokens={usage().maxTokens} />}
-          </Show>
-          <Show
-            when={isStreaming()}
-          fallback={
-            <button
-              class="pill-btn send-btn"
-              onClick={handleSend}
-              disabled={
-                impersonationStatus()?.active ||
-                (!input().trim() && pendingFiles().length === 0 && annotations.notes().length === 0) ||
-                loading() ||
-                uploadingFiles() ||
-                (threads.draftActive() && (draftSending() || threads.busy())) ||
-                compactStatusForCurrentSession()?.state === "running"
-              }
-              aria-label="Send message"
-            >
-              <Icon name="arrow-up" class="send-icon" aria-hidden="true" />
-            </button>
-          }
-        >
-          <button
-            class="pill-btn stop-btn"
-            classList={{ stopping: stopping() }}
-            disabled={stopping()}
-            onClick={() => void handleStop()}
-            aria-label="Stop agent"
-          >
-            <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor">
-              <rect width="10" height="10" rx="2" />
-            </svg>
-            <span class="stop-btn-label">Stop</span>
-          </button>
-        </Show>
-        </div>
+        </ComposerSurface>
         <Show when={impersonationStatus()?.active}>
           <div class="readonly-impersonation-hint">
             Read-only — exit impersonation to send.

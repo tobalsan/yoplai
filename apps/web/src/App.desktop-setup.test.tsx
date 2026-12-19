@@ -981,6 +981,8 @@ it("offers model repair for an agent whose exact model is missing", async () => 
   wizardExited = true;
   overrides = (path) => path === "/api/model-access/models" ? response({ models: [models[1]] }) : undefined;
   boot("/chat/alpha?session=unrelated");
+  await button("Fix model access");
+  expect(root.textContent).toContain("owned isn't set up on this computer, so Alpha can't reply.");
   await click("Fix model access");
   await heading("Choose a model provider");
   await waitFor(() => expect(new URLSearchParams(location.search).get("return")).toBe("/chat/alpha?session=unrelated"));
