@@ -14,7 +14,7 @@ Put all page code in one `<script type="module">` after the markup (never a clas
 
 `DashboardKit` components: `callout`, `kpis`/`kpi`, `table`, `pill`, `segmented`, `filters`, `tabs`, ranked `list`, sanitized `md`, `chart`, and `format`. `/d-assets/v3/sample.html` shows every one. Pages that still load `/d-assets/v1/` or `/d-assets/v2/` keep working; use `v3` for new pages (required for editable pages).
 
-The theme follows the viewer's light/dark mode (`data-theme="light|dark"` overrides it) and inherits deployment colors from `$MAGE_HOME/theme.css`. Print styles are A4 and hide filters, search, and buttons. Use DOM APIs or Kit helpers for dynamic content; use `textContent`, never interpolate untrusted values into `innerHTML`. The CSP permits platform `/d-assets/`, inline page script/style, data/blob images, and network requests only to the page's own edit endpoints.
+The kit defaults to the Mage palette and follows the viewer's light/dark mode (`data-theme="light|dark"` overrides it). Deployments can override `--canvas`, `--surface`, `--ink`, `--ink-muted`, `--line-control`, and `--accent` in `$MAGE_HOME/theme.css`. Add `data-mage-dashboard-theme` to `<html>` to opt out. Print styles are A4 and hide filters, search, and buttons. Use DOM APIs or Kit helpers for dynamic content; use `textContent`, never interpolate untrusted values into `innerHTML`. The CSP permits platform `/d-assets/`, inline page script/style, data/blob images, and network requests only to the page's own edit endpoints.
 
 ## Editable controls
 
@@ -53,7 +53,7 @@ add.addEventListener("click", async () => {
 
 - **Format every number** with a `format` (`number`, `currency:EUR`, `compact:EUR`, `percent`, `date`); raw `1234567` or ISO dates look broken. `percent` expects a ratio (0.12 → 12.0%).
 - **States are pills.** Map each status to a tone: `critical` (bad, act now), `warn` (needs attention), `good` (healthy), `info` (neutral fact), `neutral` (inactive/other). Keep one mapping across the page so colors keep their meaning.
-- **Color means state.** Charts use the default palette; use tone colors (`"var(--dk-negative)"` etc.) only when the series _is_ a state. Use theme tokens only: no custom hex, gradients, or emoji, so dark mode and deployment themes keep working.
+- **Color means state.** The accent colors the first chart series, heatmaps, and links. Charts use the default palette for categories. Use tone colors (`"var(--dk-negative)"` etc.) only when the series _is_ a state. Use theme tokens only: no custom hex, gradients, or emoji, so dark mode and deployment themes keep working.
 - **Cap long tables** with `limit: 10` ("Show all" expands), `search: false` under ~15 rows, and link the name column to its drill-down with `href`.
 - **No ECharts `title`**; put an `h2` above the chart.
 - **Safe DOM:** `textContent` or Kit helpers for dynamic text, never untrusted `innerHTML`.

@@ -19,6 +19,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 - **⚠ BREAKING**: A `theme.css` that sets `--accent` to restyle primary should rename it to `--primary`; `--accent` now sets the orange brand accent.
 
+- Dashboards default to the Mage palette in light and dark and honor the new deployment theme tokens.
+
 ### Fixed
 
 - Markdown links with blocked or empty destinations display as plain text.

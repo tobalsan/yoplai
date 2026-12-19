@@ -984,11 +984,11 @@ describe("dashboard viewer", () => {
 });
 
 describe("dashboard kit assets", () => {
-  it("serves the deployment theme mapping without caching", async () => {
+  it("serves the deployment theme stylesheet without caching", async () => {
     vi.stubEnv("MAGE_HOME", root);
     await fs.writeFile(
       path.join(root, "theme.css"),
-      ":root { --bg-base: #010203; }"
+      ":root { --canvas: #010203; }"
     );
     const response = await createDashboardAssetRoutes(() => config).request(
       "/theme.css"
@@ -997,10 +997,7 @@ describe("dashboard kit assets", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-cache");
     expect(response.headers.get("content-type")).toContain("text/css");
-    expect(css).toContain("--dk-bg: var(--bg-base)");
-    expect(css).toContain(":root:root:not(");
-    expect(css).not.toContain("--dk-positive");
-    expect(css).toMatch(/}\n:root \{ --bg-base: #010203; \}$/);
+    expect(css).toContain(":root { --canvas: #010203; }");
   });
 
   it("serves an empty deployment theme when theme.css is absent", async () => {
@@ -1013,7 +1010,7 @@ describe("dashboard kit assets", () => {
     expect(await response.text()).toBe("");
   });
 
-  it("serves only fixed versioned public assets with week-long caching", async () => {
+  it("serves only fixed versioned public assets with their cache policies", async () => {
     const routes = createDashboardAssetRoutes(() => config);
     const response = await routes.request("/v3/kit.js");
     expect(response.status).toBe(200);
@@ -1022,6 +1019,11 @@ describe("dashboard kit assets", () => {
     );
     expect(response.headers.get("x-content-type-options")).toBe("nosniff");
     expect(await response.text()).toContain("DashboardKit");
+    for (const asset of ["kit.css", "sample.html"]) {
+      const response = await routes.request(`/v3/${asset}`);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("no-cache");
+    }
     expect((await routes.request("/v1/kit.js")).status).toBe(200);
     expect((await routes.request("/v2/kit.js")).status).toBe(200);
     expect((await routes.request("/v4/kit.js")).status).toBe(404);

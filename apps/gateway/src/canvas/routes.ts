@@ -36,18 +36,18 @@ import {
   verifyDashboardEditToken,
 } from "./edit.js";
 
-// Versions are cached for a week; bump when the kit changes. Older versions keep
-// resolving to the current (backward-compatible) files.
+// Older asset versions resolve to the current backward-compatible files.
 const ASSET_VERSION = DASHBOARD_EMBED_ASSET_VERSION;
 const ASSET_VERSIONS = new Set(["v1", "v2", ASSET_VERSION]);
 const ASSET_CACHE = "public, max-age=604800";
-const THEME_MAPPING = `:root:root:not([data-mage-dashboard-theme]) {
-  --dk-bg: var(--bg-base);
-  --dk-surface: var(--bg-surface);
-  --dk-text: var(--text-primary);
-  --dk-muted: var(--text-secondary);
-  --dk-border: var(--border-default);
-  --dk-accent: var(--bg-accent);
+// Map optional deployment values without replacing kit defaults or page-owned colors.
+const THEME_MAPPING = `:root:not([data-mage-dashboard-theme]) {
+  --_dk-theme-bg: var(--canvas);
+  --_dk-theme-surface: var(--surface);
+  --_dk-theme-text: var(--ink);
+  --_dk-theme-muted: var(--ink-muted);
+  --_dk-theme-border: var(--line-control);
+  --_dk-theme-accent: var(--accent);
 }\n`;
 const ASSETS = {
   "kit.js": {
@@ -156,12 +156,14 @@ export function createDashboardAssetRoutes(
   });
   routes.get("/:version/:asset", async (c) => {
     if (!ASSET_VERSIONS.has(c.req.param("version"))) return c.notFound();
-    const asset = ASSETS[c.req.param("asset") as keyof typeof ASSETS];
+    const assetName = c.req.param("asset") as keyof typeof ASSETS;
+    const asset = ASSETS[assetName];
     if (!asset) return c.notFound();
     const body = await fs.readFile(asset.url);
     const headers: Record<string, string> = {
       "Content-Type": asset.type,
-      "Cache-Control": ASSET_CACHE,
+      // Revalidate the palette and sample so they track the unversioned theme bridge.
+      "Cache-Control": assetName === "kit.css" || assetName === "sample.html" ? "no-cache" : ASSET_CACHE,
       "X-Content-Type-Options": "nosniff",
     };
     if (asset.type.startsWith("text/html")) {
@@ -597,7 +599,7 @@ export function injectDashboardRuntime(
   const hasClosingHead = /<\/head\s*>/i.test(html);
   if (hasClosingHead) html = html.replace(/<\/head\s*>/i, `${theme}</head>`);
   const chatStyle = runtime.chatHref ? `<style>
-.mage-dashboard-chat{position:fixed;bottom:16px;right:16px;z-index:1000;display:inline-flex;align-items:center;gap:8px;box-sizing:border-box;min-height:40px;padding:8px 16px 8px 14px;border:0;border-radius:999px;--mage-chat-accent:var(--bg-accent,#2563eb);background:var(--mage-chat-accent);color:var(--text-on-accent,#fff);font:600 14px/20px system-ui,sans-serif;text-decoration:none;box-shadow:0 4px 14px color-mix(in srgb,var(--mage-chat-accent) 35%,transparent),0 1px 3px rgba(0,0,0,.2);transition:background-color 150ms ease,box-shadow 150ms ease}
+.mage-dashboard-chat{position:fixed;bottom:16px;right:16px;z-index:1000;display:inline-flex;align-items:center;gap:8px;box-sizing:border-box;min-height:40px;padding:8px 16px 8px 14px;border:0;border-radius:999px;--mage-chat-accent:var(--bg-accent,var(--dk-accent,#f2681c));background:var(--mage-chat-accent);color:var(--text-on-accent,#0b0b0b);font:600 14px/20px system-ui,sans-serif;text-decoration:none;box-shadow:0 4px 14px color-mix(in srgb,var(--mage-chat-accent) 35%,transparent),0 1px 3px rgba(0,0,0,.2);transition:background-color 150ms ease,box-shadow 150ms ease}
 .mage-dashboard-chat svg{width:18px;height:18px;flex:none}
 .mage-dashboard-chat:hover{background:color-mix(in srgb,var(--mage-chat-accent) 85%,#000);box-shadow:0 6px 18px color-mix(in srgb,var(--mage-chat-accent) 45%,transparent),0 1px 3px rgba(0,0,0,.2)}
 .mage-dashboard-chat:focus-visible{outline:2px solid var(--mage-chat-accent);outline-offset:3px}
