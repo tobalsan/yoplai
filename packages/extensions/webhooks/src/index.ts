@@ -15,6 +15,7 @@ import {
   WEBHOOK_SCRIPT_OWNER,
 } from "./routes.js";
 import { ensureWebhookSecrets, webhookSecretKey } from "./secrets.js";
+import { startWebhookCallStore, stopWebhookCallStore } from "./calls.js";
 import { webhookAgentTools } from "./tools.js";
 
 const WebhooksExtensionConfigSchema = z
@@ -92,6 +93,7 @@ const webhooksExtension: Extension = {
   },
   async start(ctx: ExtensionContext) {
     hostContext = ctx;
+    startWebhookCallStore(ctx.getDataDir(), (message) => ctx.logger.warn(message));
     loggedUrls.clear();
     // With no webhooks configured, the secret store is not read, so a leftover or broken file cannot stop the gateway.
     if (!hasWebhooks(ctx)) {
@@ -117,6 +119,7 @@ const webhooksExtension: Extension = {
       await terminateRunningScripts(WEBHOOK_SCRIPT_OWNER);
     } finally {
       clearWebhooksRuntime();
+      if (hostContext) stopWebhookCallStore(hostContext.getDataDir());
       hostContext = undefined;
     }
   },
@@ -138,3 +141,4 @@ export {
   webhookSecretKey,
 } from "./secrets.js";
 export { interpolateWebhookPrompt, resolveWebhookPrompt } from "./prompt.js";
+export { getWebhookCallStore } from "./calls.js";

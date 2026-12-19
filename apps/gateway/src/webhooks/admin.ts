@@ -2,10 +2,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import yaml from "js-yaml";
-import { isMap, type Document, type YAMLMap } from "yaml";
+import { isMap, Scalar, type Document, type YAMLMap } from "yaml";
 import {
   ensureWebhookSecrets,
   generateWebhookSecret,
+  getWebhookCallStore,
   loadWebhookSecrets,
   resolveWebhookBaseUrl,
   saveWebhookSecrets,
@@ -163,12 +164,24 @@ async function settings(agentId: string, name: string, raw: Raw, actor: WebhookA
   const webhook = defaults.success ? defaults.data : WebhookConfigSchema.parse({ prompt: "" });
   const ownerUserId = webhook.credentialMode === "owner" ? webhook.ownerUserId : undefined;
   const editable = mayChange(raw, actor);
+  const lastCall = editable ? getWebhookCallStore(CONFIG_DIR)?.readCall(agentId, name) : undefined;
   let url: string | undefined;
   if (editable) {
     const { secrets } = ensureWebhookSecrets(CONFIG_DIR, [{ id: agentId, webhooks: { [name]: webhook } } as unknown as AgentConfig]);
     url = `${resolveWebhookBaseUrl(loadConfig())}/hooks/${agentId}/${name}/${secrets[webhookSecretKey(agentId, name)]}`;
   }
   const ownerDisplayName = ownerUserId ? await ownerName(ownerUserId) : undefined;
+  const attribution = editable ? webhook.askedBy : undefined;
+  let askedBy: WebhookSettings["askedBy"];
+  if (attribution) {
+    const { conversation, ...provenance } = attribution;
+    const userDisplayName = actor.multiUser && provenance.userId ? await ownerName(provenance.userId) : undefined;
+    askedBy = {
+      ...provenance,
+      ...(userDisplayName && { userDisplayName }),
+      ...(conversation && (!actor.multiUser || (actor.userId !== undefined && actor.userId === provenance.userId)) && { conversation }),
+    };
+  }
   return {
     name,
     credentialMode: webhook.credentialMode,
@@ -177,6 +190,8 @@ async function settings(agentId: string, name: string, raw: Raw, actor: WebhookA
     ...(url ? { url } : {}),
     ...(ownerUserId ? { ownerUserId } : {}),
     ...(ownerDisplayName ? { ownerDisplayName } : {}),
+    ...(askedBy && { askedBy }),
+    ...(lastCall && { lastCall }),
     ...(editable ? {
       prompt: typeof raw.prompt === "string" ? raw.prompt : "",
       langfuseTracing: webhook.langfuseTracing,
@@ -337,8 +352,24 @@ async function createWebhookNow(agent: AgentConfig, body: unknown, authorize: Au
     if (Object.hasOwn(current, webhookName)) throw new WebhookAdminError(409, "A webhook with this name already exists.", "name");
     if (!isRecord(parsed.webhooks)) doc.set("webhooks", doc.createNode({}));
     const webhooks = writableMap(doc.get("webhooks", true));
-    const initial = actor.kind === "tool" ? { enabled: false, pendingApproval: true } : {};
+    const { userId, conversation, source } = actor;
+    const initial = actor.kind === "tool" ? {
+      enabled: false,
+      pendingApproval: true,
+      askedBy: {
+        at: new Date().toISOString(),
+        ...(userId && { userId }),
+        ...(conversation && { conversation }),
+        ...(source && { source }),
+      },
+    } : {};
     const entry = doc.createNode(initial);
+    if (initial.askedBy) {
+      // Discovery also reads this YAML with a parser that treats bare dates as timestamps.
+      const at = new Scalar(initial.askedBy.at);
+      at.type = Scalar.QUOTE_DOUBLE;
+      entry.setIn(["askedBy", "at"], at);
+    }
     webhooks.set(webhookName, entry);
     return applyPatch(doc, entry, current as Record<string, Raw>, webhookName, initial,
       { ...patch, enabled: actor.kind !== "tool" && patch.enabled === false ? false : undefined }, actor);
@@ -370,6 +401,7 @@ async function deleteWebhookNow(agent: AgentConfig, name: string, authorize: Aut
     const stale = current.signingSecret === `$env:${envName}` && !references(webhooks, envName, name);
     return { next: undefined, staleEnv: stale ? [envName] : [] };
   });
+  getWebhookCallStore(CONFIG_DIR)?.forgetCall(agent.id, name);
   const secrets = loadWebhookSecrets(CONFIG_DIR);
   const key = webhookSecretKey(agent.id, name);
   if (key in secrets) {

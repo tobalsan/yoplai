@@ -1715,6 +1715,29 @@ describe("api core session resolution", () => {
         expect((await readHooks())).not.toHaveProperty("on-hook");
       });
 
+      it("shows another manager who asked for a Team webhook without revealing their thread", async () => {
+        const { runWebhookAdmin } = await import("../webhooks/admin.js");
+        const authorize = () => ({
+          kind: "tool" as const, userId: "alice", conversation: "thread:private-ledger",
+          source: "web", multiUser: true, canManageTeam: true,
+        });
+        const base = "/agents/alpha/webhooks";
+        const agent = (loadConfigValue.agents as never[])[0];
+        await runWebhookAdmin(agent, authorize, { action: "create", input: { name: "ledger", prompt: "Review ledger" } });
+        const read = async () => (await (await send("GET", base)).json() as { name: string; askedBy?: unknown }[]).find(({ name }) => name === "ledger");
+        expect((await read())?.askedBy).toMatchObject({
+          at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/), userId: "alice", conversation: "thread:private-ledger", source: "web",
+        });
+        signIn("bob", "superadmin");
+        const otherManager = (await read())?.askedBy;
+        expect(otherManager).toMatchObject({ userId: "alice", userDisplayName: "Alice", source: "web" });
+        expect(otherManager).not.toHaveProperty("conversation");
+        signIn("alice", "admin");
+        expect((await send("PATCH", base + "/ledger", { credentialMode: "owner" })).status).toBe(200);
+        signIn("bob", "superadmin");
+        expect(await read()).not.toHaveProperty("askedBy");
+      });
+
       it("hides another user's Mine webhook from tools entirely", async () => {
         await fs.appendFile(yamlPath(), "    credentialMode: owner\n    ownerUserId: alice\n");
         const { runWebhookAdmin } = await import("../webhooks/admin.js");

@@ -1,5 +1,5 @@
 import { Portal } from "solid-js/web";
-import { createComputed, createEffect, createResource, createSignal, For, on, onCleanup, Show } from "solid-js";
+import { createComputed, createEffect, createMemo, createResource, createSignal, For, on, onCleanup, Show } from "solid-js";
 import {
   createWebhook,
   deleteWebhook,
@@ -10,6 +10,7 @@ import {
   type WebhookField,
   type WebhookPatch,
 } from "../api/webhooks";
+import { fetchThreads, type DurableThread } from "../api/durable";
 import { fetchAgents } from "../api/agents";
 import { Select } from "../components/ui/Select";
 import { CopyButton } from "../components/CopyButton";
@@ -58,6 +59,81 @@ const CHECK_LOCATIONS = [
 ];
 const OWNER_ONLY_TITLE = "Only the owner can change this webhook";
 const TEAM_ONLY_TITLE = "Only agent managers can change team webhooks";
+
+function formatWebhookTime(at: string): string {
+  const date = new Date(at);
+  if (!Number.isFinite(date.getTime())) return at;
+  const now = new Date();
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  const day = date.toDateString();
+  const time = date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  if (day === now.toDateString() || day === yesterday.toDateString()) {
+    const relative = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+    return `${relative.format(day === now.toDateString() ? 0 : -1, "day")} ${time}`;
+  }
+  const shortDate = new Intl.DateTimeFormat(undefined, {
+    weekday: "short", day: "numeric", month: "short",
+    ...(date.getFullYear() !== now.getFullYear() && { year: "numeric" }),
+  }).format(date);
+  return `${shortDate}, ${time}`;
+}
+
+function askedByLocation(
+  askedBy: NonNullable<WebhookCredentials["askedBy"]>,
+  userId: string | undefined,
+  threads: DurableThread[],
+): string {
+  const { conversation, userDisplayName, source } = askedBy;
+  if (conversation === "main") return ", in Main";
+  if (conversation?.startsWith("thread:")) {
+    const id = conversation.slice("thread:".length);
+    return `, in ${threads.find((thread) => thread.id === id)?.title || "a thread"}`;
+  }
+  if (conversation?.startsWith("room:")) return ", in a room";
+  if (userDisplayName && askedBy.userId !== userId) return `, for ${userDisplayName}`;
+  if (source && source !== "web") {
+    const label = source === "irc" ? "IRC" : source.charAt(0).toUpperCase() + source.slice(1);
+    return `, in ${label}`;
+  }
+  return "";
+}
+
+const CALL_STATUS = {
+  running: "Running", done: "Done", failed: "Failed",
+  stopped: "Stopped", skipped: "Skipped", refused: "Refused",
+};
+const CALL_REASON = {
+  duplicate: "duplicate delivery",
+  bad_signature: "signature didn't match",
+  too_large: "too large",
+  owner_missing: "owner missing",
+  owner_needs_multi_user: "needs multi-user mode",
+};
+
+function LastWebhookCall(props: { call: NonNullable<WebhookCredentials["lastCall"]> }) {
+  const outcome = () => {
+    const value = props.call.outcome;
+    return value !== undefined && Object.hasOwn(CALL_STATUS, value) ? value : undefined;
+  };
+  const reason = () => props.call.reason ? CALL_REASON[props.call.reason] : undefined;
+  return (
+    <>
+      {formatWebhookTime(props.call.at)}
+      <Show when={outcome()}>
+        {(outcome) => <>
+          {" · "}
+          <span class="wh-call-status" data-outcome={outcome()}>
+            <Show when={outcome() === "done" || outcome() === "failed" || outcome() === "refused"}>
+              <UiIcon name={outcome() === "done" ? "check" : "circle-alert"} size={13} aria-hidden="true" />
+            </Show>
+            <span>{CALL_STATUS[outcome()]}{reason() ? ` · ${reason()}` : ""}</span>
+          </span>
+        </>}
+      </Show>
+    </>
+  );
+}
 
 /** Copy field of the created and regenerated views. */
 function BigUrl(props: { name: string; url: string }) {
@@ -476,6 +552,17 @@ export function WebhooksBody(props: {
     const scope = loadedScope();
     return scope && sameScope(scope) ? webhooks.latest : undefined;
   };
+  const threadAgent = createMemo(() => currentList()?.some((webhook) =>
+    !isReadOnly(webhook) && webhook.askedBy?.conversation?.startsWith("thread:"),
+  ) ? props.agentId : undefined);
+  const [threads, setThreads] = createSignal<DurableThread[]>([]);
+  createEffect(on(threadAgent, (agentId) => {
+    setThreads([]);
+    if (!agentId) return;
+    let active = true;
+    onCleanup(() => { active = false; });
+    void fetchThreads(agentId).then((list) => { if (active) setThreads(list); }, () => {});
+  }));
   const loading = () => target().state === "loading" || (webhooks.loading && !currentList());
   const ready = () => target().state === "ready" && !loading() && !loadError();
   const isEmpty = () => ready() && currentList()?.length === 0;
@@ -658,6 +745,14 @@ export function WebhooksBody(props: {
                     <dl class="wh-details">
                       <Show when={!readOnly() && webhook.prompt}>
                         {(prompt) => <><dt>Prompt</dt><dd class="wh-prompt">“{prompt()}”</dd></>}
+                      </Show>
+                      <Show when={!readOnly() && webhook.askedBy}>
+                        {(attribution) => <>
+                          <dt>Asked by</dt><dd>{agentName()}{askedByLocation(attribution(), requester().user?.id, threads())} · {formatWebhookTime(attribution().at)}</dd>
+                        </>}
+                      </Show>
+                      <Show when={!readOnly() && webhook.lastCall}>
+                        {(call) => <><dt>Last call</dt><dd><LastWebhookCall call={call()} /></dd></>}
                       </Show>
                       <Show when={!readOnly() && webhook.hasSigningSecret}>
                         <dt>Signing secret</dt><dd>Set · checked before each run</dd>
@@ -1095,7 +1190,11 @@ const STYLES = `
 .wh-details { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 6px 12px; margin: 10px 0 0; color: var(--ink); font: 400 13px/18px var(--font); }
 .wh-details:empty { display: none; }
 .wh-details dt { color: var(--ink-faint); }
-.wh-details dd { margin: 0; }
+.wh-details dd { margin: 0; overflow-wrap: anywhere; }
+.wh-call-status { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; vertical-align: baseline; color: var(--ink-muted); font: 500 12px/16px var(--font); }
+.wh-call-status svg { flex: none; }
+.wh-call-status[data-outcome="done"] { color: var(--success); }
+.wh-call-status:is([data-outcome="failed"], [data-outcome="refused"]) { color: var(--danger); }
 .wh-prompt { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .wh-credentials { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .wh-owner { color: var(--ink-muted); }

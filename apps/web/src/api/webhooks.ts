@@ -1,3 +1,4 @@
+import type { WebhookAskedBy, WebhookLastCall } from "@mage/shared/types";
 import { API_BASE, apiFetch } from "./core";
 import { gatewayApiPath, type GatewayName } from "./gateway";
 
@@ -24,6 +25,8 @@ export type WebhookCredentials = {
   maxPayloadSize?: number;
   verification?: WebhookVerification | null;
   hasSigningSecret?: boolean;
+  askedBy?: WebhookAskedBy;
+  lastCall?: WebhookLastCall;
 };
 
 export type WebhookPatch = {

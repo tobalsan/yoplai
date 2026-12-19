@@ -585,6 +585,29 @@ it("admits team webhooks without a personal Durable preference and dedupes acros
   }
 });
 
+it("reports the outcome of an admitted webhook child", async () => {
+  let ctx!: ExtensionContext;
+  const gateway = await startDurableTestGateway({ startChannels(context) { ctx = context; } });
+  try {
+    gateway.script("Inventory checked.");
+    const deliver = (requestId: string) => ctx.submitWebhookInput!({
+      agentId: "pilot", owner: "local", name: "dispatch", text: "Check the inventory.", requestId,
+    });
+    const completed = await deliver("inventory-completed");
+    expect(completed.status).toBe("admitted");
+    if (completed.status !== "admitted") throw new Error("Webhook was not admitted");
+    await expect(completed.settled).resolves.toBe("done");
+
+    gateway.script({ errorMessage: "Synthetic dispatch failure" });
+    const failed = await deliver("inventory-failed");
+    expect(failed.status).toBe("admitted");
+    if (failed.status !== "admitted") throw new Error("Webhook was not admitted");
+    await expect(failed.settled).resolves.toBe("failed");
+  } finally {
+    await gateway.close();
+  }
+});
+
 it("declines Durable team inputs for sandboxed agents and rejects inactive webhooks", async () => {
   let ctx!: ExtensionContext;
   const webhooks = `webhooks:

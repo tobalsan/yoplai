@@ -43,7 +43,7 @@ describe("webhooks agent tools", () => {
     const manage = vi.fn(async () => created);
     await start(manage);
     const result = await tool("webhooks.create").execute({ name: "github-push", prompt: "Summarise $WEBHOOK_PAYLOAD", signingSecret: "whsec-arg" }, webChat({ userId: "alice" }));
-    expect(manage).toHaveBeenCalledWith("sales", { userId: "alice" }, { action: "create", input: { name: "github-push", prompt: "Summarise $WEBHOOK_PAYLOAD", signingSecret: "whsec-arg" } });
+    expect(manage).toHaveBeenCalledWith("sales", { userId: "alice", conversation: undefined, source: "web" }, { action: "create", input: { name: "github-push", prompt: "Summarise $WEBHOOK_PAYLOAD", signingSecret: "whsec-arg" } });
     expect(result).toMatchObject({ ok: true, webhook: { url: created.url, enabled: false, pendingApproval: true } });
     expect((result as { note: string }).note).toMatch(/Webhooks page/);
     expect(JSON.stringify(result)).not.toContain("whsec-arg");
@@ -56,9 +56,18 @@ describe("webhooks agent tools", () => {
     });
     await start(manage as never);
     expect(await tool("webhooks.update").execute({ name: "github-push", verification: null, signingSecret: "" }, webChat())).toMatchObject({ ok: true });
-    expect(manage).toHaveBeenLastCalledWith("sales", { userId: undefined }, { action: "update", name: "github-push", patch: { verification: null, signingSecret: "" } });
+    expect(manage).toHaveBeenLastCalledWith("sales", { userId: undefined, conversation: undefined, source: "web" }, { action: "update", name: "github-push", patch: { verification: null, signingSecret: "" } });
     expect(await tool("webhooks.rotate_secret").execute({ name: "github-push" }, webChat())).toMatchObject({ ok: true, webhook: { url: created.url } });
     expect(await tool("webhooks.delete").execute({ name: "gone" }, webChat())).toEqual({ ok: false, error: "Webhook not found" });
+  });
+
+  it("passes a legacy Slack turn to the host with its surface and no conversation", async () => {
+    const manage = vi.fn(async () => created);
+    await start(manage);
+    const input = { name: "github-push", prompt: "Summarise the push" };
+    const context = webChat({ userId: "alice", run: { source: "slack", sender: { kind: "slack" } } });
+    expect(await tool("webhooks.create").execute(input, context)).toMatchObject({ ok: true });
+    expect(manage).toHaveBeenCalledWith("sales", { userId: "alice", source: "slack", conversation: undefined }, { action: "create", input });
   });
 
   it("refuses runs no person started", async () => {
