@@ -1331,8 +1331,9 @@ it.each(["chat", "room"])("streams the held runtime trace without draft text in 
         onEvent({ type: "tool_call", id: "dispatcher-private", name: "mage_tool_call", arguments: {
           name: "hold_bookkeeping", arguments: { note: "hidden-dispatch-arg" },
         } });
+        onEvent({ type: "text", data: "» Listing the garden beds\n" });
         onEvent({ type: "tool_call", id: "beds-1", name: "list_beds", arguments: { garden: "north" } });
-        onEvent({ type: "text", data: "Unreviewed narration." });
+        onEvent({ type: "text", data: "Unreviewed narration.\n» Planning the next bed\n" });
         await release.promise;
         return { text: "Plant plums." };
       }),
@@ -1375,10 +1376,10 @@ it.each(["chat", "room"])("streams the held runtime trace without draft text in 
       };
     }
     const hidden = /turn_plan|hidden plan|hold_bookkeeping|bookkeeping-private|hidden-bookkeeping-arg|mage_tool_call|dispatcher-private|hidden-dispatch-arg/;
-    const call = { id: "beds-1", name: "list_beds", arguments: { garden: "north" }, status: "done", isError: false };
+    const call = { id: "beds-1", name: "list_beds", arguments: { garden: "north" }, label: "Listing the garden beds", status: "running", isError: false };
     await vi.waitFor(async () => {
       const frame = await read();
-      expect(frame.live).toMatchObject({ text: "", reasoning: ["Look at the beds."], toolCalls: [call], parts: [
+      expect(frame.live).toMatchObject({ text: "", activity: "Planning the next bed", reasoning: ["Look at the beds."], toolCalls: [call], parts: [
         { type: "thinking", thinking: "Look at the beds." }, { type: "tool", call },
       ] });
       expect(JSON.stringify(frame)).not.toContain("Unreviewed narration");
@@ -1393,7 +1394,7 @@ it.each(["chat", "room"])("streams the held runtime trace without draft text in 
       const detail = await gateway.request("local", `${feed}/messages/${reply!.id}`);
       expect(detail.status).toBe(200);
       const answer = await detail.json();
-      expect(answer).toMatchObject({ toolCalls: [{ id: "beds-1" }] });
+      expect(answer).toMatchObject({ toolCalls: [{ id: "beds-1", label: "Listing the garden beds" }] });
       expect(JSON.stringify([settled, answer])).not.toMatch(hidden);
     });
   } finally {
