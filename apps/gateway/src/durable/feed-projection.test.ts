@@ -271,11 +271,15 @@ it.each(["matching", "other task", "input"])("anchors stopped runtime rows at th
   if (following === "matching") expect(detail.parts?.[0]).toEqual({ type: "thinking", thinking: "Is it lit?" });
   expect(feedDetail(records, "m_13")?.toolCalls).toEqual([]);
 
-  for (const decision of [undefined, { state: "held" }, { state: "stream", unavailable: true }] as const) {
-    const hidden = projectRecords(entries, { ...decisions, ...(decision ? { [task]: decision } : { [task]: { state: "rejected" } }) }, new Set(), "en");
-    expect(feedDetail(hidden, stoppedId)).toBeUndefined();
+  for (const decision of [undefined, { state: "held" }, { state: "rejected" }, { state: "stream", unavailable: true }] as const) {
+    const hiddenDecisions = decision ? { ...decisions, [task]: decision } : { [nextTask]: decisions[nextTask] };
+    const hidden = projectRecords(entries, hiddenDecisions, new Set(), "en");
+    const items = feedItems(hidden).filter(({ role }) => role === "assistant");
+    expect(items).toMatchObject([{ text: "The path is clear.", toolCallCount: 0 }]);
+    expect(items[0]).not.toHaveProperty("stopped");
+    expect(items[0]).not.toHaveProperty("hasTrace");
+    expect(feedDetail(hidden, items[0].id)?.toolCalls).toEqual([]);
   }
-  expect(feedDetail(projectRecords(entries, { [nextTask]: { state: "stream" } }, new Set(), "en"), stoppedId)).toBeUndefined();
 });
 
 it.each([false, true])("keeps the existing answer group when a stopped trace is entirely hidden (partial: %s)", (partial) => {
