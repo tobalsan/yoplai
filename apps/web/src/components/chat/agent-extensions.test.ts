@@ -84,3 +84,33 @@ test("shows system items and counts account notices for a superadmin", () => {
   expect(panel.notices.map((notice) => notice.href)).toEqual(["/agents/pif/extensions/atlas", "/agents/pif/extensions/cedar"]);
   expect(panel.attention).toBe("2 extensions need your account");
 });
+
+test("offers unused extensions and shared servers in Top order with gateway permissions", () => {
+  const panel = deriveAgentExtensions({
+    agentId: "pif",
+    gateway: undefined,
+    requester: { ready: true, unknown: false, multiUser: true, isSuperadmin: false,
+      isExtensionEnabled: (id) => id === "workbench" },
+    catalog: [
+      extension("mcp", "MCP", { enabled: false }),
+      extension("webhooks", "Webhooks", { enabled: false }),
+      extension("audit", "Audit", { enabled: false }),
+      extension("active", "Active"),
+      extension("configured", "Configured", { enabled: false, requiredSecrets: ["key"], configValues: { key: true } }),
+      extension("grove", "Grove", { enabled: false, tier: "toggle-only", managedAtRoot: true }),
+      extension("birch", "birch", { enabled: false, tier: "toggle-only", oauth: { provider: "birch", scopes: [] } }),
+      extension("workbench", "Workbench", { enabled: false, tier: "bespoke-route", configRoutePath: "/agents/pif/workbench" }),
+    ],
+    mcp: { canConfigureTeam: false, servers: [{
+      name: "atlas", title: "Atlas MCP", url: "https://atlas.example/mcp", type: "http", auth: "none",
+      state: "disconnected", readOnly: false, shared: true, enabled: false,
+    }] },
+    top: { extensions: ["workbench"], mcp: [], system: { extensions: ["audit"], mcp: [] } },
+  });
+  expect(panel.addable).toMatchObject([
+    { name: "Workbench", mode: "bespoke", href: "/agents/pif/workbench" },
+    { name: "Atlas MCP", mode: "in-place", description: "https://atlas.example/mcp", disabled: "Ask an agent manager" },
+    { name: "birch", mode: "setup" },
+    { name: "Grove", mode: "in-place", disabled: "Configured in agent.yaml — edit the file to change." },
+  ]);
+});

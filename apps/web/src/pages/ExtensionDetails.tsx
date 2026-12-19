@@ -9,9 +9,10 @@ import { OAuthConnectCard } from "../components/OAuthConnectCard";
 import type { CredentialScope } from "../components/CredentialScopeTabs";
 import { ExtensionConfigForm, type ConnectSettingsActions } from "./ExtensionConfigForm";
 import { decodeRouteParam } from "../lib/path";
-import { useAgentTarget } from "../lib/agent-target";
+import { Button } from "../components/ui/Button";
+import { useAgentTarget, type AgentTarget } from "../lib/agent-target";
 import { isSingleUser, useRequester, type Requester } from "../lib/requester";
-import { gatewayKey, qualifyAgentRoute } from "../api/gateway";
+import { gatewayKey, qualifyAgentRoute, type GatewayName } from "../api/gateway";
 
 /**
  * Details page for one extension on one agent, reached by clicking an
@@ -23,15 +24,20 @@ export function ExtensionDetails(props: {
   extensionId?: string;
   /** A config route that falls back to this page passes its own requester, so Retry reads the capabilities that the route uses. */
   requester?: Accessor<Requester>;
+  panel?: { id: string; gateway: GatewayName; pending: () => boolean; onDone: () => void };
+
 }) {
   const routeParams = useParams<{ agentId: string; extensionId: string }>();
   // Router params keep the raw path segment, so a qualified remote ID needs decoding.
   const params = {
-    get agentId() { return decodeRouteParam(routeParams.agentId); },
+    get agentId() { return props.panel?.id ?? decodeRouteParam(routeParams.agentId); },
     // A config route that falls back to this page passes the extension, because its path has no `:extensionId`.
     get extensionId() { return props.extensionId ?? decodeRouteParam(routeParams.extensionId); },
   };
-  const { target, retry } = useAgentTarget(() => params.agentId);
+  const { target, retry } = props.panel ? {
+    target: createMemo<AgentTarget>(() => ({ state: "ready", agentId: params.agentId, gateway: props.panel?.gateway })),
+    retry: () => undefined,
+  } : useAgentTarget(() => params.agentId);
   const gateway = () => { const current = target(); return current.state === "ready" ? current.gateway : undefined; };
   const requester = props.requester ?? useRequester(gateway);
 
@@ -40,7 +46,7 @@ export function ExtensionDetails(props: {
   const targetKey = createMemo(() => { const current = target(); return current.state === "ready" ? gatewayKey(current.gateway, current.agentId) : undefined; });
   // The form, its drafts, and its actions belong to one extension of one agent. The catalog stays agent-wide.
   const formKey = createMemo(() => { const key = targetKey(); return key === undefined ? undefined : JSON.stringify([key, params.extensionId]); });
-  const [extensions, { mutate }] = createResource(
+  const [extensions, { mutate, refetch }] = createResource(
     () => { const current = target(); return current.state === "ready" ? current : null; },
     async (current) => ({ key: gatewayKey(current.gateway, current.agentId), list: await fetchAgentExtensions(current.agentId, current.gateway) })
   );
@@ -123,10 +129,10 @@ export function ExtensionDetails(props: {
 
   return (
     <>
-      <div class="ext-details">
-        <A href={backHref()} class="ext-details-back">
-          ← Back to agent
-        </A>
+      <div class={props.panel ? "ext-details-inline" : "ext-details"}>
+        <Show when={!props.panel}>
+          <A href={backHref()} class="ext-details-back">← Back to agent</A>
+        </Show>
 
         <Show when={target().state === "missing"}>
           <div class="ext-details-status ext-details-error" role="alert">
@@ -159,6 +165,7 @@ export function ExtensionDetails(props: {
           <Show when={entry()}>
           {(ext) => (
             <>
+              <Show when={!props.panel}>
               <div class="ext-details-heading">
                 <div class="ext-details-icon">
                   <Show
@@ -186,6 +193,7 @@ export function ExtensionDetails(props: {
                 <h1 class="ext-details-name">{ext().displayName}</h1>
               </div>
               <p class="ext-details-desc">{ext().description}</p>
+              </Show>
 
               <Show when={ext().oauth}>
                 {(oauth) => (
@@ -193,6 +201,10 @@ export function ExtensionDetails(props: {
                     agentId={params.agentId}
                     gateway={gateway()}
                     requester={requester}
+                    popup={!!props.panel}
+                    onConnected={async () => {
+                      if (props.panel && generation === mine && formKey() === form && !busy()) await refetch();
+                    }}
                     provider={oauth().provider}
                     scopes={oauth().scopes}
                     personalScopes={oauth().personalScopes}
@@ -269,11 +281,6 @@ export function ExtensionDetails(props: {
                         >
                           {ext().enabled ? "Disable" : "Enable"}
                         </button>
-                        <Show when={toggleError()}>
-                          {(message) => (
-                            <p class="ext-details-error">{message()}</p>
-                          )}
-                        </Show>
                       </Show>
                     }
                   >
@@ -301,6 +308,12 @@ export function ExtensionDetails(props: {
                   </p>
                 </Show>
               </Show>
+              <Show when={toggleError()}>{(message) =>
+                <p class="ext-details-error" role="alert">{message()}</p>
+              }</Show>
+              <Show when={props.panel && ext().enabled && ext().configured && (!ext().oauth || ext().oauthConnected)}>
+                <Button size="sm" variant="primary" classList={{ "ext-details-done": true }} disabled={props.panel?.pending()} onClick={() => props.panel?.onDone()}>Done</Button>
+              </Show>
             </>
           )}
         </Show>
@@ -317,6 +330,16 @@ export function ExtensionDetails(props: {
 export const EXTENSION_DETAILS_STYLES = `
         .ext-details-heading { display: contents; }
 
+        .ext-details-inline .ext-details-done {
+          margin-top: 16px;
+          background: var(--ink);
+          color: var(--surface);
+        }
+
+        .ext-details-inline .ext-details-configure {
+          box-shadow: inset 0 0 0 1px var(--line-control);
+        }
+
         .ext-details {
           padding: 24px;
           max-width: 520px;
@@ -326,32 +349,32 @@ export const EXTENSION_DETAILS_STYLES = `
           display: inline-block;
           margin-bottom: 20px;
           font-size: 14px;
-          color: var(--text-secondary);
+          color: var(--ink-muted);
           text-decoration: none;
         }
 
         .ext-details-back:hover {
-          color: var(--text-primary);
+          color: var(--ink);
         }
 
         .ext-details-status {
           padding: 12px 0;
           font-size: 14px;
-          color: var(--text-tertiary);
+          color: var(--ink-faint);
         }
 
         .ext-details-error {
-          color: #e55;
+          color: var(--danger);
         }
 
         .ext-details-icon {
           width: 64px;
           height: 64px;
-          border-radius: 12px;
-          background: #fff;
+          border-radius: var(--r-lg);
+          background: var(--extension-logo-tile);
           padding: 10px;
-          border: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.06));
-          color: var(--text-tertiary);
+          border: 1px solid var(--line);
+          color: var(--ink-faint);
           display: flex;
           align-items: center;
           justify-content: center;
@@ -374,30 +397,30 @@ export const EXTENSION_DETAILS_STYLES = `
           margin: 0;
           font-size: 22px;
           font-weight: 700;
-          color: var(--text-primary);
+          color: var(--ink);
         }
 
         .ext-details-desc {
           margin: 6px 0 20px;
           font-size: 14px;
-          color: var(--text-tertiary);
+          color: var(--ink-faint);
         }
 
         .ext-details-settings {
           padding: 16px;
-          border-radius: 8px;
-          border: 1px dashed var(--border-default);
-          background: var(--bg-sunken, rgba(120, 120, 120, 0.06));
-          color: var(--text-tertiary);
+          border-radius: var(--r-md);
+          border: 1px dashed var(--line-control);
+          background: var(--sunken);
+          color: var(--ink-faint);
           font-size: 13px;
         }
 
         .ext-details-configure {
           display: inline-block;
           padding: 10px 18px;
-          border-radius: 8px;
-          background: var(--bg-raised);
-          color: var(--text-primary);
+          border-radius: var(--r-md);
+          background: var(--raised);
+          color: var(--ink);
           text-decoration: none;
           font-size: 14px;
           font-weight: 500;
@@ -419,7 +442,7 @@ export const EXTENSION_DETAILS_STYLES = `
         }
 
         .ext-details-configure:hover {
-          background: var(--border-default);
+          background: var(--line-control);
         }
 
         @media (max-width: 768px) {

@@ -525,9 +525,9 @@ export function ExtensionConfigForm(props: {
         .ext-config-panel {
           margin-top: 16px;
           padding: 20px;
-          border: 1px solid var(--border-default);
+          border: 1px solid var(--line-control);
           border-radius: 14px;
-          background: var(--bg-surface);
+          background: var(--surface);
         }
         .ext-config-form .cred-tabs-panel {
           display: flex;
@@ -536,7 +536,7 @@ export function ExtensionConfigForm(props: {
         }
         .ext-config-channel-status {
           margin: 12px 0 0;
-          color: var(--text-secondary);
+          color: var(--ink-muted);
           font-size: 13px;
           line-height: 1.5;
         }
@@ -544,7 +544,7 @@ export function ExtensionConfigForm(props: {
           margin: 0;
           font-size: 13px;
           line-height: 1.5;
-          color: var(--text-secondary);
+          color: var(--ink-muted);
         }
         .ext-config-field {
           display: flex;
@@ -554,17 +554,17 @@ export function ExtensionConfigForm(props: {
         .ext-config-label {
           font-size: 14px;
           font-weight: 600;
-          color: var(--text-primary);
+          color: var(--ink);
         }
         .ext-config-req {
-          color: #e55;
+          color: var(--danger);
         }
         .ext-config-input {
           padding: 8px 10px;
           border-radius: 6px;
-          border: 1px solid var(--border-default);
-          background: var(--bg-raised);
-          color: var(--text-primary);
+          border: 1px solid var(--line-control);
+          background: var(--raised);
+          color: var(--ink);
           font-size: 14px;
         }
         .ext-config-checkbox-label {
@@ -574,17 +574,17 @@ export function ExtensionConfigForm(props: {
           cursor: pointer;
           font-size: 14px;
           font-weight: 600;
-          color: var(--text-primary);
+          color: var(--ink);
         }
         .ext-config-checkbox-label input {
           width: 16px;
           height: 16px;
           margin: 0;
-          accent-color: var(--primary);
+          accent-color: var(--ink);
         }
         .ext-config-hint {
           font-size: 12px;
-          color: var(--text-tertiary);
+          color: var(--ink-faint);
         }
         .ext-config-field-boolean .ext-config-hint {
           padding-left: 26px;
@@ -600,7 +600,7 @@ export function ExtensionConfigForm(props: {
           padding: 0;
           border: 0;
           background: transparent;
-          color: var(--primary);
+          color: var(--ink);
           font-size: 13px;
           font-weight: 600;
           cursor: pointer;
@@ -613,7 +613,7 @@ export function ExtensionConfigForm(props: {
         .ext-config-advanced-note {
           margin: 0;
           font-size: 13px;
-          color: #e55;
+          color: var(--danger);
         }
         .ext-config-actions {
           display: flex;
@@ -626,7 +626,7 @@ export function ExtensionConfigForm(props: {
           padding: 8px 16px;
           border-radius: 6px;
           border: none;
-          background: var(--primary);
+          background: var(--ink);
           color: var(--on-ink);
           font-size: 14px;
           font-weight: 500;
@@ -643,14 +643,14 @@ export function ExtensionConfigForm(props: {
           padding: 0;
           border: 0;
           background: none;
-          color: #dc2626;
+          color: var(--danger);
           font: inherit;
           font-size: 13px;
           font-weight: 500;
           cursor: pointer;
         }
         .ext-config-remove:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
-        .ext-config-remove:focus-visible { outline: 2px solid color-mix(in srgb, #dc2626 50%, transparent); outline-offset: 3px; border-radius: 3px; }
+        .ext-config-remove:focus-visible { outline: 2px solid color-mix(in srgb, var(--danger) 50%, transparent); outline-offset: 3px; border-radius: 3px; }
         .ext-config-remove:disabled { opacity: 0.5; cursor: not-allowed; }
         .ext-config-warning-icon { width: 15px; height: 15px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
         .ext-config-remove-confirm {
@@ -660,29 +660,29 @@ export function ExtensionConfigForm(props: {
           gap: 10px 12px;
           margin-top: 4px;
           padding: 12px 14px;
-          border: 1px solid color-mix(in srgb, #dc2626 35%, transparent);
+          border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
           border-radius: 10px;
-          background: color-mix(in srgb, #dc2626 6%, transparent);
-          color: #dc2626;
+          background: color-mix(in srgb, var(--danger) 6%, transparent);
+          color: var(--danger);
         }
-        .ext-config-remove-confirm p { flex: 1 1 260px; margin: 0; color: var(--text-primary); font-size: 13px; line-height: 1.45; }
+        .ext-config-remove-confirm p { flex: 1 1 260px; margin: 0; color: var(--ink); font-size: 13px; line-height: 1.45; }
         .ext-config-remove-confirm-actions { display: flex; gap: 8px; margin-left: auto; }
         .ext-config-remove-cancel, .ext-config-remove-confirm-button {
           padding: 6px 12px; border-radius: 6px; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer;
         }
-        .ext-config-remove-cancel { border: 1px solid var(--border-default); background: var(--bg-surface); color: var(--text-primary); }
-        .ext-config-remove-confirm-button { border: 1px solid #dc2626; background: #dc2626; color: #fff; }
+        .ext-config-remove-cancel { border: 1px solid var(--line-control); background: var(--surface); color: var(--ink); }
+        .ext-config-remove-confirm-button { border: 1px solid var(--danger); background: var(--danger); color: var(--on-danger); }
         .ext-config-remove-confirm-button:disabled { opacity: 0.5; cursor: not-allowed; }
         .ext-config-saved {
           margin-left: auto;
           font-size: 13px;
-          color: #16a34a;
+          color: var(--success);
           font-weight: 600;
         }
         .ext-config-saved + .ext-config-save { margin-left: 0; }
         .ext-config-form-error {
           font-size: 13px;
-          color: #e55;
+          color: var(--danger);
           margin: 0;
         }
       `}</style>
