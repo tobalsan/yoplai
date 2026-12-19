@@ -843,8 +843,11 @@ export class DurableHost {
       kind: "webhook", name: input.name, text: input.text, deliveryId: input.deliveryId, onCommitted,
     });
     if (!child) return { status: "admitted", duplicate: true };
-    void this.waitForChild(child.conversation, child.submission, input.owner ?? "").catch(() => { /* Failures are digested. */ });
-    return { status: "admitted", duplicate: child.duplicate };
+    const settled = this.waitForChild(child.conversation, child.submission, input.owner ?? "").then(
+      (result): TurnOutcome => result.meta.aborted ? "stopped" : "done",
+      (): TurnOutcome => "failed",
+    );
+    return { status: "admitted", duplicate: child.duplicate, settled };
   }
 
   async runJobTick(input: JobTickInput, afterAdmission?: () => void): Promise<JobTickResult> {

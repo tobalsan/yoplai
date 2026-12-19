@@ -349,10 +349,10 @@ export function createExtensionContext(_resolvedConfig: GatewayConfig): GatewayE
       const agent = getAgent(agentId);
       if (!agent) throw new Error(`Unknown agent: ${agentId}`);
       const admittedAsSingleUser = isSingleUserWebhookMode();
-      const userId = actor.userId;
+      const { userId, conversation, source } = actor;
       return runWebhookAdmin(agent, async () => {
         if (admittedAsSingleUser && isSingleUserWebhookMode()) {
-          return { kind: "tool", userId, multiUser: false, canManageTeam: true };
+          return { kind: "tool", userId, conversation, source, multiUser: false, canManageTeam: true };
         }
         const { getMultiUserRuntime, getEligibleAccount, hasAgentAccess, canManageAgent } = await import("@mage/extension-multi-user");
         const runtime = getMultiUserRuntime();
@@ -360,7 +360,7 @@ export function createExtensionContext(_resolvedConfig: GatewayConfig): GatewayE
         if (!account) throw new WebhookAdminError(403, "Agent access required");
         const auth = { user: account, session: { id: "webhook-tool", userId: account.id } };
         if (!(await hasAgentAccess(auth, agentId))) throw new WebhookAdminError(403, "Agent access required");
-        return { kind: "tool", userId: account.id, multiUser: true, canManageTeam: canManageAgent(auth, agentId) };
+        return { kind: "tool", userId: account.id, conversation, source, multiUser: true, canManageTeam: canManageAgent(auth, agentId) };
       }, request);
     },
     updateAgentEnv: async (agentId, patch) => {

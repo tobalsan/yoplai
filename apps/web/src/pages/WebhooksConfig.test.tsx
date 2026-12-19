@@ -107,6 +107,64 @@ afterEach(() => {
 });
 
 describe("WebhooksConfigPage", () => {
+  it("shows provenance and the outcome of the latest delivery", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 19, 21));
+    fetchAgentsMock.mockResolvedValue([{ id: "scribe", name: "Pif" }]);
+    fetchWebhooksMock.mockResolvedValue([{
+      name: "triage", enabled: true, credentialMode: "team", url: WEBHOOK_URL,
+      askedBy: { at: new Date(2026, 11, 19, 20, 5).toISOString(), conversation: "main" },
+      lastCall: { at: new Date(2026, 11, 18, 19, 15).toISOString(), outcome: "refused", reason: "bad_signature" },
+    }]);
+    dispose = render(() => <WebhooksConfigPage />, container);
+    await settle();
+    expect(container.textContent).toContain("Asked byPif, in Main · today 8:05 PM");
+    expect(container.textContent).toContain("Last callyesterday 7:15 PM · Refused · signature didn't match");
+  });
+
+  it.each([
+    [{ conversation: "thread:ledger" }, "in Ledger review"],
+    [{ conversation: "thread:deleted" }, "in a thread"],
+    [{ conversation: "room:finance/thread:one" }, "in a room"],
+    [{ source: "slack" }, "in Slack"],
+    [{ userId: "bob", userDisplayName: "Bob", source: "slack" }, "for Bob"],
+  ])("labels webhook attribution from %j", async (askedBy, label) => {
+    const threadList = vi.fn(async () => Response.json([{ id: "ledger", title: "Ledger review" }]));
+    vi.stubGlobal("fetch", threadList);
+    fetchWebhooksMock.mockResolvedValue([{
+      name: "triage", enabled: true, credentialMode: "team", url: WEBHOOK_URL,
+      askedBy: { at: "2025-11-30T22:14:00.000Z", ...askedBy },
+    }]);
+    dispose = render(() => <WebhooksConfigPage />, container);
+    await settle();
+    expect(container.textContent).toContain(`Asked byIris, ${label} · `);
+    expect(threadList.mock.calls).toHaveLength("conversation" in askedBy && askedBy.conversation.startsWith("thread:") ? 1 : 0);
+  });
+
+  it.each([
+    ["running", undefined, "Running"],
+    ["done", undefined, "Done"],
+    ["failed", undefined, "Failed"],
+    ["stopped", undefined, "Stopped"],
+    ["skipped", undefined, "Skipped"],
+    ["skipped", "duplicate", "Skipped · duplicate delivery"],
+    ["refused", "too_large", "Refused · too large"],
+    ["refused", "owner_missing", "Refused · owner missing"],
+    ["refused", "owner_needs_multi_user", "Refused · needs multi-user mode"],
+    [undefined, undefined, ""],
+  ])("shows last call with outcome %s and reason %s", async (outcome, reason, label) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 19, 21));
+    fetchWebhooksMock.mockResolvedValue([{
+      name: "triage", enabled: true, credentialMode: "team", url: WEBHOOK_URL,
+      lastCall: { at: new Date(2026, 11, 19, 20, 5).toISOString(), outcome, reason },
+    }]);
+    dispose = render(() => <WebhooksConfigPage />, container);
+    await settle();
+    expect(container.querySelector("dd")?.textContent).toBe(`today 8:05 PM${label ? ` · ${label}` : ""}`);
+    expect(container.textContent).not.toContain("Asked by");
+  });
+
   it("reads a linked agent's webhooks through its gateway", async () => {
     route.agentId = () => "agent@east";
     fetchAgentsMock.mockResolvedValue([{ id: "agent@east", name: "Cedar", gateway: "east" }]);
@@ -115,6 +173,8 @@ describe("WebhooksConfigPage", () => {
     expect(fetchWebhooksMock).toHaveBeenCalledWith("agent@east", "east");
     expect(getByRole(container, "heading", { name: "1 webhook" })).toBeTruthy();
     expect(container.textContent).toContain("starts a run of Cedar with the prompt you set");
+    expect(container.textContent).not.toContain("Asked by");
+    expect(container.textContent).not.toContain("Last call");
   });
 
   it("counts visible webhooks and offers Add when the requester can create", async () => {

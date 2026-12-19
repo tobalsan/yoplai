@@ -20,6 +20,7 @@ import {
 } from "./routes.js";
 import { getWebhookSecretsPath, loadWebhookSecrets, saveWebhookSecrets } from "./secrets.js";
 import { webhooksExtension } from "./index.js";
+import { getWebhookCallStore } from "./calls.js";
 
 function createContext(params: {
   agent?: AgentConfig;
@@ -1575,4 +1576,121 @@ describe("webhooks extension lifecycle", () => {
     await webhooksExtension.onConfigReload?.();
     expect(info).not.toHaveBeenCalled();
   });
+});
+
+it.each(["done", "stopped", "failed"] as const)("records running before settling a legacy delivery as %s", async (outcome) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "webhook-route-calls-"));
+  const agent = AgentConfigSchema.parse({
+    id: "pif", name: "Pif", workspace: dataDir,
+    model: { model: "default" }, webhooks: { build: { prompt: "Review this build" } },
+  });
+  let finishRun!: () => void;
+  const run = new Promise<RunAgentResult>((resolve, reject) => {
+    finishRun = () => {
+      if (outcome === "failed") reject(new Error("Fixture delivery failed"));
+      else resolve({ payloads: [], meta: { durationMs: 1, sessionId: "test", aborted: outcome === "stopped" } });
+    };
+  });
+  const ctx = createContext({ agent, dataDir, onRunAgent: () => run });
+  saveWebhookSecrets(dataDir, { "pif:build": "test-key" });
+  try {
+    await webhooksExtension.start(ctx);
+    const response = await createApp().request("http://localhost/hooks/pif/build/test-key", { method: "POST" });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ ok: true, requestId: expect.any(String) });
+    const read = () => getWebhookCallStore(dataDir)?.readCall("pif", "build");
+    expect(read()).toEqual({ at: expect.any(String), outcome: "running" });
+    finishRun();
+    await vi.waitFor(() => expect(read()).toEqual({ at: expect.any(String), outcome }));
+  } finally {
+    await webhooksExtension.stop?.();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+it.each([
+  { label: "wrong URL", key: "wrong", status: 401 },
+  { label: "disabled", config: { enabled: false }, status: 404 },
+  { label: "setup check", config: { verification: { location: "header", fieldName: "x-setup" } }, status: 200 },
+  { label: "oversize setup check", config: { maxPayloadSize: 1, verification: { location: "header", fieldName: "x-setup" } }, status: 413 },
+  { label: "bad signature", config: { signingSecret: "fixture-signing-value" }, status: 401, reason: "bad_signature" },
+  { label: "oversize", config: { maxPayloadSize: 1 }, status: 413, reason: "too_large" },
+  { label: "oversize with an invalid verification header name", config: { maxPayloadSize: 1, verification: { location: "header", fieldName: "bad name" } }, status: 413, reason: "too_large" },
+  { label: "owner missing", config: { credentialMode: "owner" }, status: 409, reason: "owner_missing" },
+  { label: "owner outside multi-user mode", config: { credentialMode: "owner", ownerUserId: "alice" }, status: 409, reason: "owner_needs_multi_user" },
+])("records only refusals after URL validation for $label", async ({ key, config, status, reason }) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "webhook-refusals-"));
+  const agent = AgentConfigSchema.parse({
+    id: "pif", name: "Pif", workspace: dataDir,
+    model: { model: "default" }, webhooks: { build: { prompt: "Review this build", ...config } },
+  });
+  const ctx = createContext({ agent, dataDir });
+  const run = vi.spyOn(ctx, "runAgent");
+  saveWebhookSecrets(dataDir, { "pif:build": "test-key" });
+  try {
+    await webhooksExtension.start(ctx);
+    const response = await createApp().request(`http://localhost/hooks/pif/build/${key ?? "test-key"}`, {
+      method: "POST", body: "{}", headers: { "x-setup": "fixture" },
+    });
+    expect(response.status).toBe(status);
+    if (status === 200) expect(await response.json()).toEqual({ ok: true, verification: true });
+    const call = getWebhookCallStore(dataDir)?.readCall("pif", "build");
+    expect(call).toEqual(reason ? { at: expect.any(String), outcome: "refused", reason } : undefined);
+    expect(run).not.toHaveBeenCalled();
+  } finally {
+    await webhooksExtension.stop();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+it("marks a duplicate Durable delivery as skipped", async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "webhook-duplicate-"));
+  const agent = AgentConfigSchema.parse({
+    id: "pif", name: "Pif", workspace: dataDir,
+    model: { model: "default" }, webhooks: { build: { prompt: "Review this build" } },
+  });
+  const ctx = createContext({ agent, dataDir });
+  ctx.submitWebhookInput = async () => ({ status: "admitted", duplicate: true });
+  const run = vi.spyOn(ctx, "runAgent");
+  saveWebhookSecrets(dataDir, { "pif:build": "test-key" });
+  try {
+    await webhooksExtension.start(ctx);
+    expect((await createApp().request("http://localhost/hooks/pif/build/test-key", { method: "POST" })).status).toBe(200);
+    await vi.waitFor(() => expect(getWebhookCallStore(dataDir)?.readCall("pif", "build")).toEqual({
+      at: expect.any(String), outcome: "skipped", reason: "duplicate",
+    }));
+    expect(run).not.toHaveBeenCalled();
+  } finally {
+    await webhooksExtension.stop();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+it("does not attribute a slow delivery to the webhook recreated under the same name", async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "webhook-recreated-"));
+  const agent = AgentConfigSchema.parse({
+    id: "pif", name: "Pif", workspace: dataDir,
+    model: { model: "default" }, webhooks: { build: { prompt: "Review this build" } },
+  });
+  const ctx = createContext({ agent, dataDir });
+  const getAgent = vi.spyOn(ctx, "getAgent");
+  saveWebhookSecrets(dataDir, { "pif:build": "old-test-key" });
+  let body!: ReadableStreamDefaultController<Uint8Array>;
+  const stream = new ReadableStream<Uint8Array>({ start(controller) { body = controller; } });
+  try {
+    await webhooksExtension.start(ctx);
+    const delivery = createApp().request("http://localhost/hooks/pif/build/old-test-key", {
+      ...{ duplex: "half" as const }, method: "POST", body: stream,
+    });
+    await vi.waitFor(() => expect(getAgent).toHaveBeenCalledWith("pif"));
+    const calls = getWebhookCallStore(dataDir)!;
+    calls.forgetCall("pif", "build");
+    saveWebhookSecrets(dataDir, { "pif:build": "fresh-test-key" });
+    body.close();
+    expect((await delivery).status).toBe(200);
+    expect(calls.readCall("pif", "build")).toBeUndefined();
+  } finally {
+    await webhooksExtension.stop();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
 });

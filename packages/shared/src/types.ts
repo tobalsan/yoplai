@@ -284,6 +284,14 @@ export const AgentSandboxConfigSchema = z
   }));
 export type AgentSandboxConfig = z.infer<typeof AgentSandboxConfigSchema>;
 
+const WebhookAskedBySchema = z.object({
+  at: z.string().datetime(),
+  userId: z.string().optional(),
+  conversation: z.string().optional(),
+  source: z.string().optional(),
+});
+export type WebhookAskedBy = z.infer<typeof WebhookAskedBySchema> & { userDisplayName?: string };
+
 export const WebhookConfigSchema = z.object({
   prompt: z.string(),
   credentialMode: z.enum(["owner", "team"]).default("team"),
@@ -300,8 +308,16 @@ export const WebhookConfigSchema = z.object({
   maxPayloadSize: z.number().int().positive().default(1048576),
   /** Set when an agent created the webhook; cleared when a person turns it on or off. */
   pendingApproval: z.boolean().optional(),
+  askedBy: WebhookAskedBySchema.optional(),
 });
 export type WebhookConfig = z.infer<typeof WebhookConfigSchema>;
+
+export const WebhookLastCallSchema = z.object({
+  at: z.string().datetime(),
+  outcome: z.enum(["running", "done", "failed", "stopped", "skipped", "refused"]).optional(),
+  reason: z.enum(["duplicate", "bad_signature", "too_large", "owner_missing", "owner_needs_multi_user"]).optional(),
+});
+export type WebhookLastCall = z.infer<typeof WebhookLastCallSchema>;
 
 /** A webhook as the settings API and the webhooks.* tools return it. Never carries a signing secret value. */
 export type WebhookSettings = {
@@ -318,9 +334,12 @@ export type WebhookSettings = {
   maxPayloadSize?: number;
   verification?: { location: "header" | "payload"; fieldName: string } | null;
   hasSigningSecret?: boolean;
+  askedBy?: WebhookAskedBy;
+  lastCall?: WebhookLastCall;
 };
 
-export type WebhookAdminActor = { kind: "user" | "tool"; userId?: string; multiUser: boolean; canManageTeam: boolean };
+export type WebhookToolActor = { userId?: string; conversation?: string; source?: string };
+export type WebhookAdminActor = WebhookToolActor & { kind: "user" | "tool"; multiUser: boolean; canManageTeam: boolean };
 
 export type WebhookAdminRequest =
   | { action: "list" }
@@ -1624,7 +1643,7 @@ export type JobTickInput = BackgroundInputScope & {
 
 export type JobTickResult = { status: "done"; result: RunAgentResult } | { status: "not_durable" };
 
-export type WebhookAdmission = { status: "admitted"; duplicate: boolean } | { status: "not_durable" };
+export type WebhookAdmission = { status: "admitted"; duplicate: boolean; settled?: Promise<TurnOutcome> } | { status: "not_durable" };
 export type TurnOutcome = "done" | "failed" | "stopped";
 /** `settled` is set only when this input started a turn the gateway observes. It never rejects. */
 export type ChannelAdmission = { status: "admitted"; duplicate: boolean; settled?: Promise<TurnOutcome> } | { status: "not_durable" | "ignored" };
@@ -1840,7 +1859,7 @@ export interface ExtensionContext {
    */
   manageAgentWebhooks?(
     agentId: string,
-    actor: { userId?: string },
+    actor: WebhookToolActor,
     request: WebhookAdminRequest
   ): Promise<unknown>;
   audit?: { record(entry: SettingsAuditEntry): void };

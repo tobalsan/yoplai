@@ -4,6 +4,7 @@ import type {
   BackgroundInputScope,
   ExtensionContext,
   WebhookConfig,
+  WebhookLastCall,
 } from "@mage/shared";
 import type { Hono } from "hono";
 import {
@@ -25,6 +26,7 @@ import {
   webhookSecretKey,
   type WebhookSecrets,
 } from "./secrets.js";
+import { getWebhookCallStore } from "./calls.js";
 import { verifyWebhookSignature } from "./verify.js";
 
 type WebhooksRuntime = {
@@ -184,6 +186,7 @@ async function runWebhookAgent(params: {
   timestamp: string;
   ownerUserId?: string;
   durableScope: BackgroundInputScope;
+  settle: (outcome: NonNullable<WebhookLastCall["outcome"]>, reason?: WebhookLastCall["reason"]) => void;
 }): Promise<void> {
   let sessionKey = `webhook:${params.agent.id}:${params.webhookName}:${params.requestId}`;
   const sessionOwner: [string?] = params.ownerUserId ? [params.ownerUserId] : [];
@@ -257,6 +260,7 @@ async function runWebhookAgent(params: {
           params.ctx.logger.info(
             `[webhooks] ${params.agent.id}/${params.webhookName} gate: skipped`
           );
+          params.settle("skipped");
           return;
         }
         gateContext = gate.context;
@@ -297,9 +301,12 @@ async function runWebhookAgent(params: {
             warnedOverrides.add(params.agent.id);
             params.ctx.logger.warn("[webhooks] model and reasoning overrides are ignored for Durable runs", { agentId: params.agent.id });
           }
+          if (result.duplicate) params.settle("skipped", "duplicate");
+          else if (result.settled) params.settle(await result.settled);
           return;
         }
       } catch (err) {
+        params.settle("failed");
         params.ctx.logger.error(`[webhooks] ${params.agent.id}/${params.webhookName} Durable admission failed`, err);
         return;
       }
@@ -318,7 +325,7 @@ async function runWebhookAgent(params: {
       message += `\n\nGate context:\n${gateContext}`;
     }
 
-    await params.ctx.runAgent({
+    const result = await params.ctx.runAgent({
       agentId: params.agent.id,
       message,
       sessionKey,
@@ -328,7 +335,9 @@ async function runWebhookAgent(params: {
       ...(options.model ? { model: options.model } : {}),
       ...(options.reasoning ? { thinkLevel: options.reasoning } : {}),
     });
+    params.settle(result.meta.aborted ? "stopped" : "done");
   } catch (err) {
+    params.settle("failed");
     const messageText = errorMessage(err);
     params.ctx.logger.error(
       `[webhooks] ${params.agent.id}/${params.webhookName} failed${err instanceof WebhookPromptError ? `: ${messageText.replace(/\s+/g, " ")}` : ""}`,
@@ -390,6 +399,7 @@ export function registerWebhookRoutes(app: Hono): void {
       return c.json({ error: "Webhooks extension not started" }, 503);
     }
 
+    const timestamp = new Date().toISOString();
     const agentId = c.req.param("agentId");
     const webhookName = c.req.param("name");
     const providedSecret = c.req.param("secret");
@@ -408,31 +418,50 @@ export function registerWebhookRoutes(app: Hono): void {
       return c.json({ error: "Webhook not found" }, 404);
     }
 
-    const secrets = getCachedWebhookSecrets(current.ctx.getDataDir());
-    const expectedSecret = secrets[webhookSecretKey(agentId, webhookName)];
+    const dataDir = current.ctx.getDataDir();
+    const key = webhookSecretKey(agentId, webhookName);
+    const expectedSecret = getCachedWebhookSecrets(dataDir)[key];
     if (!expectedSecret || providedSecret !== expectedSecret) {
       return c.json({ error: "Unauthorized" }, 401);
     }
 
+    const calls = getWebhookCallStore(dataDir);
+    const record = (call: Omit<WebhookLastCall, "at"> & { requestId?: string }) => {
+      if (!calls || calls !== getWebhookCallStore(dataDir)) return;
+      // The upload can outlast the webhook that admitted it.
+      try {
+        if (getCachedWebhookSecrets(dataDir)[key] !== expectedSecret) return;
+      } catch {
+        return;
+      }
+      calls.recordCall(agentId, webhookName, { at: timestamp, ...call });
+    };
+    const refuse = (reason: NonNullable<WebhookLastCall["reason"]>) => record({ outcome: "refused", reason });
+    const headers = getRequestHeaders(c.req.raw.headers);
+    const rejectOversize = () => {
+      const verification = webhookConfig.verification;
+      if (verification?.location !== "header" || !Object.hasOwn(headers, verification.fieldName.toLowerCase())) {
+        refuse("too_large");
+      }
+      return c.json({ error: "Payload Too Large" }, 413);
+    };
     const maxPayloadSize = webhookConfig.maxPayloadSize;
     const contentLength = getContentLength(c.req.raw.headers);
     if (contentLength !== null && contentLength > maxPayloadSize) {
-      return c.json({ error: "Payload Too Large" }, 413);
+      return rejectOversize();
     }
-
-    const headers = getRequestHeaders(c.req.raw.headers);
 
     let payload: string;
     try {
       payload = await readRequestPayloadWithLimit(c.req.raw, maxPayloadSize);
     } catch (err) {
       if (err instanceof PayloadTooLargeError) {
-        return c.json({ error: "Payload Too Large" }, 413);
+        return rejectOversize();
       }
       throw err;
     }
     if (payloadByteLength(payload) > maxPayloadSize) {
-      return c.json({ error: "Payload Too Large" }, 413);
+      return rejectOversize();
     }
     const verification = getWebhookVerificationField({ webhookConfig, headers, payload });
     if (verification) {
@@ -451,10 +480,12 @@ export function registerWebhookRoutes(app: Hono): void {
         signingSecret: webhookConfig.signingSecret,
       })
     ) {
+      refuse("bad_signature");
       return c.json({ error: "Unauthorized" }, 401);
     }
 
     if (webhookConfig.credentialMode === "owner" && !webhookConfig.ownerUserId) {
+      refuse("owner_missing");
       const error = "Webhook owner is missing; assign an owner before running it";
       current.ctx.logger.error(`[webhooks] ${agentId}/${webhookName}: ${error}`);
       return c.json({ error }, 409);
@@ -463,6 +494,7 @@ export function registerWebhookRoutes(app: Hono): void {
       webhookConfig.credentialMode === "owner" &&
       current.ctx.getConfig().extensions?.multiUser?.enabled !== true
     ) {
+      refuse("owner_needs_multi_user");
       const error = "Owner credentials require multi-user mode";
       current.ctx.logger.error(`[webhooks] ${agentId}/${webhookName}: ${error}`);
       return c.json({ error }, 409);
@@ -476,7 +508,7 @@ export function registerWebhookRoutes(app: Hono): void {
     const origin = new URL(c.req.url);
     origin.pathname = origin.pathname.replace(/[^/]+$/, "[redacted]");
     const originUrl = origin.href;
-    const timestamp = new Date().toISOString();
+    record({ requestId, outcome: "running" });
 
     void runWebhookAgent({
       ctx: current.ctx,
@@ -492,6 +524,9 @@ export function registerWebhookRoutes(app: Hono): void {
       timestamp,
       ownerUserId,
       durableScope,
+      settle: (outcome, reason) => {
+        if (calls && calls === getWebhookCallStore(dataDir)) calls.settleCall(agentId, webhookName, requestId, outcome, reason);
+      },
     });
 
     return c.json({ ok: true, requestId });

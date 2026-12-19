@@ -72,7 +72,8 @@ export function webhookAgentTools(getHost: () => ExtensionContext | undefined, m
     const manage = getHost()?.manageAgentWebhooks;
     if (!manage) return { ok: false, error: "Webhooks are not available on this gateway." };
     try {
-      return { ok: true, ...shape(await manage(context.agent.id, { userId: context.userId }, request)) };
+      const { reportConversationRef: conversation, source } = context.run ?? {};
+      return { ok: true, ...shape(await manage(context.agent.id, { userId: context.userId, conversation, source }, request)) };
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
     }

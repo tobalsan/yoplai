@@ -11,6 +11,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Added
 
+- See who asked for a webhook and the latest delivery outcome in the Webhooks panel. ([ALG-1039](https://linear.app/algodyn/issue/ALG-1039))
 - Manage agent webhooks beside chat and see when one needs approval.
 
 - Add and set up extensions and custom MCP servers from the agent chat panel, and connect accounts in a sign-in popup. ([ALG-1037](https://linear.app/algodyn/issue/ALG-1037))

@@ -173,8 +173,8 @@ export function createDurableTools(
       emitProgress, signal,
       { ...principal, sandboxFiles, env: durableExtensionEnv(agent, config), toolCallId: callId, expectedExtensionId: extensionId,
         ...(inheritedBackground ? { background: true } : { deviceTurnToken: deviceTurnToken(id) }),
+        ...((extensionId === "webhooks" || extensionId === "subagents") && { reportConversationRef: await reportConversationRef?.(id) }),
         ...(extensionId === "subagents" && {
-          reportConversationRef: await reportConversationRef?.(id),
           reportConversationOwner: ownerOf(id),
           subagent: { sandboxed, environment, parentTools: (mode: "sync" | "async") => inheritedTools(id, mode === "async", environment, signal) },
         }),

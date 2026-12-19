@@ -93,7 +93,10 @@ A webhook an agent creates with `webhooks.create` is saved with
 Webhooks page shows it as **Waiting for approval**; review it, then turn it on
 with its switch. A person turning a webhook on or off removes
 `pendingApproval`. No tool can turn a webhook on or off. Only an agent manager
-can approve a Team webhook; only its owner can approve a Mine webhook.
+can approve a Team webhook. Only its owner can approve a Mine webhook.
+**Asked by** shows when and where the agent requested it and stays after
+approval. Other managers see the requester’s name in place of their private
+conversation.
 
 ## Settings API
 
@@ -105,7 +108,7 @@ returns errors as `{ error, field? }`.
 | GET | `/api/agents/:id/webhooks` | List of settings items |
 | POST | `/api/agents/:id/webhooks` | Create from `name` and settings; 201 with the item, 409 when the name is taken |
 | PATCH | `/api/agents/:id/webhooks/:name` | Change any editable field; returns the item |
-| DELETE | `/api/agents/:id/webhooks/:name` | Remove the entry, its derived signing-secret variable and its URL secret |
+| DELETE | `/api/agents/:id/webhooks/:name` | Remove the entry, its last call, its derived signing-secret variable and its URL secret |
 | POST | `/api/agents/:id/webhooks/:name/rotate` | New URL secret; the old URL stops working at once |
 
 A settings item has `name`, `credentialMode`, `enabled`, `pendingApproval`,
@@ -116,6 +119,20 @@ and `hasSigningSecret`, read from the raw `agent.yaml` (a `$env:` reference
 comes back as the reference, never its value). A signing secret's value is
 never returned. `<base>` is `server.baseUrl` when set (trailing slash removed),
 otherwise the gateway's local address. Settings responses are not cacheable.
+
+Editable settings may also include `askedBy` and `lastCall`. Tools and the
+settings API return the same optional fields. `askedBy` contains an ISO `at`
+timestamp and may include `userId`, `userDisplayName`, `conversation` and
+`source`. On multi-user gateways, only the asking user receives the
+conversation. The gateway sets this field for tool-created webhooks.
+
+`lastCall` contains an ISO `at` timestamp. Its optional `outcome` is
+`running`, `done`, `failed`, `stopped`, `skipped` or `refused`.
+Its optional `reason` is `duplicate`, `bad_signature`, `too_large`,
+`owner_missing` or `owner_needs_multi_user`. Calls with a wrong URL secret,
+disabled webhooks and setup checks leave the last call unchanged. A restart
+leaves only the time for an unfinished call. URL rotation preserves the
+last call. The panel updates it when it reloads the list.
 
 Editable fields: `prompt` (non-empty), `credentialMode`, `enabled`,
 `langfuseTracing`, `maxPayloadSize` (positive integer, bytes), `verification`
