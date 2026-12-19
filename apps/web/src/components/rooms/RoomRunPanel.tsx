@@ -1,10 +1,11 @@
 import { Icon } from "../ui/Icon";
-import { batch, createEffect, createSignal, For, onCleanup, Show } from "solid-js";
+import { batch, createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import type { FeedDetail, FeedItem, FeedPart, FeedLive, FeedWindow } from "@mage/shared/types";
 import { roomMentionId, roomMentionTokens } from "@mage/shared/room-mentions";
 import { fetchRoomMessage, stopRoomRun, type RoomScope } from "../../api/rooms";
 import type { RoomAgentProfile } from "../../lib/room-agents";
-import { ChatSidePanel } from "../chat/ChatSidePanel";
+import { Tooltip } from "../ui/Tooltip";
+import { useIsPhone } from "../../lib/viewport";
 import { formatElapsed, watchRoomRun, type RoomRunSelection } from "./MentionPill";
 import { RoomAgentAvatar } from "./RoomAgentAvatar";
 import { RoomRunTrace as RoomRunTraceView, type Round } from "./RoomRunTrace";
@@ -24,7 +25,12 @@ export function RoomRunPanel(props: {
   owner: boolean;
   singleUser: boolean;
   onClose: () => void;
+  onBack?: () => void;
 }) {
+  const isPhone = useIsPhone();
+  let close!: HTMLButtonElement;
+  let back: HTMLButtonElement | undefined;
+  onMount(() => { if (isPhone() || props.onBack) (back ?? close).focus({ preventScroll: true }); });
   const [error, setError] = createSignal("");
   const [retry, setRetry] = createSignal(0);
   const [ended, setEnded] = createSignal(false);
@@ -153,40 +159,42 @@ export function RoomRunPanel(props: {
     });
   });
 
-  return <>
-    <button type="button" class="room-sheet-backdrop" aria-hidden="true" tabIndex={-1} onClick={props.onClose} />
-    <ChatSidePanel label="Run" durableShell defaultWidth={400}>
-      <div class="room-run">
-        <header class="room-run-head">
-          <Show when={props.agent}>{(agent) => <RoomAgentAvatar agent={agent()} size={24} />}</Show>
-          <h2>{name()}</h2>
-          <span class="room-run-status" classList={{ live: working() }} role="status">
-            {working() ? `Working · ${formatElapsed(elapsed())}` : replied() ? "Replied" : ended() ? "Ended" : ""}
-          </span>
-          <Show when={canStop()}>
-            <button type="button" class="room-run-stop" disabled={stopping()} onClick={() => void stop()}>
-              <Icon name="square" aria-hidden="true" />Stop
-            </button>
-          </Show>
-          <button type="button" class="room-run-close" aria-label="Close run panel" onClick={props.onClose}>
-            <Icon name="x" aria-hidden="true" />
+  return <div class="room-run">
+    <header class="panel-surface-header room-run-head">
+      <Show when={props.onBack}>
+        <Tooltip label="Back to room">
+          <button ref={back} type="button" class="chat-toolbar-button room-panel-icon-btn" aria-label="Back to room" onClick={() => props.onBack?.()}>
+            <Icon name="arrow-left" aria-hidden="true" />
           </button>
-        </header>
-        <div class="room-run-body">
-          <Show when={request()}>{(item) =>
-            <div class="room-run-ask">
-              <span class="room-run-by">Asked by {item().sender} · {clock.format(item().timestamp)}</span>
-              <For each={asked()}>{(part) => typeof part === "string" ? part : <span class="mention"><span>@</span>{part.name}</span>}</For>
-            </div>
-          }</Show>
-          <Show when={stopError()}><p role="alert" class="room-error">{stopError()}</p></Show>
-          <Show when={ended() && !replied()}><p class="room-ended-trace" role="status">Run ended.</p></Show>
-          <Show when={error()} fallback={<RoomRunTraceView rounds={rounds()} answer={answer()} />}>
-            <p role="alert" class="room-error">{error()} <button type="button" class="room-run-retry" onClick={() => { setError(""); setRetry((value) => value + 1); }}>Retry</button></p>
-          </Show>
+        </Tooltip>
+      </Show>
+      <Show when={props.agent}>{(agent) => <RoomAgentAvatar agent={agent()} size={24} />}</Show>
+      <h2>{name()}</h2>
+      <span class="room-run-status" classList={{ live: working() }} role="status">
+        {working() ? `Working · ${formatElapsed(elapsed())}` : replied() ? "Replied" : ended() ? "Ended" : ""}
+      </span>
+      <Show when={canStop()}>
+        <button type="button" class="room-run-stop" disabled={stopping()} onClick={() => void stop()}>
+          <Icon name="square" aria-hidden="true" />Stop
+        </button>
+      </Show>
+      <button ref={close} type="button" class="chat-toolbar-button room-panel-icon-btn" aria-label="Close run panel" onClick={props.onClose}>
+        <Icon name="x" aria-hidden="true" />
+      </button>
+    </header>
+    <div class="room-run-body">
+      <Show when={request()}>{(item) =>
+        <div class="room-run-ask">
+          <span class="room-run-by">Asked by {item().sender} · {clock.format(item().timestamp)}</span>
+          <For each={asked()}>{(part) => typeof part === "string" ? part : <span class="mention"><span>@</span>{part.name}</span>}</For>
         </div>
-        <Show when={!props.singleUser}><footer class="room-run-foot"><Icon name="users-round" aria-hidden="true" />Everyone in this room can see this run.</footer></Show>
-      </div>
-    </ChatSidePanel>
-  </>;
+      }</Show>
+      <Show when={stopError()}><p role="alert" class="room-error">{stopError()}</p></Show>
+      <Show when={ended() && !replied()}><p class="room-ended-trace" role="status">Run ended.</p></Show>
+      <Show when={error()} fallback={<RoomRunTraceView rounds={rounds()} answer={answer()} />}>
+        <p role="alert" class="room-error">{error()} <button type="button" class="room-run-retry" onClick={() => { setError(""); setRetry((value) => value + 1); }}>Retry</button></p>
+      </Show>
+    </div>
+    <Show when={!props.singleUser}><footer class="room-run-foot"><Icon name="users-round" aria-hidden="true" />Everyone in this room can see this run.</footer></Show>
+  </div>;
 }

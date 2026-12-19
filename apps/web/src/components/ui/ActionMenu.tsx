@@ -16,7 +16,8 @@ export function createMenuDismiss(open: () => boolean, root: () => HTMLElement |
 
 type MenuItem = { label: string; icon?: IconName; danger?: boolean; checked?: boolean; disabled?: boolean; reason?: string; title?: string; onSelect: () => void };
 
-export function ActionMenu(props: { label: string; class: string; trigger: JSX.Element; items: MenuItem[]; disabled?: boolean; fitViewport?: boolean; selection?: boolean }) {
+/** A selectable action list with optional separation before destructive actions. */
+export function ActionMenu(props: { label: string; class: string; trigger: JSX.Element; items: MenuItem[]; disabled?: boolean; fitViewport?: boolean; placement?: "overlap"; selection?: boolean; separateDanger?: boolean }) {
   const [open, setOpen] = createSignal(false);
   let root!: HTMLSpanElement;
   let trigger!: HTMLButtonElement;
@@ -30,13 +31,22 @@ export function ActionMenu(props: { label: string; class: string; trigger: JSX.E
       const anchor = trigger.getBoundingClientRect();
       const gap = 4;
       const inset = 8;
+      const height = list.scrollHeight + list.offsetHeight - list.clientHeight;
+      const overlap = props.placement === "overlap";
+      const right = anchor.right - (overlap ? inset : 0);
+      const left = Math.max(inset, Math.min(right - list.offsetWidth, document.documentElement.clientWidth - list.offsetWidth - inset));
+      list.style.left = `${left}px`;
+      if (overlap) {
+        const maxHeight = window.innerHeight - 2 * inset;
+        const top = Math.max(inset, Math.min(anchor.top - 10, window.innerHeight - inset - Math.min(height, maxHeight)));
+        list.style.maxHeight = `${maxHeight}px`;
+        list.style.top = `${top}px`;
+        return;
+      }
       const below = window.innerHeight - anchor.bottom - gap - inset;
       const above = anchor.top - gap - inset;
-      const height = list.scrollHeight + list.offsetHeight - list.clientHeight;
       const upward = height > below && above > below;
       const maxHeight = Math.max(0, upward ? above : below);
-      const left = Math.max(inset, Math.min(anchor.right - list.offsetWidth, document.documentElement.clientWidth - list.offsetWidth - inset));
-      list.style.left = `${left}px`;
       list.style.maxHeight = `${maxHeight}px`;
       list.style.top = `${upward ? anchor.top - gap - Math.min(height, maxHeight) : anchor.bottom + gap}px`;
     };
@@ -61,16 +71,21 @@ export function ActionMenu(props: { label: string; class: string; trigger: JSX.E
       disabled={props.disabled}
       onClick={() => { setOpen(!open()); if (open()) queueMicrotask(() => entries()[0]?.focus()); }}>{props.trigger}</button>
     <Show when={open()}>
-      <div class="action-menu" classList={{ "action-menu--viewport": props.fitViewport }} role="menu" aria-label={props.label} ref={list} onKeyDown={navigate}>
-        <For each={props.items}>{(item) => <button type="button" role={props.selection && item.checked !== undefined ? "menuitemradio" : "menuitem"}
-          aria-checked={props.selection ? item.checked : undefined} classList={{ "action-menu-danger-item": item.danger }}
-          aria-disabled={item.disabled || undefined} aria-description={item.disabled ? item.reason : undefined}
-          title={item.disabled ? item.reason : item.title}
-          onClick={() => { if (!item.disabled) { close(true); item.onSelect(); } }}>
-          <Show when={item.icon}>{(name) => <Icon name={name()} aria-hidden="true" />}</Show>
-          <span>{item.label}</span>
-          <Show when={item.checked}><Icon name="check" class="action-menu-check" aria-hidden="true" /></Show>
-        </button>}</For>
+      <div class="action-menu" classList={{ "action-menu--viewport": props.fitViewport, "action-menu--room-panel": props.separateDanger }} role="menu" aria-label={props.label} ref={list} onKeyDown={navigate}>
+        <For each={props.items}>{(item, index) => <>
+          <Show when={props.separateDanger && item.danger && index() > 0 && !props.items[index() - 1]?.danger}>
+            <div class="action-menu-separator" role="separator" />
+          </Show>
+          <button type="button" role={props.selection && item.checked !== undefined ? "menuitemradio" : "menuitem"}
+            aria-checked={props.selection ? item.checked : undefined} classList={{ "action-menu-danger-item": item.danger }}
+            aria-disabled={item.disabled || undefined} aria-description={item.disabled ? item.reason : undefined}
+            title={item.disabled ? item.reason : item.title}
+            onClick={() => { if (!item.disabled) { close(true); item.onSelect(); } }}>
+            <Show when={item.icon}>{(name) => <Icon name={name()} aria-hidden="true" />}</Show>
+            <span>{item.label}</span>
+            <Show when={item.checked}><Icon name="check" class="action-menu-check" aria-hidden="true" /></Show>
+          </button>
+        </>}</For>
       </div>
     </Show>
   </span>;

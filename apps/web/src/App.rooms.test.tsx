@@ -119,7 +119,7 @@ it("opens the empty Durable room and starts a mention from its agent chip", asyn
   await waitFor(() => expect(page.getByRole("option", { name: /Pilot/ })).toBeTruthy());
 });
 
-it("switches from room details to instructions in read view and returns focus", async () => {
+it("switches between Room and Instructions and notes and restores focus on close", async () => {
   routes((url) => {
     if (url === path + "/files") return Response.json({ items: [] });
     if (url === path + "/instructions") return Response.json({ text: "Read the orchard logs." });
@@ -132,20 +132,27 @@ it("switches from room details to instructions in read view and returns focus", 
   fireEvent.click(faces);
   const panel = within(await page.findByRole("complementary", { name: "Room" }));
   const instructions = page.getByRole("button", { name: "Instructions and notes" });
-  const section = within(panel.getByRole("region", { name: "Instructions" }));
-  const edit = await section.findByRole("button", { name: "Edit instructions" });
-  fireEvent.click(edit);
-  const draft = section.getByRole<HTMLTextAreaElement>("textbox", { name: "Instructions" });
-  fireEvent.input(draft, { target: { value: "Count the pear trees." } });
+  expect(panel.getByRole("region", { name: "Agents" })).toBeTruthy();
+  expect(panel.queryByRole("region", { name: "People" })).toBeNull();
+  expect(panel.getByRole("region", { name: "Files" })).toBeTruthy();
+  expect(panel.queryByRole("region", { name: "Instructions" })).toBeNull();
+  expect(panel.queryByRole("region", { name: "Notes" })).toBeNull();
   fireEvent.click(instructions);
-  expect(await section.findByText("Read the orchard logs.")).toBeTruthy();
-  expect(section.queryByRole("textbox", { name: "Instructions" })).toBeNull();
+  const docs = within(await page.findByRole("complementary", { name: "Instructions and notes" }));
+  expect(await docs.findByText("Read the orchard logs.")).toBeTruthy();
+  expect(docs.queryByRole("region", { name: "Agents" })).toBeNull();
+  expect(page.queryByRole("complementary", { name: "Room" })).toBeNull();
   expect(instructions.getAttribute("aria-pressed")).toBe("true");
   expect(faces.getAttribute("aria-pressed")).toBe("false");
-  fireEvent.click(section.getByRole("button", { name: "Edit instructions" }));
-  expect(section.getByRole<HTMLTextAreaElement>("textbox", { name: "Instructions" }).value).toBe("Count the pear trees.");
+  fireEvent.click(docs.getByRole("button", { name: "Edit instructions" }));
+  fireEvent.input(docs.getByRole("textbox", { name: "Instructions" }), { target: { value: "Count the pear trees." } });
+  fireEvent.click(faces);
+  expect(page.queryByRole("textbox", { name: "Instructions" })).toBeNull();
   fireEvent.click(instructions);
-  expect(page.queryByRole("complementary", { name: "Room" })).toBeNull();
+  const reopened = within(await page.findByRole("complementary", { name: "Instructions and notes" }));
+  expect(reopened.getByRole<HTMLTextAreaElement>("textbox", { name: "Instructions" }).value).toBe("Count the pear trees.");
+  fireEvent.click(instructions);
+  expect(page.queryByRole("complementary", { name: "Instructions and notes" })).toBeNull();
   expect(document.activeElement).toBe(instructions);
 });
 
@@ -153,20 +160,22 @@ it("keeps the room toolbar interactive while its instructions are loading", asyn
   const request = Promise.withResolvers<Response>();
   routes((url) => {
     if (url === path + "/files") return Response.json({ items: [] });
-    if (url === path + "/instructions") return request.promise;
+    if (url === path + "/instructions") return request.promise.then((response) => response.clone());
     if (url === path + "/notes") return Response.json({ text: "" });
   });
   dispose = render(() => <App />, root);
   const page = within(root);
   await page.findByRole("heading", { name: "Orchard", level: 1 });
   fireEvent.click(page.getByRole("button", { name: "Instructions and notes" }));
-  const panel = within(await page.findByRole("complementary", { name: "Room" }));
+  const panel = within(await page.findByRole("complementary", { name: "Instructions and notes" }));
   expect(panel.getByText(/Loading instructions/)).toBeTruthy();
   const faces = page.getByRole("button", { name: "Room: agents and files" });
   fireEvent.click(faces);
   expect(faces.getAttribute("aria-pressed")).toBe("true");
+  expect(page.queryByRole("complementary", { name: "Instructions and notes" })).toBeNull();
   request.resolve(Response.json({ text: "Read the orchard logs." }));
-  expect(await panel.findByText("Read the orchard logs.")).toBeTruthy();
+  fireEvent.click(page.getByRole("button", { name: "Instructions and notes" }));
+  expect(await within(await page.findByRole("complementary", { name: "Instructions and notes" })).findByText("Read the orchard logs.")).toBeTruthy();
 });
 
 it.each(["owner", "read"] as const)("shows independent next steps to a room %s", async (role) => {
@@ -227,6 +236,29 @@ it("names the sender of a silent room reply and shows its time once", async () =
   expect(times).toHaveLength(1);
   expect(times[0]!.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(page.queryByRole("button", { name: "Copy reply" })).toBeNull();
+});
+
+it("opens a working agent's run from Room and goes back", async () => {
+  const request = { id: "r_7", role: "user", sender: "Morgan", timestamp: Date.now(), text: "@pilot count pears" };
+  routes((url) => {
+    if (url === path + "/files") return Response.json({ items: [] });
+    if (url.startsWith(path + "/feed?")) return Response.json({ ...feed, items: [request],
+      roomRuns: [{ agentId: "pilot", messageId: "r_7", runId: "run-1", startedBy: { id: "local", name: "Morgan" } }],
+    });
+    if (url === path + "/feed/messages/r_7") return Response.json(request);
+    if (url === path + "/agents/pilot/run") return Response.json({
+      runId: "run-1", items: [], live: { text: "", reasoning: ["Counting the pears"], toolCalls: [] },
+    });
+  });
+  dispose = render(() => <App />, root);
+  const page = within(root);
+  fireEvent.click(await page.findByRole("button", { name: "Room: agents and files" }));
+  const roomPanel = within(await page.findByRole("complementary", { name: "Room" }));
+  fireEvent.click(await roomPanel.findByRole("button", { name: "Pilot is working. Open the run" }));
+  const run = within(await page.findByRole("complementary", { name: "Run" }));
+  expect(await run.findByText("Counting the pears")).toBeTruthy();
+  fireEvent.click(run.getByRole("button", { name: "Back to room" }));
+  expect(await page.findByRole("complementary", { name: "Room" })).toBeTruthy();
 });
 
 it("tracks a mention through receipt, work, and reply and reads message sequence numbers", async () => {
@@ -358,7 +390,7 @@ it("keeps an instruction draft after a failed save and allows cancel and retry",
   dispose = render(() => <App />, root);
   const page = within(root);
   fireEvent.click(await page.findByRole("button", { name: "Write instructions" }));
-  const panel = within(await page.findByRole("complementary", { name: "Room" }));
+  const panel = within(await page.findByRole("complementary", { name: "Instructions and notes" }));
   const instructions = within(await panel.findByRole("region", { name: "Instructions" }));
   const draft = await instructions.findByRole<HTMLTextAreaElement>("textbox", { name: "Instructions" });
   expect(draft.value).toBe("Read the orchard logs.");
@@ -441,6 +473,7 @@ it("opens the run that produced each agent reply from its View run button", asyn
   fireEvent.click(buttons[1]!);
   const panel = within(await page.findByRole("complementary", { name: "Run" }));
   expect(await panel.findByText("Counted the plum baskets.")).toBeTruthy();
+  expect(panel.queryByRole("button", { name: "Back to room" })).toBeNull();
   expect(panel.queryByText("Counted the pear crates.")).toBeNull();
   fireEvent.click(buttons[0]!);
   expect(await within(await page.findByRole("complementary", { name: "Run" })).findByText("Counted the pear crates.")).toBeTruthy();
@@ -540,7 +573,12 @@ it("reopens a linked room feed after a downgrade and returns to the sidebar when
   watches()[0]!.frame({ type: "feed_end", reason: "forbidden", roomId: remoteRef });
   await waitFor(() => expect(watches()).toHaveLength(2));
   expect(await panel.findByText("Can chat")).toBeTruthy();
-  expect(panel.getAllByText("View only")).toHaveLength(2);
+  expect(panel.queryByRole("button", { name: "Add agent" })).toBeNull();
+  expect(panel.queryByRole("button", { name: "Share" })).toBeNull();
+  fireEvent.click(page.getByRole("button", { name: "Instructions and notes" }));
+  const docs = within(await page.findByRole("complementary", { name: "Instructions and notes" }));
+  expect(docs.getAllByText("View only")).toHaveLength(2);
+  expect(docs.queryByRole("button", { name: /^Edit/ })).toBeNull();
   expect(location.pathname).toBe("/rooms/Mac%20Studio/orchard");
   role = undefined;
   watches()[1]!.frame({ type: "feed_end", reason: "forbidden", roomId: remoteRef });
@@ -720,6 +758,87 @@ it("replaces the first-room hint and keeps the heading create button after pinni
   expect(sidebar.queryByText("No rooms yet.")).toBeNull();
 });
 
+it("copies the room link from More room actions", async () => {
+  routes((url) => url === path + "/files" ? Response.json({ items: [] }) : undefined);
+  const writeText = vi.fn(async () => {});
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  try {
+    dispose = render(() => <App />, root);
+    const page = within(root);
+    await page.findByRole("heading", { name: "Orchard", level: 1 });
+    fireEvent.click(page.getByRole("button", { name: "Room: agents and files" }));
+    const panel = within(await page.findByRole("complementary", { name: "Room" }));
+    fireEvent.click(panel.getByRole("button", { name: "More room actions" }));
+    fireEvent.click(page.getByRole("menuitem", { name: "Copy link" }));
+    expect(writeText).toHaveBeenCalledWith(location.origin + "/rooms/orchard");
+  } finally {
+    if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  }
+});
+
+it.each(["owner", "read"] as const)("confirms room exit from the panel for %s", async (role) => {
+  const owner = { id: "gardener", name: "Ellis" };
+  const member = { id: "member", name: "Casey" };
+  const viewer = role === "owner" ? owner : member;
+  authSession.user = viewer;
+  const exitLabel = role === "owner" ? "Delete room" : "Leave room";
+  const exitUrl = role === "owner" ? path : path + "/members/member";
+  const deletes: string[] = [];
+  routes((url, init) => {
+    if (url === "/api/capabilities") return Response.json({ multiUser: true, user: viewer });
+    if (url === exitUrl && init?.method === "DELETE") {
+      deletes.push(url);
+      return Response.json({ ok: true });
+    }
+    if (url === path) return Response.json({ ...room, role, ownerUserId: owner.id, owner, people: [owner, member],
+      shares: [{ kind: "user", id: member.id, mode: "read" }],
+    });
+    if (url === path + "/files") return Response.json({ items: [] });
+  });
+  dispose = render(() => <App />, root);
+  const page = within(root);
+  fireEvent.click(await page.findByRole("button", { name: "Room: people, agents and files" }));
+  const panel = within(await page.findByRole("complementary", { name: "Room" }));
+  fireEvent.click(panel.getByRole("button", { name: exitLabel }));
+  const dialog = within(await within(document.body).findByRole("alertdialog", { name: exitLabel + "?" }));
+  expect(deletes).toEqual([]);
+  fireEvent.click(dialog.getByRole("button", { name: exitLabel }));
+  await waitFor(() => expect(deletes).toEqual([exitUrl]));
+});
+
+it("changes a member's role and removes their personal share from the Room panel", async () => {
+  const owner = { id: "gardener", name: "Ellis" };
+  const member = { id: "member", name: "Casey" };
+  authSession.user = owner;
+  let shares: unknown[] = [{ kind: "user", id: member.id, mode: "write" }];
+  const writes: unknown[] = [];
+  routes((url, init) => {
+    if (url === "/api/capabilities") return Response.json({ multiUser: true, user: owner });
+    if (url === path) return Response.json({ ...room, ownerUserId: owner.id, owner, people: [owner, ...(shares.length ? [member] : [])], shares });
+    if (url === path + "/sharing" && init?.method === "PATCH") {
+      const body = JSON.parse(String(init.body));
+      shares = body.shares;
+      writes.push(body);
+      return Response.json({ shares });
+    }
+    if (url === path + "/files") return Response.json({ items: [] });
+  });
+  dispose = render(() => <App />, root);
+  const page = within(root);
+  fireEvent.click(await page.findByRole("button", { name: "Room: people, agents and files" }));
+  const panel = within(await page.findByRole("complementary", { name: "Room" }));
+  fireEvent.click(panel.getByRole("button", { name: "Access for Casey" }));
+  fireEvent.click(page.getByRole("menuitemradio", { name: "Can chat" }));
+  await waitFor(() => expect(writes).toEqual([{ shares: [{ kind: "user", id: "member", mode: "read" }] }]));
+  await panel.findByText("Can chat");
+  fireEvent.click(panel.getByRole("button", { name: "Access for Casey" }));
+  fireEvent.click(page.getByRole("menuitem", { name: "Remove" }));
+  await waitFor(() => expect(writes[1]).toEqual({ shares: [] }));
+  await waitFor(() => expect(panel.queryByText("Casey")).toBeNull());
+});
+
 it("appends and removes the room's layout slot from the room panel menu", async () => {
   let pinned = false;
   let order = ["pilot"];
@@ -893,7 +1012,7 @@ it("offers borrowed agents in both pickers and uses the raw mention in a room", 
   expect(page.getByText("check the draft", { exact: false })).toBeTruthy();
 
   page.getByRole("button", { name: "Room: agents and files" }).click();
-  (await page.findByRole("button", { name: /^Add$/ })).click();
+  (await page.findByRole("button", { name: "Add agent" })).click();
   const picker = await page.findByRole("dialog", { name: "Add an agent" });
   (await within(picker).findByRole("button", { name: /Scout.*ridge/ })).click();
   await waitFor(() => expect(writes[1]).toEqual({ agentId: "scout@ridge" }));
