@@ -78,6 +78,7 @@
 .agent-settings-content > section + section { margin-top: 16px; }
 .agent-settings-content .agent-edit-fields { gap: 16px; }
 .agent-settings-content .agent-avatar-field { margin-bottom: 4px; padding: 0; border: 0; }
+.agent-settings-description { margin-bottom: 5px; }
 .agent-settings-content .agent-avatar-actions { gap: 8px; }
 .agent-settings-content .agent-avatar-customize { flex: none; padding: 0; border: 0; border-radius: var(--r-full); background: transparent; cursor: pointer; }
 .agent-settings-content .agent-avatar-customize:disabled { cursor: default; }

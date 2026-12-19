@@ -219,7 +219,7 @@ function SettingsForm(props: PanelProps & { initial: AgentSettings }) {
               value={fields().name} disabled={saving()} onInput={(event) => edit("name", event.currentTarget.value)} /></label>
             <label class="agent-form-field">Role<input placeholder="Research assistant"
               value={fields().role} disabled={saving()} onInput={(event) => edit("role", event.currentTarget.value)} /></label>
-            <label class="agent-form-field">Description<textarea rows={2} placeholder="Describe the agent"
+            <label class="agent-form-field agent-settings-description">Description<textarea rows={2} placeholder="Describe the agent"
               value={fields().description} disabled={saving()} onInput={(event) => edit("description", event.currentTarget.value)} /></label>
           </div>
         </Show>
