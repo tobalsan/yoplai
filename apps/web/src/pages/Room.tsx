@@ -37,7 +37,7 @@ import { showToast } from "../lib/toast";
 import { documentTitle } from "../lib/document-title";
 import { capabilities } from "../lib/capabilities";
 import { detailLevel } from "../lib/detail-level";
-import { captureFeedScroll } from "../components/chat/feed-scroll";
+import { captureFeedScroll, centerFeedMessage, clearFeedCentering } from "../components/chat/feed-scroll";
 import { createScrollReveal } from "../lib/scroll-reveal";
 import { decodeRouteParam, stripBase } from "../lib/path";
 
@@ -102,6 +102,7 @@ function RoomView(props: { room: RoomRef }) {
     navigate(location.pathname + (query.size ? `?${query}` : ""), { scroll: false });
   }
   const threads = createDurableThreads(() => roomHref(room), threadParam, switchThread, undefined, roomThreadApi(room, () => !detail()?.archived));
+  let roomAnchor: string | undefined;
   const roomThreads = () => threads.items() as RoomThread[];
   const activeThread = () => roomThreads().find((thread) => thread.id === threadParam());
   /** Which feed the view shows: the room, a thread, or the draft of a thread not started yet. */
@@ -421,7 +422,13 @@ function RoomView(props: { room: RoomRef }) {
             onCleanup(() => feedLifetime.abort());
             let scroller: HTMLDivElement | undefined;
             let scrollFrame = 0;
-            const [following, setFollowing] = createSignal(true);
+            let flashTimer: ReturnType<typeof setTimeout> | undefined;
+            const sourceId = paneName === "room" ? roomAnchor : undefined;
+            if (paneName === "room") roomAnchor = undefined;
+            let openingSource = !!sourceId;
+            let centeredAt: number | undefined;
+            const [following, setFollowing] = createSignal(!sourceId);
+            const [flashing, setFlashing] = createSignal<string>();
             const [inForeground, setInForeground] = createSignal(!document.hidden);
             const [readRetry, setReadRetry] = createSignal(0);
             const visibility = () => {
@@ -432,6 +439,7 @@ function RoomView(props: { room: RoomRef }) {
             window.addEventListener("focus", visibility);
             onCleanup(() => {
               cancelAnimationFrame(scrollFrame);
+              clearTimeout(flashTimer);
               document.removeEventListener("visibilitychange", visibility);
               window.removeEventListener("focus", visibility);
             });
@@ -441,11 +449,34 @@ function RoomView(props: { room: RoomRef }) {
               scrollFrame = requestAnimationFrame(() => {
                 scrollFrame = 0;
                 if (following() && scroller) scroller.scrollTop = scroller.scrollHeight;
-                else anchor?.();
+                else {
+                  anchor?.();
+                  if (centeredAt !== undefined) centeredAt = scroller?.scrollTop;
+                }
               });
             }
             const feed = createFeedWindow((selector) =>
               fetchRoomFeed(scope, selector, FEED_PAGE_SIZE, AbortSignal.any([signal(), feedLifetime.signal])), preserveScroll);
+            createEffect(on(feed.flash, (anchor) => {
+              if (!anchor) return;
+              cancelAnimationFrame(scrollFrame);
+              scrollFrame = 0;
+              const frame = requestAnimationFrame(() => {
+                openingSource = false;
+                if (!scroller || !centerFeedMessage(scroller, anchor.id)) return;
+                centeredAt = scroller.scrollTop;
+                setFlashing(anchor.id);
+                flashTimer = setTimeout(() => setFlashing(undefined), 1200);
+              });
+              onCleanup(() => cancelAnimationFrame(frame));
+            }));
+            createEffect(on(feed.status, (status) => {
+              if (status === "error") openingSource = false;
+              if (status !== "not-found") return;
+              openingSource = false;
+              setFollowing(true);
+              preserveScroll();
+            }));
             createEffect(() => setRoomStatus(feed.roomStatus()));
             // A run starting or ending in this feed changes which threads are working.
             createEffect(on(() => JSON.stringify([feed.roomStatus().roomRuns, feed.roomStatus().roomQueued]), () => threads.refresh(true), { defer: true }));
@@ -504,7 +535,8 @@ function RoomView(props: { room: RoomRef }) {
               }
             });
             onMount(() => {
-              void feed.openTail();
+              if (sourceId) void feed.openAround(sourceId);
+              else void feed.openTail();
               const stop = subscribeToRoomFeed(scope, FEED_PAGE_SIZE, (frame) => {
                 connected = frame.type !== "feed_end";
                 feed.onFrame(frame);
@@ -551,15 +583,21 @@ function RoomView(props: { room: RoomRef }) {
                 <div class="messages room-messages" classList={{ scrolling: reveal.scrolling() }} ref={scroller} aria-label={threadId ? "Thread feed" : "Room feed"} onClick={(event) => void copyTranscriptCode(event)}
                   onScroll={(event) => {
                     reveal.onScroll();
-                    if (scrollFrame) return;
+                    if (scrollFrame || openingSource) return;
                     const el = event.currentTarget;
+                    if (el.scrollTop === centeredAt) return;
+                    centeredAt = undefined;
                     setFollowing(el.scrollHeight - el.scrollTop - el.clientHeight < 60 && !feed.hasAfter());
                   }}>
                   <Show when={threadId ? activeThread()?.fork : undefined}>{(fork) =>
-                    <RoomThreadFork fork={fork()} agents={profiles()} people={context().people} />}</Show>
+                    <RoomThreadFork fork={fork()} agents={profiles()} people={context().people} onShowInRoom={() => {
+                      roomAnchor = fork().messageId;
+                      threads.select();
+                    }} />}</Show>
                   <Show when={feed.hasBefore()}><Button onClick={() => { setFollowing(false); void feed.loadBefore(); }}>Load earlier messages</Button></Show>
                   <FeedTranscript agentId="" feed={feed} details={details} sending={false}
-                    mode={detailLevel()} appViews={appViews} onUserMessage={async () => {}} showAssistantSender showUserActions
+                    mode={detailLevel()} appViews={appViews} flashing={flashing()} onUserMessage={async () => {}} showAssistantSender showUserActions
+                    precedingTimestamp={threadId ? activeThread()?.fork?.timestamp : undefined}
                     onStartThread={threadId || context().archived || impersonationStatus()?.active ? undefined : (id) => void threads.start(id)}
                     threadLabel="Reply in thread" canStartThread={canReply}
                     threadActionBusy={threads.busy()} threadLink={threadId ? undefined : sourceLink}
@@ -601,7 +639,11 @@ function RoomView(props: { room: RoomRef }) {
                   </Show>
                   <Show when={feed.hasAfter()}><Button onClick={() => void feed.loadAfter()}>Load later messages</Button></Show>
                   <Show when={!following() && (feed.hasAfter() || feed.newCount())}>
-                    <Button onClick={() => { setFollowing(true); void feed.jumpToLatest(); }}>Jump to latest</Button>
+                    <Button onClick={() => {
+                      clearFeedCentering(scroller);
+                      setFollowing(true);
+                      void feed.jumpToLatest();
+                    }}>Jump to latest</Button>
                   </Show>
                   <Show when={!threadId && feed.status() === "ready" && !feed.items().length}>
                     <div class="room-empty">
@@ -639,13 +681,17 @@ function RoomView(props: { room: RoomRef }) {
               <RoomComposer agents={profiles()} hasAgents={context().hasAgents} roomName={context().name} files={draft.files} draft={draft.text} drop={drop} registerInsert={(insert) => { insertMention = insert; }}
                 workingAgentIds={feed.roomStatus().roomRuns?.map(({ agentId }) => agentId)}
                 registerReply={(reply) => { replyToAgent = reply; }}
-                placeholder={threadId ? "Reply in thread" : undefined}
+                placeholder={threadId ? "Reply in thread…" : undefined}
                 onAddAgent={context().role === "owner" ? openRoom : undefined}
                 onSend={async (message, id, selected) => {
                   await sendWithFiles(() => scope, id, message, selected);
                   if (threadId) threads.refresh(true);
-                  if (!connected && !feedLifetime.signal.aborted && !feed.lost()) {
+                  if (!connected && !openingSource && !feedLifetime.signal.aborted && !feed.lost()) {
                     feed.disconnected();
+                    if (sourceId) {
+                      clearFeedCentering(scroller);
+                      setFollowing(true);
+                    }
                     void feed.openTail();
                   }
                 }} />

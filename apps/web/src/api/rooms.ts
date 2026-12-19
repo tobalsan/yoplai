@@ -203,7 +203,7 @@ export type RoomThread = {
   participants: { id: string; name: string; kind: "user" | "agent" }[];
   workingAgents: { id: string; name: string }[];
   lastReplyAt?: number;
-  fork?: { messageId: string; authorName: string; text: string };
+  fork?: { messageId: string; authorName: string; text: string; timestamp?: number };
 };
 
 function rawRoomThread(thread: RoomThread, gateway: GatewayName): RoomThread {

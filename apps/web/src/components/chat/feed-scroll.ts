@@ -46,8 +46,8 @@ export function centerFeedElement(container: HTMLElement, row: HTMLElement) {
   const style = getComputedStyle(container);
   const paddingTop = Number.parseFloat(style.paddingTop) || 0;
   const paddingBottom = Number.parseFloat(style.paddingBottom) || 0;
-  const contentBottom = (container.lastElementChild?.getBoundingClientRect().bottom ?? rect.bottom)
-    - top + container.scrollTop + paddingBottom;
+  const last = Array.from(container.children).findLast((child) => child.getClientRects().length > 0);
+  const contentBottom = (last?.getBoundingClientRect().bottom ?? rect.bottom) - top + container.scrollTop + paddingBottom;
   const before = Math.max(0, -target);
   const after = target > 0 ? Math.max(0, target + container.clientHeight - contentBottom) : 0;
   if (before) container.style.paddingBlockStart = `${paddingTop + before}px`;

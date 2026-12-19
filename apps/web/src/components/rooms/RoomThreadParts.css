@@ -69,38 +69,56 @@
   display: grid;
   grid-template-columns: 32px minmax(0, 1fr);
   column-gap: 12px;
-  margin-bottom: 2px;
+  margin-bottom: 22px;
   padding-bottom: 18px;
-  border-bottom: 1px solid var(--line-control);
+  border-bottom: 1px solid var(--line);
 }
 
-.room-thread-fork-lead { display: grid; justify-items: center; padding-top: 3px; }
+.room-thread-fork-lead { grid-row: span 2; }
 
 .room-thread-fork-meta {
   display: flex;
-  align-items: baseline;
+  align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
-  margin: 1px 0 4px;
   color: var(--ink-faint);
-  font-size: 12.5px;
+  font-size: 12px;
+  line-height: 16px;
 }
 
-.room-thread-fork-meta b { color: var(--ink-muted); font-size: 13px; font-weight: 600; }
+.room-thread-fork-meta b {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--ink-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.room-thread-fork-meta .room-thread-fork-jump {
+  margin-left: auto;
+  padding: 0;
+  font-size: inherit;
+  line-height: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--line-control);
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+
+.room-thread-fork-meta .room-thread-fork-jump:hover:not(:disabled) {
+  background: transparent;
+  text-decoration-color: currentColor;
+}
 
 .room-thread-fork-text {
   display: -webkit-box;
-  margin: 0;
+  margin: 2px 0 0;
   overflow: hidden;
+  overflow-wrap: anywhere;
   color: var(--ink-muted);
-  font-size: 14.5px;
-  line-height: 1.55;
-  text-wrap: pretty;
+  font-size: 14px;
+  line-height: 21px;
   white-space: pre-wrap;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
-}
-
-@media (max-width: 720px) {
-  .room-thread-fork { grid-template-columns: minmax(0, 1fr); }
-  .room-thread-fork-lead { display: none; }
 }

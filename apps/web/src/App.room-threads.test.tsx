@@ -424,9 +424,19 @@ it("lists every thread, open and closed, in the Threads menu on a phone and swit
   expect(within(root).getByRole("heading", { level: 1 }).textContent).toContain("Old orchard map");
 });
 
-it("keeps each tab's unsent text", async () => {
+it("shows the source in the Room tab and preserves each tab's draft", async () => {
+  const around: string[] = [];
   routes((url) => {
-    if (url === path + "/threads") return Response.json({ items: [thread("th_3", { title: "Crate sizes" })] });
+    if (url === path + "/threads") return Response.json({ items: [thread("th_3", {
+      title: "Crate sizes", fork: { messageId: person.id, authorName: person.sender, text: person.text },
+    })] });
+    if (url.startsWith(path + "/feed?")) {
+      const anchor = new URL(url, "http://localhost").searchParams.get("around");
+      if (anchor) {
+        around.push(anchor);
+        return Response.json({ ...feed, items: [person], hasAfter: true });
+      }
+    }
     if (url.startsWith(path + "/threads/")) return Response.json(feed);
   });
   dispose = render(() => <App />, root);
@@ -435,11 +445,17 @@ it("keeps each tab's unsent text", async () => {
   await page.findByRole("tab", { name: "Crate sizes" });
   fireEvent.input(composer(), { target: { value: "room draft" } });
   fireEvent.click(page.getByRole("tab", { name: "Crate sizes" }));
-  await waitFor(() => expect(composer().placeholder).toBe("Reply in thread"));
+  await waitFor(() => expect(composer().placeholder).toBe("Reply in thread…"));
   expect(composer().value).toBe("");
   expect(page.getByRole("button", { name: "Attach files" })).toBeTruthy();
   fireEvent.input(composer(), { target: { value: "thread draft" } });
-  fireEvent.click(page.getByRole("tab", { name: "Room" }));
+  const source = within(page.getByRole("group", { name: "Thread opened from Morgan’s message" }));
+  expect(source.getByText("in Room", { exact: true })).toBeTruthy();
+  fireEvent.click(source.getByRole("button", { name: "Show in room" }));
+  await waitFor(() => expect(page.getByRole("tab", { name: "Room" }).getAttribute("aria-selected")).toBe("true"));
+  const message = await within(page.getByLabelText("Room feed")).findByText(person.text);
+  expect(around).toEqual(["r_1"]);
+  await waitFor(() => expect(message.closest(".feed-flash")).toBeTruthy());
   await waitFor(() => expect(composer().value).toBe("room draft"));
   fireEvent.click(page.getByRole("tab", { name: "Crate sizes" }));
   await waitFor(() => expect(composer().value).toBe("thread draft"));
@@ -638,4 +654,18 @@ it("does not start a discarded draft after its upload finishes", async () => {
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(threadStarts).toBe(0);
   expect(page.getByPlaceholderText("Start a thread in Orchard")).toBeTruthy();
+});
+
+it("shows the source message's day and time in the thread", async () => {
+  vi.setSystemTime(new Date(2026, 11, 17, 15));
+  history.replaceState({}, "", "/rooms/orchard?thread=th_3");
+  routes((url) => {
+    if (url === path + "/threads") return Response.json({ items: [thread("th_3", {
+      fork: { messageId: person.id, authorName: person.sender, text: person.text, timestamp: new Date(2026, 11, 14, 12, 29).getTime() },
+    })] });
+    if (url.startsWith(path + "/threads/th_3/feed?")) return Response.json(feed);
+  });
+  dispose = render(() => <App />, root);
+  const source = within(await within(root).findByRole("group", { name: "Thread opened from Morgan’s message" }));
+  expect(source.getByText(/^in Room · Monday 12:29\s*PM$/i)).toBeTruthy();
 });

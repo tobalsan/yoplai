@@ -27,6 +27,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
+- Room threads show the source message’s time and can jump to it in the room feed. ([ALG-1056](https://linear.app/algodyn/issue/ALG-1056))
+
 - Split room details and instructions into resizable panels, and open live runs directly from the room agent list. Longer room ownership labels can wrap on phones.
 
 - Redesigned the room toolbar with participant faces, direct access to instructions, and room and thread titles.
