@@ -3402,6 +3402,15 @@ describe("ChatView abort handling", () => {
       }));
       const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
         const path = String(input);
+        if (path.includes("/api/artifacts?")) return Response.json({
+          items: [{
+            kind: "file", id: "capture", recordId: "capture", agentId, sessionId: "thread:glaze",
+            toolCallId: "old-report", title: "Lighthouse report", filename: "report.csv", fileId: "deleted",
+            mimeType: "text/csv", size: 3072, createdAt: 1, threadTitle: "Glaze", entryId: "entry#old",
+          }],
+          total: 1, agentTotal: 1, nextCursor: null,
+        });
+        if (path.endsWith("/media/download/deleted")) return new Response(null, { status: 404 });
         if (path.endsWith("/me/durable-mode")) return Response.json({ enabled });
         if (path.includes("/feed?")) return Response.json(feedWindow([feedMessage(1)]));
         if (path.endsWith("/extensions")) return Response.json({ extensions: [{ id: "atlas", displayName: "Atlas", enabled: true, oauth: { provider: "atlas", scopes: [] } }] });
@@ -3419,6 +3428,7 @@ describe("ChatView abort handling", () => {
         if (shell) await waitFor(() => expect(queryByRole(container, "tab", { name: /^Glaze/ })).not.toBeNull());
         expect(!!queryByRole(container, "tab", { name: "Main" })).toBe(shell);
         expect(!!queryByRole(container, "button", { name: "Memory" })).toBe(shell && !phone);
+        expect(!!queryByRole(container, "button", { name: "Artifacts" })).toBe(shell && !phone);
         expect(queryByRole(container, "button", { name: /^Jobs/ })).toBeNull();
         const label = phone ? "Agent tools, needs attention" : "Extensions, needs attention";
         await waitFor(() => expect(queryByRole(container, "button", { name: label })).toBeTruthy());
@@ -3442,6 +3452,9 @@ describe("ChatView abort handling", () => {
           tools.click();
           expect(tools.getAttribute("aria-pressed")).toBe("true");
           expect(getByRole(container, "tab", { name: /Extensions/, selected: true })).toBeTruthy();
+          getByRole(container, "tab", { name: "Artifacts" }).click();
+          expect(getByRole(container, "tab", { name: "Artifacts", selected: true })).toBeTruthy();
+          expect(getByRole(container, "region", { name: "Artifacts" })).toBeTruthy();
           getByRole(container, "tab", { name: "Memory" }).click();
           expect(getByRole(container, "tab", { name: "Memory", selected: true })).toBeTruthy();
           tools.click();
@@ -3462,6 +3475,30 @@ describe("ChatView abort handling", () => {
           getByRole(container, "menuitem", { name: "Agent settings" }).click();
           getByRole(container, "button", { name: "Close agent settings" }).click();
           expect(document.activeElement).toBe(more);
+        }
+        if (shell && !phone) {
+          const artifacts = getByRole(container, "button", { name: "Artifacts" });
+          artifacts.click();
+          expect(artifacts.getAttribute("aria-pressed")).toBe("true");
+          await waitFor(() => expect(getByRole(container, "heading", { name: "Cedar's artifacts" })).toBeTruthy());
+          const search = await within(container).findByRole("searchbox", { name: "Search Cedar's artifacts" });
+          fireEvent.input(search, { target: { value: "Lighthouse" } });
+          (await within(container).findByRole("button", { name: "Open Lighthouse report" })).click();
+          await waitFor(() => expect(document.activeElement).toBe(getByRole(container, "tab", { name: "Lighthouse report", selected: true })));
+          getByRole(container, "tab", { name: "Artifacts" }).click();
+          expect(getByRole<HTMLInputElement>(container, "searchbox", { name: "Search Cedar's artifacts" }).value).toBe("Lighthouse");
+          getByRole(container, "button", { name: "Close panel" }).click();
+          expect(artifacts.getAttribute("aria-pressed")).toBe("false");
+          await waitFor(() => expect(getByText(container, "This file is no longer available")).toBeTruthy());
+          artifacts.click();
+          expect(artifacts.getAttribute("aria-pressed")).toBe("true");
+          artifacts.click();
+          expect(artifacts.getAttribute("aria-pressed")).toBe("false");
+          getByRole(container, "button", { name: "Show in Cedar's chat" }).click();
+          expect(navigateMock).toHaveBeenCalledWith(
+            `/chat/${encodeURIComponent(agentId)}?thread=glaze#m=entry%23old`,
+            expect.objectContaining({ scroll: false }),
+          );
         }
         if (shell) {
           expect(fetchMock).toHaveBeenCalledWith(`/api/agents/${encodeURIComponent(agentId)}/feed?limit=50`, expect.anything());

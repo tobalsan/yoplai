@@ -26,6 +26,9 @@ import { durableModeVersion, getDurableMode, useDurableMode } from "../api/durab
 import { saveAgentFocus } from "../api/agent-focus";
 import { dropMemoryTopic, fetchMemory, sendThreadMessage } from "../api/durable";
 import { AgentGatewayUnavailableError, fetchAgentDashboards } from "../api/agents";
+import type { AgentArtifact } from "../api/artifacts";
+import { ArtifactsPanel } from "./chat/ArtifactsPanel";
+import { createArtifactList } from "./chat/artifactList";
 import { MemoryPanel, memoryFraction } from "./chat/MemoryPanel";
 import { DurableThreadTabs, createDurableThreads } from "./chat/DurableThreadTabs";
 import { watchThreadFeed } from "./chat/thread-feed";
@@ -364,7 +367,25 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
   const memoryRing = () => <span class="memory-ring" aria-hidden="true"
     classList={{ "memory-full": memoryUse() >= 0.7 }}
     style={{ "--memory-fill": `${memoryUse() * 100}%` }} />;
+  const [artifactQuery, setArtifactQuery] = createSignal("");
+  const [artifactsHomeSelected, setArtifactsHomeSelected] = createSignal(true);
+  const artifactList = createArtifactList(() => ({ agentId: params.agentId, gateway: agent()?.gateway }), artifactQuery);
+  createEffect(on(() => params.agentId, () => setArtifactQuery(""), { defer: true }));
+
   // Register agent panels here in toolbar and phone tab order.
+  const artifactsPanel: PanelDefinition = {
+    id: "artifacts",
+    label: "Artifacts",
+    title: () => `${agentName()}'s artifacts`,
+    icon: () => <Icon name="shapes" aria-hidden="true" />,
+    homeTab: true,
+    onOpen: () => {
+      setArtifactsHomeSelected(true);
+      void artifactList.refresh();
+    },
+    content: () => <ArtifactsPanel agentName={agentName()} query={artifactQuery()} setQuery={setArtifactQuery}
+      list={artifactList} onOpen={openCapturedArtifact} onShowInChat={showArtifactInChat} />,
+  };
   const memoryPanel: PanelDefinition = {
     id: "memory",
     label: "Memory",
@@ -437,7 +458,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
     extensionsPanel,
     ...(jobsAgentId() ? [jobsPanel] : []),
     ...(webhooksAgentId() ? [webhooksPanel] : []),
-    ...(shell() ? [memoryPanel] : []),
+    ...(shell() ? [artifactsPanel, memoryPanel] : []),
   ], "agent-chat");
   useBeforeLeave((event) => {
     if (event.defaultPrevented) return;
@@ -1491,14 +1512,35 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
   createEffect(on(panels.active, (active) => {
     if (active) feedChat()?.subagents.openLog(undefined);
   }));
-  const viewsCovered = () => !!(log() || panels.active());
+  const homePanel = () => !isPhone() && panels.active()?.homeTab ? panels.active() : undefined;
+  const viewsCovered = () => !!(log() || (panels.active() && !homePanel()));
+  function openCapturedArtifact(item: AgentArtifact) {
+    const open = () => {
+      appViews.openCaptured(item);
+      setArtifactsHomeSelected(false);
+      queueMicrotask(() => chatViewRef?.querySelector<HTMLElement>('.chat-artifact-layer [role="tab"][aria-selected="true"]')?.focus());
+    };
+    if (isPhone()) panels.close(open);
+    else open();
+  }
+  function showArtifactInChat(item: AgentArtifact) {
+    panels.close(() => {
+      if (threads.draftActive()) threads.select();
+      const thread = item.sessionId.startsWith("thread:") ? item.sessionId.slice("thread:".length) : undefined;
+      const query = thread ? `?thread=${encodeURIComponent(thread)}` : "";
+      const hash = item.entryId ? `#m=${encodeURIComponent(item.entryId)}` : "";
+      navigate(`/chat/${encodeURIComponent(params.agentId)}${query}${hash}`, {
+        scroll: false, state: { ...location.state, feedSearch: Date.now() },
+      });
+    });
+  }
   const showArtifact = (action: () => void) => panels.close(() => {
     feedChat()?.subagents.openLog(undefined);
     action();
   });
   const userAppViews = {
     ...appViews,
-    activeKey: () => viewsCovered() ? undefined : appViews.activeKey(),
+    activeKey: () => viewsCovered() || (homePanel() && artifactsHomeSelected()) ? undefined : appViews.activeKey(),
     beforeUserOpen: showArtifact,
   };
   const deviceControl = (visible?: () => boolean) => (
@@ -1831,13 +1873,15 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
         {(warning) => <div class="context-warning">{warning()}</div>}
       </Show>
       </div>
-      <Show when={viewsCovered() || appViews.tabs().length > 0}>
+      <Show when={panels.active() || viewsCovered() || appViews.tabs().length > 0}>
         <ChatSidePanel durableShell={shell()} phoneStage={isPhone()} label={log() ? "Subagent log" : undefined}>
           <div class="chat-artifact-layer" hidden={viewsCovered()}>
             <ChatPanelTabs appViews={appViews} agentId={params.agentId} gateway={chatGateway()} gatewayPending={agent.loading}
-              sessionId={session.appSessionId()} onUserMessage={handleViewMessage} />
+              sessionId={session.appSessionId()} onUserMessage={handleViewMessage}
+              agentName={agentName()} onShowInChat={showArtifactInChat} home={homePanel()}
+              homeSelected={artifactsHomeSelected()} onSelectHome={setArtifactsHomeSelected} onCloseHome={panels.closeFromSurface} />
           </div>
-          <Show when={log()} keyed fallback={<PanelSurface host={panels} phone={isPhone()} />}>
+          <Show when={log()} keyed fallback={<Show when={!homePanel()}><PanelSurface host={panels} phone={isPhone()} /></Show>}>
             {(run) => <ChatSubagentLog chat={feedChat()!.subagents} run={run} />}
           </Show>
         </ChatSidePanel>

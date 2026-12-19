@@ -12,6 +12,8 @@ export type PanelDefinition = {
   attention?: () => string | undefined;
   dirty?: () => boolean;
   onOpen?: () => void;
+  /** Keep this panel alongside view tabs in the desktop chat stage. */
+  homeTab?: boolean;
   content: () => JSX.Element;
 };
 
@@ -136,7 +138,7 @@ export function PanelSurface(props: { host: PanelHost; phone: boolean }) {
           <Icon name="x" aria-hidden="true" />
         </button>
       </header>
-      <div class="panel-surface-body" id={id} role={props.phone ? "tabpanel" : undefined}
+      <div class="panel-surface-body" classList={{ "panel-surface-home-body": panel().homeTab }} id={id} role={props.phone ? "tabpanel" : undefined}
         aria-labelledby={props.phone ? id + "-" + panel().id : undefined}><Show when={panel()} keyed>{(active) => active.content()}</Show></div>
     </section>
   }</Show>;

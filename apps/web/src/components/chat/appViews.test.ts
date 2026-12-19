@@ -710,3 +710,31 @@ describe("app views", () => {
     });
   });
 });
+
+it("opens two same-named captures from different sessions and omits them from saved tabs", () => {
+  createRoot((dispose) => {
+    const [session, setSession] = createSignal("durable-main");
+    const views = createAppViews(session, () => [], undefined, { agentId: () => "pif", ready: () => true });
+    views.openFrame({ kind: "dashboard", id: "garden", title: "Garden" });
+    const main = {
+      kind: "file" as const, id: "record-main", recordId: "record-main", agentId: "pif",
+      sessionId: "durable-main", toolCallId: "call-main", createdAt: 1, title: "report.csv",
+      fileId: "file-main", filename: "report.csv", mimeType: "text/csv", size: 15,
+    };
+    const thread = { ...main, id: "record-thread", recordId: "record-thread", sessionId: "thread:x", toolCallId: "call-thread", fileId: "file-thread" };
+    views.openCaptured(main);
+    const mainKey = views.activeKey();
+    views.openCaptured(thread);
+    expect(views.activeKey()).not.toBe(mainKey);
+    views.openCaptured(main);
+    expect(views.activeKey()).toBe(mainKey);
+    expect(views.tabs()).toHaveLength(3);
+    const restored = createAppViews(session, () => []);
+    restored.restore(load("pif", "durable-main"));
+    expect(restored.tabs()).toHaveLength(1);
+    expect(restored.frame()?.id).toBe("garden");
+    setSession("thread:x");
+    expect(views.tabs()).toEqual([]);
+    dispose();
+  });
+});

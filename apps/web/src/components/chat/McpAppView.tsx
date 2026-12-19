@@ -1,5 +1,5 @@
 import { Icon } from "../ui/Icon";
-import { createEffect, createSignal, on, onCleanup, Show } from "solid-js";
+import { createEffect, createSignal, on, onCleanup, Show, type JSX } from "solid-js";
 import type { McpAppFile } from "@mage/shared/types";
 import { DEFAULT_PLATFORM_NAME } from "@mage/shared/branding";
 import { Button } from "../ui/Button";
@@ -26,7 +26,14 @@ function isRpcMessage(value: unknown): value is RpcMessage {
   return !!error && typeof error === "object" && !Array.isArray(error) && Number.isInteger(error.code) && typeof error.message === "string";
 }
 
-export function McpAppView(props: { agentId: string; sessionId: string; viewKey: string; callId: () => string; text: string; mode: "inline" | "panel"; beforeUserModeChange?: (change: () => void) => void; onDisplayMode?: (mode: "inline" | "fullscreen") => void; onUserMessage?: (text: string) => Promise<void>; fileOf?: (callId: string) => McpAppFile | undefined; onShown?: (callId: string | undefined) => void; startCallId?: string }) {
+type FileViewControls = {
+  canOpenInBrowser: () => boolean;
+  openInBrowser: () => Promise<void>;
+  openStatus: () => string;
+  failed: () => boolean;
+};
+
+export function McpAppView(props: { agentId: string; sessionId: string; viewKey: string; callId: () => string; text: string; mode: "inline" | "panel"; beforeUserModeChange?: (change: () => void) => void; onDisplayMode?: (mode: "inline" | "fullscreen") => void; onUserMessage?: (text: string) => Promise<void>; fileOf?: (callId: string) => McpAppFile | undefined; onShown?: (callId: string | undefined) => void; startCallId?: string; renderHeader?: (controls: FileViewControls) => JSX.Element; renderFailure?: () => JSX.Element }) {
   const [view, setView] = createSignal<McpAppViewData>();
   // A moved host starts at the last shown call, then updates in place, so a failed update keeps it.
   const [shownCallId, setShownCallId] = createSignal(props.startCallId ?? props.callId());
@@ -92,6 +99,11 @@ export function McpAppView(props: { agentId: string; sessionId: string; viewKey:
       opening.delete(cancel);
     }
   }
+
+  const canOpenInBrowser = () => {
+    const current = file();
+    return !!current && view()?.server === "yoplai" && !["markdown", "other"].includes(classifyFile(current));
+  };
 
   function start(agentId: string, sessionId: string, toolCallId: string) {
     const displayMode = props.mode === "panel" ? "fullscreen" : "inline";
@@ -393,6 +405,7 @@ export function McpAppView(props: { agentId: string; sessionId: string; viewKey:
     window.removeEventListener("pagehide", pageHide);
   });
   return <section class="mcp-app-view" style={{ display: "flex", "flex-direction": "column", height: props.mode === "panel" ? "100%" : undefined, "min-height": "0", "min-width": "0", overflow: "hidden", border: view()?.prefersBorder ? "1px solid var(--line)" : "none", "border-radius": "8px" }}>
+    {props.renderHeader ? props.renderHeader({ canOpenInBrowser, openInBrowser, openStatus, failed }) :
     <Show when={!!view() || props.mode === "panel"}><header class="mcp-app-view-header" classList={{ "mcp-app-file-header": !!file() }} style={{ display: "flex", "align-items": "center", gap: "8px", "font-size": "0.75rem", color: "var(--ink-muted)" }}>
       <Show when={!!file()} fallback={<><strong>{serverLabel(view()?.server ?? props.viewKey.split("\n")[0])}</strong><span style={{ flex: "1" }}>MCP App</span></>}>
         <span class="file-icon" aria-hidden="true">{getFileIcon(file()!.mimeType)}</span>
@@ -401,7 +414,7 @@ export function McpAppView(props: { agentId: string; sessionId: string; viewKey:
           <span>{fileDescription()}</span>
         </div>
         <a class="file-download" href={`/api/media/download/${file()!.fileId}`} download="" aria-label="Download" title="Download"><Icon name="download" aria-hidden="true" /></a>
-        <Show when={!!view() && view()?.server === "yoplai" && !["markdown", "other"].includes(classifyFile(file()!))}>
+        <Show when={canOpenInBrowser()}>
           <Button variant="ghost" icon="external-link" aria-label="Open in browser" title="Open in browser" onClick={openInBrowser}>{null}</Button>
         </Show>
         <Show when={openStatus()}><span role="status">{openStatus()}</span></Show>
@@ -414,8 +427,10 @@ export function McpAppView(props: { agentId: string; sessionId: string; viewKey:
           else change();
         }
       }}>{null}</Button></Show>
-    </header></Show>
-    <Show when={failed()}><p role="status">View unavailable</p><pre style={{ "white-space": "pre-wrap", "overflow-wrap": "anywhere" }}>{props.text}</pre></Show>
+    </header></Show>}
+    <Show when={failed()}>{props.renderFailure ? props.renderFailure() :
+      <><p role="status">View unavailable</p><pre style={{ "white-space": "pre-wrap", "overflow-wrap": "anywhere" }}>{props.text}</pre></>}
+    </Show>
     <Show when={!ready() && !failed()}><p role="status">Loading view…</p></Show>
     <Show when={viewerItem()} keyed>{(shown) =>
       <Viewer items={[shown.item]} page={shown.page} onClose={() => setViewerItem(undefined)} />}</Show>

@@ -1,5 +1,6 @@
 import { createComputed, createMemo, createSignal, on, untrack, type Accessor } from "solid-js";
 import type { McpAppView, McpAppViewReference } from "@mage/shared/types";
+import type { AgentArtifact } from "../../api/artifacts";
 import type { HistoryViewMode, FullToolResultMessage } from "../../api/types";
 import type { ChatTranscriptSession } from "./ChatTranscript";
 import { isExtensionFrameView, type ChatToolCall } from "./chat-history";
@@ -57,7 +58,7 @@ function savedFrame(frame: DashboardFrame): NonNullable<SavedAppViews["tabs"][nu
     ...(frame.gateway && frame.query ? { query: frame.query } : {}),
   };
 }
-export type AppViewTab = AppView | { key: string; frame: DashboardFrame };
+export type AppViewTab = AppView | { key: string; frame: DashboardFrame } | { key: string; captured: AgentArtifact };
 
 export type AppViews = ReturnType<typeof createAppViews> & {
   beforeUserOpen?: (open: () => void) => void;
@@ -125,9 +126,11 @@ export function createAppViews(sessionId: Accessor<string | null | undefined>, c
   }[]>([]);
   const [activeKey, setActiveKey] = createSignal<string>();
   let selectedScope: string | undefined;
+  let savedActive: string | undefined;
   let pendingSave = false;
   let pendingRestore: SavedAppViews | undefined;
   function close() {
+    savedActive = undefined;
     pendingSave = false;
     pendingRestore = undefined;
     setSelections([]);
@@ -149,6 +152,7 @@ export function createAppViews(sessionId: Accessor<string | null | undefined>, c
     }
   }));
   const tabs = createMemo(() => selections().filter((selection) => selection.session === sessionId()).map((selection) => {
+    if ("captured" in selection.tab) return selection.tab;
     const current = projection().get(selection.tab.key);
     if (current && "frame" in selection.tab) {
       selection.query ??= selection.tab.frame.query;
@@ -177,14 +181,17 @@ export function createAppViews(sessionId: Accessor<string | null | undefined>, c
     const session = sessionId();
     if (!session || !persistence.ready()) return;
     pendingSave = false;
-    const open = tabs().map((tab) => ({ key: tab.key, ...("frame" in tab ? { frame: savedFrame(tab.frame) } : {}) }));
+    const open = tabs().filter((tab) => !("captured" in tab)).map((tab) => ({ key: tab.key, ...("frame" in tab ? { frame: savedFrame(tab.frame) } : {}) }));
+    const active = activeKey();
+    if (open.some((tab) => tab.key === active)) savedActive = active;
+    else if (!open.some((tab) => tab.key === savedActive)) savedActive = open.at(-1)?.key;
     const pending = pendingRestore?.tabs;
     save(persistence.agentId(), session, {
       tabs: pending ? [
         ...pending.map((entry) => open.find((tab) => tab.key === entry.key) ?? entry),
         ...open.filter((tab) => !pending.some((entry) => entry.key === tab.key)),
       ] : open,
-      active: pendingRestore?.active ?? activeKey(),
+      active: pendingRestore?.active ?? savedActive,
     });
   }
   if (persistence) createComputed(on(persistence.ready, () => {
@@ -192,7 +199,7 @@ export function createAppViews(sessionId: Accessor<string | null | undefined>, c
   }));
   const panel = createMemo(() => {
     const tab = tabs().find((tab) => tab.key === activeKey());
-    return tab && !("frame" in tab) ? tab : undefined;
+    return tab && "latest" in tab ? tab : undefined;
   });
   const frame = createMemo(() => {
     const tab = tabs().find((tab) => tab.key === activeKey());
@@ -201,7 +208,7 @@ export function createAppViews(sessionId: Accessor<string | null | undefined>, c
   function isTab(key: string) { return tabs().some((tab) => tab.key === key); }
   function activate(key: string) {
     if (isTab(key)) {
-      if (pendingRestore) pendingRestore = { ...pendingRestore, active: key };
+      if (pendingRestore && !tabs().some((tab) => tab.key === key && "captured" in tab)) pendingRestore = { ...pendingRestore, active: key };
       setActiveKey(key);
       persist();
     }
@@ -227,7 +234,8 @@ export function createAppViews(sessionId: Accessor<string | null | undefined>, c
     restored.push(...existing.filter((selection) => !restored.some((item) => item.tab.key === selection.tab.key)));
     setSelections(restored);
     const savedActive = restored.find((selection) => selection.tab.key === saved.active)?.tab.key;
-    setActiveKey(resolving && savedActive ? savedActive : existing.length ? previousActive : savedActive ?? restored[0]?.tab.key);
+    const capturedActive = existing.some(({ tab }) => tab.key === previousActive && "captured" in tab);
+    setActiveKey(resolving && savedActive && !capturedActive ? savedActive : existing.length ? previousActive : savedActive ?? restored[0]?.tab.key);
     persist();
   }
   createComputed(() => {
@@ -239,17 +247,21 @@ export function createAppViews(sessionId: Accessor<string | null | undefined>, c
   });
   return {
     isLiveDuplicate(id: string) { return historyIds().has(id); },
-    fileOf(id: string) {
+    fileOf(id: string, capturedKey?: string) {
+      if (capturedKey) {
+        const tab = tabs().find((tab) => tab.key === capturedKey);
+        return tab && "captured" in tab && tab.captured.toolCallId === id && tab.captured.kind === "file" ? tab.captured : undefined;
+      }
       return source().find((call) => call.id === id && call.result?.view?.file)?.result?.view?.file
         ?? [...shown().values()].find((call) => call.id === id)?.result?.view?.file
-        ?? tabs().flatMap((tab) => "frame" in tab ? [] : tab.calls).find((call) => call.id === id)?.result?.view?.file;
+        ?? tabs().flatMap((tab) => "calls" in tab ? tab.calls : []).find((call) => call.id === id)?.result?.view?.file;
     },
     shownFileOf(key: string) { return shown().get(key)?.result?.view?.file; },
     shownCallOf(key: string) { return shown().get(key)?.id; },
     reportShown(key: string, id: string | undefined) {
       const tab = tabs().find((tab) => tab.key === key);
       const call = projection().get(key)?.calls.find((call) => call.id === id)
-        ?? (tab && !("frame" in tab) ? tab.calls.find((call) => call.id === id) : undefined);
+        ?? (tab && "calls" in tab ? tab.calls.find((call) => call.id === id) : undefined);
       setShown((current) => {
         const next = new Map(current);
         if (call) next.set(key, call);
@@ -291,6 +303,12 @@ export function createAppViews(sessionId: Accessor<string | null | undefined>, c
       setSelections(remaining);
       if (activeKey() === key) setActiveKey(remaining[index]?.tab.key ?? remaining[index - 1]?.tab.key);
       persist();
+    },
+    openCaptured(captured: AgentArtifact) {
+      selectedScope = chatScope?.();
+      const key = `captured\n${captured.recordId}`;
+      if (!isTab(key)) setSelections((current) => [...current, { session: sessionId(), tab: { key, captured }, order: [] }]);
+      activate(key);
     },
     openFrame(frame: DashboardFrame) {
       selectedScope = chatScope?.();
