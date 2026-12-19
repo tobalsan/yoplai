@@ -1,5 +1,5 @@
 import type { JsonValue } from "@earendil-works/chord/json";
-import { defineDoc, defineEntry, type ConversationId, type EntryId, type SubmissionId } from "@earendil-works/pi-durable";
+import { defineDoc, defineEntry, type ConversationId, type EntryId, type SubmissionId, type TaskId } from "@earendil-works/pi-durable";
 import type { ChannelActor, ChannelMessage, ChannelPlaceKind, ChannelIngress, ChannelRoute, FileAttachment, McpAppViewReference, RunFailureKind, StoredInTurnMode, SubagentReportInput } from "@mage/shared";
 import type { WebSender } from "./contract.js";
 
@@ -100,6 +100,7 @@ export type RuntimeToolView = {
   outputPreview?: string;
   /** Set on native calls. A call that got no result is settled, not failed. */
   isError?: boolean;
+  interrupted?: true;
   /** Stored for the record; display rows are flat. */
   parentToolCallId?: string;
   /** Thinking blocks before the call. Entries without it (views only) project first. */
@@ -110,6 +111,8 @@ export type RuntimeTextView = { type: "text"; text: string; afterThinking: numbe
 export type RuntimeRow = RuntimeToolView | RuntimeTextView;
 export const isRuntimeText = (row: RuntimeRow): row is RuntimeTextView => "type" in row;
 export const RuntimeToolsEntry = defineEntry<RuntimeRow[]>("yoplai.runtime-tools");
+export type RuntimeStoppedData = { task: TaskId; timestamp: number; provider: string; model: string; rows: RuntimeRow[] };
+export const RuntimeStoppedEntry = defineEntry<RuntimeStoppedData>("yoplai.runtime-stopped");
 /** Passive marker: the CLI session was renewed. `firstKept` is the first input the new session received. */
 export const SessionRenewedEntry = defineEntry<{ firstKept: EntryId; timestamp: number; indexed?: number }>("yoplai.session-renewed");
 

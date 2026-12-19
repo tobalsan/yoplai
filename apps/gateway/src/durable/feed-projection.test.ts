@@ -4,7 +4,7 @@ import type { FeedItem } from "@mage/shared";
 import { expect, it } from "vitest";
 import { feedDelta } from "./feed-delta.js";
 import { answerEndedAt, feedBoundary, feedDetail, feedItems, feedSearch, projectLive, projectRecords, projectReplyRounds, projectRunRounds } from "./feed-projection.js";
-import { ChildDigestEntry, FailureNoteEntry, InputEntry, RUNTIME_API, RuntimeToolsEntry, SessionRenewedEntry, ThreadNoteEntry, type ReviewDecision } from "./state.js";
+import { ChildDigestEntry, FailureNoteEntry, InputEntry, RUNTIME_API, RuntimeStoppedEntry, RuntimeToolsEntry, SessionRenewedEntry, ThreadNoteEntry, type ReviewDecision } from "./state.js";
 
 const conversationId = 1 as ConversationId;
 const task = 8 as TaskId;
@@ -14,9 +14,10 @@ function entry(id: number, kind: string, fields: Pick<EntryRecord, "data" | "mod
 }
 
 type LiveMessage = NonNullable<NonNullable<LiveState["generation"]>["message"]>;
+const redacted = { type: "thinking" as const, thinking: "Redacted reasoning.", redacted: true, startedAt: 171, endedAt: 188 };
 const trace: LiveMessage["content"] = [
   { type: "thinking", thinking: "Check the wick." },
-  { type: "thinking", thinking: "Redacted reasoning.", redacted: true },
+  redacted,
   { type: "toolCall", id: "plan", name: "turn_plan", arguments: { hidden: true } },
   { type: "toolCall", id: "bookkeeping", name: "hold_bookkeeping", arguments: { hidden: true } },
   { type: "toolCall", id: "wick", name: "check_wick", arguments: { lamp: 1 } },
@@ -238,6 +239,102 @@ it("clears the stopped marker when a later round continues the same answer", () 
   ]);
 });
 
+it.each(["matching", "other task", "input"])("anchors stopped runtime rows at their own turn before %s", (following) => {
+  const nextTask = 9 as TaskId;
+  const stopped = { ...entry(10, RuntimeStoppedEntry.kind, { data: {
+    task, timestamp: 100, provider: "fixture-cli", model: "fixture",
+    rows: [
+      { id: "running", name: "check_wick", arguments: {}, timestamp: 101, interrupted: true, afterThinking: 1 },
+      { id: "hidden", name: "hidden_tool", arguments: {}, timestamp: 102, interrupted: true, afterThinking: 1 },
+    ],
+  } }), byTaskId: undefined };
+  const partial = entry(11, AssistantEntry.kind, { model: [{
+    ...fauxAssistantMessage([{ type: "thinking", thinking: "Is it lit?" }], { stopReason: "aborted", timestamp: 100 }),
+    api: RUNTIME_API,
+  }] });
+  const next = { ...entry(13, AssistantEntry.kind, {
+    model: [fauxAssistantMessage("The path is clear.", { timestamp: 120 })],
+  }), byTaskId: nextTask };
+  const input = entry(12, InputEntry.kind, { data: { text: "What is next?", timestamp: 115, sender: { name: "Casey" } } });
+  const entries = [stopped, ...(following === "matching" ? [partial] : following === "input" ? [input] : []), next];
+  const decisions = { [task]: { state: "stream", hiddenTools: ["hidden_tool"] }, [nextTask]: { state: "stream" } } satisfies Record<string, ReviewDecision>;
+  const records = projectRecords(entries, decisions, new Set(), "en");
+  const stoppedId = following === "matching" ? "m_11" : "m_10";
+  expect(feedItems(records).filter(({ role }) => role === "assistant")).toMatchObject([
+    { id: stoppedId, text: "", stopped: true, hasTrace: true, toolCallCount: 1 },
+    { id: "m_13", text: "The path is clear.", toolCallCount: 0 },
+  ]);
+  const detail = feedDetail(records, stoppedId)!;
+  expect(detail.toolCalls).toMatchObject([{ id: "running", status: "error", isError: true, stopped: true, startedAt: 101 }]);
+  expect(detail.toolCalls[0]).not.toHaveProperty("endedAt");
+  expect(detail.toolCalls[0]).not.toHaveProperty("result");
+  if (following === "matching") expect(detail.parts?.[0]).toEqual({ type: "thinking", thinking: "Is it lit?" });
+  expect(feedDetail(records, "m_13")?.toolCalls).toEqual([]);
+
+  for (const decision of [undefined, { state: "held" }, { state: "rejected" }, { state: "stream", unavailable: true }] as const) {
+    const hiddenDecisions = decision ? { ...decisions, [task]: decision } : { [nextTask]: decisions[nextTask] };
+    const hidden = projectRecords(entries, hiddenDecisions, new Set(), "en");
+    const items = feedItems(hidden).filter(({ role }) => role === "assistant");
+    expect(items).toMatchObject([{ text: "The path is clear.", toolCallCount: 0 }]);
+    expect(items[0]).not.toHaveProperty("stopped");
+    expect(items[0]).not.toHaveProperty("hasTrace");
+    expect(feedDetail(hidden, items[0].id)?.toolCalls).toEqual([]);
+  }
+});
+
+it.each([false, true])("keeps the existing answer group when a stopped trace is entirely hidden (partial: %s)", (partial) => {
+  const priorTask = 7 as TaskId;
+  const nextTask = 9 as TaskId;
+  const prior = { ...entry(9, AssistantEntry.kind, { model: [fauxAssistantMessage("First.", { timestamp: 90 })] }), byTaskId: priorTask };
+  const stopped = entry(10, RuntimeStoppedEntry.kind, { data: {
+    task, timestamp: 100, provider: "fixture-cli", model: "fixture",
+    rows: [{ id: "private", name: "hidden_tool", arguments: {}, timestamp: 101, interrupted: true }],
+  } });
+  const aborted = entry(11, AssistantEntry.kind, { model: [{
+    ...fauxAssistantMessage("", { stopReason: "aborted", timestamp: 100 }), api: RUNTIME_API,
+  }] });
+  const next = { ...entry(12, AssistantEntry.kind, { model: [fauxAssistantMessage("Next.")]}), byTaskId: nextTask };
+  const records = projectRecords([prior, stopped, ...(partial ? [aborted] : []), next], {
+    [priorTask]: { state: "stream" }, [task]: { state: "stream" }, [nextTask]: { state: "stream" },
+  }, new Set(["hidden_tool"]), "en");
+  expect(feedItems(records)).toEqual([
+    { id: "m_9", role: "assistant", text: "First.\nNext.", reply: "Next.", timestamp: 90, toolCallCount: 0 },
+  ]);
+});
+
+it("keeps a legacy view-only nested call without borrowed times and hides private children", () => {
+  const view = { server: "orchard", tool: "view", recordId: "orchard-view", resourceUri: "ui://orchard/view" };
+  const turn = entry(10, AssistantEntry.kind, { model: [fauxAssistantMessage([
+    fauxToolCall("codemode", {}, { id: "script" }),
+  ], { stopReason: "toolUse", timestamp: 100 })] });
+  const result = entry(11, ToolResultEntry.kind, { model: [{
+    role: "toolResult", toolCallId: "script", toolName: "codemode", isError: false, timestamp: 200, content: [],
+    details: { kind: "yoplai.tool", nested: [
+      { id: "script/legacy", name: "view", view },
+      { id: "script/private", name: "private_tool", startedAt: 111, endedAt: 125, preview: "Private payload." },
+    ] },
+  }] });
+  const records = projectRecords([turn, result], { [task]: { state: "stream", hiddenTools: ["private_tool"] } }, new Set(), "en");
+  expect(feedItems(records)).toMatchObject([{ id: "m_10", hasTrace: true, toolCallCount: 2 }]);
+  const detail = feedDetail(records, "m_10")!;
+  expect(detail.toolCalls[1]).toMatchObject({ id: "script/legacy", parentToolCallId: "script", status: "done", view });
+  expect(detail.toolCalls[1]).not.toHaveProperty("startedAt");
+  expect(detail.toolCalls[1]).not.toHaveProperty("endedAt");
+  expect(detail.toolCalls[1]).not.toHaveProperty("result");
+  expect(JSON.stringify(records)).not.toMatch(/Private payload|script\/private/);
+});
+
+it("exposes a legacy thinking-only answer with no fabricated times or thought text in its summary", () => {
+  const answer = entry(10, AssistantEntry.kind, {
+    model: [fauxAssistantMessage([{ type: "thinking", thinking: "Is it lit?" }], { stopReason: "aborted", timestamp: 100 })],
+  });
+  const records = projectRecords([answer], { [task]: { state: "stream" } }, new Set(), "en");
+  expect(feedItems(records)).toEqual([
+    { id: "m_10", role: "assistant", text: "", timestamp: 100, stopped: true, hasTrace: true, toolCallCount: 0 },
+  ]);
+  expect(feedDetail(records, "m_10")?.parts).toEqual([{ type: "thinking", thinking: "Is it lit?" }]);
+});
+
 it("groups public rounds behind their first entry and ignores unknown entries and fields", () => {
   const input = entry(10, InputEntry.kind, {
     data: { text: "Check the orchard", timestamp: 100, sender: { name: "Casey", id: "private-fixture-id" }, secret: "unknown-fixture-field" },
@@ -268,13 +365,13 @@ it("groups public rounds behind their first entry and ignores unknown entries an
   const early = project([input, firstRound, ignored]);
   expect(feedItems(early)).toEqual([
     { id: "m_10", role: "user", sender: "Casey", surface: "web", text: "Check the orchard", timestamp: 100 },
-    { id: "m_11", role: "assistant", text: "", toolCallCount: 1, timestamp: 110 },
+    { id: "m_11", role: "assistant", text: "", hasTrace: true, toolCallCount: 1, timestamp: 110 },
   ]);
   const note = entry(15, ThreadNoteEntry.kind, { data: { timestamp: 113, threadId: "orchard", title: "Orchard", note: "Check the gate.", surface: "slack" } });
   expect(feedBoundary(note)).toBe(false);
   const settled = project([input, firstRound, ignored, note, result, finalRound]);
   expect(feedItems(settled)[1]).toEqual({
-    id: "m_11", role: "assistant", text: "Three pears are ripe.", toolCallCount: 1, timestamp: 110, plan,
+    id: "m_11", role: "assistant", text: "Three pears are ripe.", hasTrace: true, toolCallCount: 1, timestamp: 110, plan,
   });
   expect(feedItems(settled).slice(2)).toMatchObject([
     { role: "event", kind: "thread-closed", title: "Orchard", text: "Check the gate.", surface: "slack" },
@@ -441,7 +538,7 @@ it("places one localized notice per interrupted result between the tool round an
 
   expect(records.map(({ kind }) => kind)).toEqual(["assistant", "result", "result", "failure", "failure", "assistant"]);
   expect(feedItems(records)).toEqual([
-    { id: "m_31", role: "assistant", text: "", timestamp: 310, toolCallCount: 2 },
+    { id: "m_31", role: "assistant", text: "", timestamp: 310, hasTrace: true, toolCallCount: 2 },
     { id: "m_32", role: "failure", kind: "tool_interrupted", timestamp: 320, text: "Un outil a été interrompu par un redémarrage et a peut-être été exécuté en partie. Vérifiez ses effets." },
     { id: "m_33", role: "failure", kind: "tool_interrupted", timestamp: 330, text: "Un outil a été interrompu par un redémarrage et a peut-être été exécuté en partie. Vérifiez ses effets." },
     { id: "m_35", role: "assistant", text: "I’ll verify the record.", timestamp: 350, toolCallCount: 0 },
@@ -518,7 +615,7 @@ it("returns ordered answer parts with each round's own timestamp and visible cal
 
   expect(feedItems(records)).toEqual([{
     id: "m_70", role: "assistant", timestamp: 400,
-    text: "I’ll check the garden.\nThe first bed is ready.\nThe garden is ready.", reply: "The garden is ready.", toolCallCount: 3,
+    text: "I’ll check the garden.\nThe first bed is ready.\nThe garden is ready.", reply: "The garden is ready.", hasTrace: true, toolCallCount: 3,
   }]);
   expect(feedDetail(records, "m_70")).toMatchObject({
     reasoning: ["Look outside.", "Look under the leaves.", "Check the last bed."],

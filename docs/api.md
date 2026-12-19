@@ -645,6 +645,24 @@ with `thinking` text, a `text` block with its own `timestamp`, or a `tool`
 block with a `call` including its status and result. The flat `reasoning`
 and `toolCalls` fields are still available.
 
+- A Durable assistant item has optional `hasTrace: true` when its public detail
+  contains thinking or a tool call. Use it to load detail even when
+  `toolCallCount` is zero. The feed window and search omit thought text.
+- Thinking parts may have `startedAt` and `endedAt` in epoch milliseconds,
+  live and in detail. An open or interrupted thought can lack an end time.
+  Legacy thoughts can lack both times.
+- Settled Code Mode children appear in creation order after their parent,
+  including calls without a view. They keep the live ID and
+  `parentToolCallId`. Detail includes available times and may include a
+  successful text result capped at 2,000 characters plus an ellipsis. Failed
+  children omit the preview. The child call owns its optional `view`. Live
+  nested rows omit times and results, and legacy rows may lack those fields.
+- A classified CLI call interrupted by Stop has `stopped: true`,
+  `status: "error"` and `isError: true`, with no result or end time. Calls
+  that finished before Stop keep their results and status under the stopped
+  item. The item and its tool count survive reload even when Stop happened
+  before the first saved partial.
+
 Windows accept limits from 1 through 200 and one selector. Search accepts limits
 from 1 through 50. Invalid limits or multiple selectors return 400. A missing or
 out-of-scope anchor, or a detail request for a user message, failure notice, or seam,

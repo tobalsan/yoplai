@@ -19,7 +19,7 @@ import { validateAgentRuntime } from "../sdk/runtime-features.js";
 import { inputsFromRequester, isHumanInput } from "./requester.js";
 import { rememberRuntimeFailure } from "./runtime-failure.js";
 import { INPUT_CEILING_TOKENS } from "./compaction.js";
-import { FailureNoteEntry, InputEntry, isRuntimeText, ReviewDoc, RUNTIME_API, RuntimeToolsEntry, SessionRenewedEntry, type RuntimeRow, type RuntimeTextView, type RuntimeToolView, type StoredInput } from "./state.js";
+import { FailureNoteEntry, InputEntry, isRuntimeText, ReviewDoc, RUNTIME_API, RuntimeStoppedEntry, RuntimeToolsEntry, SessionRenewedEntry, type RuntimeRow, type RuntimeTextView, type RuntimeToolView, type StoredInput } from "./state.js";
 import type { createDurableTools } from "./tools.js";
 
 const alreadyDispatched = "The runtime request was already dispatched.";
@@ -57,6 +57,7 @@ export type RuntimeConversation = (sessionId: string | undefined) => Promise<
     /** Earlier conversation (Memory and messages before `before`) to open a new CLI session with. */
     handoff: (before: EntryId) => Promise<{ text: string; indexed: number }>;
     captureToolViews: boolean;
+    onTraceClassified?: () => void;
     env: Record<string, string | undefined>;
     tools: ReturnType<typeof createDurableTools>;
     registerLiveTools: (state: RuntimeLiveTools) => { refresh(): void; close(): void };
@@ -275,6 +276,7 @@ export function streamRuntime(
   stream.push({ type: "start", partial: message });
 
   void (async () => {
+    let saveStopped: (() => Promise<void>) | undefined;
     let cleanupRuntime: (() => void) | undefined;
     let closeSteering: ReturnType<typeof watchRuntimeInbox> | undefined;
     let runtimeRunning = false;
@@ -290,11 +292,18 @@ export function streamRuntime(
     // The narration row behind each streamed text block.
     const textRows = new Map<object, RuntimeTextView>();
     let splitBlock = false;
-    function append(type: "text" | "thinking", delta: string) {
+    let thought: { block: { type: "thinking"; thinking: string; startedAt: number; endedAt?: number }; at: number } | undefined;
+    function closeThought() {
+      if (!thought) return;
+      thought.block.endedAt = thought.at;
+      thought = undefined;
+    }
+    function append(type: "text" | "thinking", delta: string, at: number) {
       if (!delta) return;
       const previous = splitBlock ? undefined : message.content.at(-1);
       splitBlock = false;
       if (type === "text") {
+        closeThought();
         // Even a dropped tool call separates narration from the next text block.
         const last = previous;
         const contentIndex = last?.type === "text" ? message.content.length - 1 : message.content.length;
@@ -312,15 +321,22 @@ export function streamRuntime(
         return;
       }
       const contentIndex = previous?.type === "thinking" ? message.content.length - 1 : message.content.length;
-      if (previous?.type === "thinking") previous.thinking += delta;
-      else message.content.push({ type, thinking: delta });
+      if (thought && previous === thought.block) {
+        thought.block.thinking += delta;
+        thought.at = at;
+      } else {
+        closeThought();
+        const block = { type, thinking: delta, startedAt: at };
+        thought = { block, at };
+        message.content.push(block);
+      }
       stream.push({ type: "thinking_delta", contentIndex, delta, partial: message });
     }
     function dropLiveCalls() {
       message.content = message.content.filter((block) => block.type !== "toolCall");
     }
     try {
-      const { agent, principal, config, conversation, harness, forkedAt, renewable, seam, handoff, captureToolViews, tools, env, registerLiveTools } = await resolveConversation(options?.sessionId);
+      const { agent, principal, config, conversation, harness, forkedAt, renewable, seam, handoff, captureToolViews, tools, env, registerLiveTools, onTraceClassified } = await resolveConversation(options?.sessionId);
       const calls = new Map<string, RuntimeToolView>();
       const progress = new Map<string, string>();
       function countEvent(event: StreamEvent) {
@@ -346,9 +362,10 @@ export function streamRuntime(
         switch (event.type) {
           case "text":
           case "thinking":
-            append(event.type, event.data);
+            append(event.type, event.data, at);
             break;
           case "tool_call": {
+            closeThought();
             const args = capStrings(copyJson(event.arguments ?? {}, { omitUndefinedProperties: true }));
             const afterThinking = message.content.filter((block) => block.type === "thinking").length;
             const row: RuntimeToolView = {
@@ -443,6 +460,7 @@ export function streamRuntime(
           const events = queued;
           queued = undefined;
           for (const { event, at } of events ?? []) emitClassified(event, at);
+          if (ready) onTraceClassified?.();
         } finally {
           listener?.[Symbol.dispose]();
         }
@@ -452,7 +470,10 @@ export function streamRuntime(
       }
       function emitClassified(event: StreamEvent, at: number) {
         if (visibility === "unavailable" && isToolEvent(event)) {
-          if (event.type === "tool_call") splitBlock = true;
+          if (event.type === "tool_call") {
+            closeThought();
+            splitBlock = true;
+          }
         } else onEvent(event, at);
       }
       function publish(event: StreamEvent) {
@@ -490,13 +511,26 @@ export function streamRuntime(
         },
       );
       signal.addEventListener("abort", abort, { once: true });
-      cleanupRuntime = () => {
+      const closeRuntime = () => {
+        cleanupRuntime = undefined;
         publishingClosed = true;
         queued = undefined;
         stopLiveTools[Symbol.dispose]();
         liveTools.close();
         bridge.close();
         signal.removeEventListener("abort", abort);
+      };
+      cleanupRuntime = closeRuntime;
+      saveStopped = async () => {
+        publishingClosed = true;
+        await pendingEvents;
+        cleanupRuntime?.();
+        if (!rows.length || consumed.task === undefined) return;
+        const task = consumed.task;
+        const kept = rows.map((row) => isRuntimeText(row) || row.endedAt !== undefined ? row : { ...row, interrupted: true as const });
+        await conversation.commit((tx) => tx.appendEntry(conversation.id, {
+          kind: RuntimeStoppedEntry.kind, data: { task, timestamp: message.timestamp, provider: model.provider, model: model.id, rows: kept },
+        }), context);
       };
       runtimeRunning = true;
       const result = await runtime.run({
@@ -554,12 +588,13 @@ export function streamRuntime(
       runtimeRunning = false;
       if (closeSteering) await closeSteering();
       closeSteering = undefined;
-      if (pendingEvents && !signal.aborted && !result.aborted) await pendingEvents;
-      cleanupRuntime();
-      cleanupRuntime = undefined;
+      publishingClosed = true;
       if (signal.aborted || result.aborted) {
         message.stopReason = "aborted";
       } else {
+        await pendingEvents;
+        closeRuntime();
+        signal.throwIfAborted();
         // The final reply is the one stored text block; earlier narration becomes ordered rows.
         const last = message.content.at(-1);
         const trailing = !splitBlock && last?.type === "text" ? textRows.get(last) : undefined;
@@ -591,7 +626,16 @@ export function streamRuntime(
     } finally {
       runtimeRunning = false;
       if (closeSteering) await closeSteering();
-      cleanupRuntime?.();
+      try {
+        if (signal.aborted || message.stopReason === "aborted") {
+          message.stopReason = "aborted";
+          await saveStopped?.();
+        }
+      } catch (error) {
+        logWarn("Durable runtime stopped trace not recorded", { provider: model.provider, error: String(error) });
+      } finally {
+        cleanupRuntime?.();
+      }
     }
     if (sized) {
       const { conversation, runtime } = sized;
@@ -602,6 +646,7 @@ export function streamRuntime(
         if (doc.session?.runtime === runtime) doc.session.tokens = reportedTokens ?? doc.session.tokens + added;
       }, context).catch((error: unknown) => logWarn("Durable runtime session size not recorded", { error: String(error) }));
     }
+    closeThought();
     dropLiveCalls();
     if (message.stopReason === "aborted" || message.stopReason === "error") {
       stream.push({ type: "error", reason: message.stopReason, error: message });

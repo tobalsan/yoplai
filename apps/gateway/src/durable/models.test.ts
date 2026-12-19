@@ -2,7 +2,9 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { crc32, deflateSync } from "node:zlib";
-import type { Context, ImageContent } from "@earendil-works/pi-ai-durable";
+import { createAssistantMessageEventStream, type Context, type ImageContent } from "@earendil-works/pi-ai-durable";
+import { createModels } from "@earendil-works/pi-ai-durable/models";
+import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai-durable/providers/faux";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { stubDesktopTestEnv } from "../test-utils/desktop-test-env.js";
 
@@ -54,6 +56,37 @@ function codexReply() {
     'data: {"type":"response.completed","response":{"id":"resp_fixture","status":"completed"}}',
   ].join("\n\n") + "\n\n", { headers: { "content-type": "text/event-stream" } });
 }
+
+it.each(["stop", "aborted"] as const)("preserves thought times when a provider replaces its partial (%s)", async (reason) => {
+  const { withDurableRequestPolicy } = await import("./models.js");
+  const faux = fauxProvider();
+  const models = createModels();
+  const partial = fauxAssistantMessage([{ type: "thinking", thinking: "Counting the trees." }]);
+  const final = fauxAssistantMessage([{ type: "thinking", thinking: "The count is four." }], { stopReason: reason });
+  const reply = createAssistantMessageEventStream();
+  models.setProvider({ ...faux.provider, streamSimple: () => reply });
+  withDurableRequestPolicy(models, async () => undefined);
+  const wrapped = models.streamSimple(faux.getModel(), { messages: [] });
+  const start = Date.now();
+  reply.push({ type: "thinking_start", contentIndex: 0, partial });
+  const events = wrapped[Symbol.asyncIterator]();
+  const opener = await events.next();
+  expect(opener.value).toMatchObject({ type: "thinking_start", partial: { content: [{ thinking: "Counting the trees.", startedAt: expect.any(Number) }] } });
+  const block = partial.content[0];
+  expect(block).not.toHaveProperty("endedAt");
+  const startedAt = Reflect.get(block, "startedAt");
+  expect(startedAt).toBeGreaterThanOrEqual(start);
+
+  const close = Date.now();
+  reply.push({ type: "thinking_end", contentIndex: 0, content: "Counting the trees.", partial });
+  expect((await events.next()).value).toMatchObject({ type: "thinking_end", partial: { content: [{ endedAt: expect.any(Number) }] } });
+  const endedAt = Reflect.get(block, "endedAt");
+  expect(endedAt).toBeGreaterThanOrEqual(close);
+  if (reason === "stop") reply.push({ type: "done", reason, message: final });
+  else reply.push({ type: "error", reason, error: final });
+  reply.end(final);
+  expect((await wrapped.result()).content).toEqual([{ type: "thinking", thinking: "The count is four.", startedAt, endedAt }]);
+});
 
 it("streams a reply with the owned ChatGPT sign-in", async () => {
   const token = await writeOwnedCodexSignIn();

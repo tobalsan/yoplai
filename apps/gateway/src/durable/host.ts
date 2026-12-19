@@ -132,6 +132,8 @@ export type DurableHostOptions = {
   afterMainCommit?: () => void | Promise<void>;
   /** Test fixture: runs after an input commit and its producer pin, before the admission returns. */
   afterInputCommit?: () => void | Promise<void>;
+  /** Test fixture for classified calls before Durable commits a partial. */
+  runtimeTraceFixture?: { partialIntervalMs: number; onClassified(): void };
   beforeRoomCommit?: (delivery: RoomDelivery, signal: AbortSignal) => void | Promise<void>;
   beforeRoomFanout?: (scope: Omit<RoomDelivery, "lastSeq">, signal: AbortSignal) => void | Promise<void>;
   afterBackupAgentSnapshots?: (signal: AbortSignal) => void | Promise<void>;
@@ -357,6 +359,7 @@ export class DurableHost {
       const seam = !host.rooms?.opens(id);
       return {
         agent, config, principal, conversation, harness, forkedAt, renewable, seam, captureToolViews, tools: host.tools, env,
+        onTraceClassified: options.runtimeTraceFixture?.onClassified,
         registerLiveTools(state: RuntimeLiveTools) {
           opened.liveRuntimeTools.set(id, state);
           return {
@@ -472,6 +475,7 @@ export class DurableHost {
           return {
             compaction: isPiSdk(current.sdk) ? compactionSettings(current) : { enabled: false },
             steeringMode: "all", followUpMode: "all",
+            ...(options.runtimeTraceFixture && { progress: { partialIntervalMs: options.runtimeTraceFixture.partialIntervalMs } }),
             ...(current.sandbox?.env?.PI_CACHE_RETENTION === "long" && { stream: { cacheRetention: "long" } }),
             retry: isPiSdk(current.sdk) ? {
               maxRetries: (current.retryMaxAttempts ?? DEFAULT_RETRY_MAX_ATTEMPTS) - 1,

@@ -10,6 +10,8 @@ Breaking changes are marked **⚠ BREAKING**.
 ## [Unreleased]
 
 ### Added
+- Durable Activity keeps thought times, nested Code Mode calls, and stopped CLI tool history after reload, and identifies answers with thought-only traces. ([ALG-1065](https://linear.app/algodyn/issue/ALG-1065))
+
 - Durable feeds include agent-written tool activity labels and live extension progress. ([ALG-1062](https://linear.app/algodyn/issue/ALG-1062))
 
 - Browse and preview shared files, app views, and room files across linked computers in the Artifacts section. ([ALG-1061](https://linear.app/algodyn/issue/ALG-1061))

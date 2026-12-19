@@ -1,3 +1,5 @@
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { AssistantEntry, type Conversation } from "@earendil-works/pi-durable";
 import fs from "node:fs/promises";
 import path from "node:path";
 import Database from "better-sqlite3";
@@ -162,7 +164,7 @@ it("shows native thinking and tool activity and preserves usage with a native en
     expect(finals).toEqual([expect.objectContaining({
       stopReason: "stop",
       content: [
-        { type: "thinking", thinking: "Checking the trays." },
+        { type: "thinking", thinking: "Checking the trays.", startedAt: expect.any(Number), endedAt: expect.any(Number) },
         { type: "text", text: "All trays are watered." },
       ],
       usage: expect.objectContaining({ input: 25, output: 8, cacheRead: 4, cacheWrite: 0, totalTokens: 37 }),
@@ -172,6 +174,66 @@ it("shows native thinking and tool activity and preserves usage with a native en
     await gateway.close();
   }
 });
+
+it("keeps the arrival times of separate CLI thoughts live and after restart", async () => {
+  const closeFirst = latch();
+  const finish = latch();
+  let firstStart = 0;
+  let firstEnd = 0;
+  let secondStart = 0;
+  const gateway = await startDurableTestGateway({
+    extraYaml: "sdk: echo",
+    fixtureExtensions: [runtimeFixture(async ({ onEvent }) => {
+      firstStart = Date.now();
+      onEvent({ type: "thinking", data: "Checking pears." });
+      await closeFirst.promise;
+      firstEnd = Date.now();
+      onEvent({ type: "thinking", data: " Seven trees." });
+      onEvent({ type: "text", data: "Now the plums." });
+      secondStart = Date.now();
+      onEvent({ type: "thinking", data: "Checking plums." });
+      await finish.promise;
+      return { text: "Both rows checked." };
+    })],
+  });
+  const first = { type: "thinking", thinking: "Checking pears." };
+  const second = { type: "thinking", thinking: "Checking plums." };
+  try {
+    expect((await gateway.postMessage("local", "Check the fruit rows", { clientSendId: "cli-thought-timing" })).status).toBe(202);
+    await vi.waitFor(async () => {
+      const part = (await readFeed(gateway)).live?.parts?.[0];
+      expect(part).toMatchObject({ ...first, startedAt: expect.any(Number) });
+      expect(part).not.toHaveProperty("endedAt");
+    });
+    closeFirst.resolve();
+    await vi.waitFor(async () => {
+      const parts = (await readFeed(gateway)).live?.parts?.filter((part) => part.type === "thinking");
+      expect(parts).toMatchObject([
+        { ...first, thinking: "Checking pears. Seven trees.", startedAt: expect.any(Number), endedAt: expect.any(Number) },
+        { ...second, startedAt: expect.any(Number) },
+      ]);
+      expect(parts?.[1]).not.toHaveProperty("endedAt");
+    });
+    const liveThoughts = (await readFeed(gateway)).live!.parts!.filter((part) => part.type === "thinking");
+    expect(liveThoughts[0].startedAt).toBeGreaterThanOrEqual(firstStart);
+    expect(liveThoughts[0].endedAt).toBeGreaterThanOrEqual(firstEnd);
+    expect(liveThoughts[1].startedAt).toBeGreaterThanOrEqual(secondStart);
+    finish.resolve();
+    const item = (await gateway.waitForIdle("local")).items.at(-1)!;
+    expect(item).toMatchObject({ role: "assistant", hasTrace: true, toolCallCount: 0 });
+    const route = "/api/agents/pilot/feed/messages/" + item.id;
+    const settled = await (await gateway.request("local", route)).json() as FeedDetail;
+    expect(settled.parts?.filter((part) => part.type === "thinking")).toEqual([
+      liveThoughts[0], { ...liveThoughts[1], endedAt: liveThoughts[1].startedAt },
+    ]);
+    await gateway.restart();
+    expect(await (await gateway.request("local", route)).json()).toEqual(settled);
+  } finally {
+    closeFirst.resolve();
+    finish.resolve();
+    await gateway.close();
+  }
+}, 15000);
 
 it.each([false, true])("keeps native timing and order, caps long arguments and settles unanswered calls (queued: %s)", async (queued) => {
   const long = "x".repeat(2_500);
@@ -203,7 +265,8 @@ it.each([false, true])("keeps native timing and order, caps long arguments and s
       "thinking", "tool:write-1", "thinking", "tool:water-1",
     ]);
     expect(detail.parts!.filter((part) => part.type === "thinking")).toEqual([
-      { type: "thinking", thinking: "Look at the tray." }, { type: "thinking", thinking: "Now water it." },
+      { type: "thinking", thinking: "Look at the tray.", startedAt: expect.any(Number), endedAt: expect.any(Number) },
+      { type: "thinking", thinking: "Now water it.", startedAt: expect.any(Number), endedAt: expect.any(Number) },
     ]);
     expect(detail.toolCalls).toMatchObject([
       { id: "write-1", status: "done", arguments: { path: "tray.txt", body: "x".repeat(2_000) + "…" } },
@@ -276,7 +339,7 @@ it.each([false, true])("keeps CLI progress out of live and stored thoughts (with
     release.resolve();
     const answer = (await gateway.waitForIdle("local")).items.at(-1)!;
     const detail: FeedDetail = await (await gateway.request("local", "/api/agents/pilot/feed/messages/" + answer.id)).json();
-    expect(detail.parts?.filter((part) => part.type === "thinking")).toEqual(expected.map((thinking) => ({ type: "thinking", thinking })));
+    expect(detail.parts?.filter((part) => part.type === "thinking")).toEqual(expected.map((thinking) => ({ type: "thinking", thinking, startedAt: expect.any(Number), endedAt: expect.any(Number) })));
     expect(finals).toHaveLength(1);
     expect(finals[0].content.filter((block) => block.type === "thinking").map((block) => block.thinking)).toEqual(expected);
   } finally {
@@ -677,6 +740,82 @@ it("signals Stop and aborts the published native handle, then accepts a fresh in
   }
 });
 
+it.each(["partial", "early", "throw"])("keeps classified CLI calls on their stopped turn (%s)", async (ending) => {
+  const classified = latch();
+  const fallback = latch();
+  let conversation: Conversation | undefined;
+  const run = vi.fn<AgentRuntime["run"]>().mockImplementationOnce(async ({ abortSignal, onEvent }) => {
+    onEvent({ type: "text", data: "Inspecting the beds." });
+    onEvent({ type: "tool_call", id: "inspect-a", name: "inspect", arguments: { bed: "A" } });
+    onEvent({ type: "tool_result", id: "inspect-a", name: "inspect", content: "Bed A is watered.", isError: false });
+    onEvent({ type: "tool_call", id: "inspect-b", name: "inspect", arguments: { bed: "B" } });
+    await Promise.race([fallback.promise, new Promise<void>((resolve) => {
+      abortSignal.addEventListener("abort", () => resolve(), { once: true });
+    })]);
+    if (ending === "throw") throw new Error("Runtime exited on stop.");
+    return { text: "", aborted: true };
+  }).mockResolvedValueOnce({ text: "Fresh reply." });
+  const gateway = await startDurableTestGateway({
+    extraYaml: "sdk: echo",
+    fixtureExtensions: [runtimeFixture(run)],
+    runtimeTraceFixture: ending === "early" ? { partialIntervalMs: 60_000, onClassified: classified.resolve } : undefined,
+    wrapModels: (factory) => (agent, policy, resolve) => factory(agent, policy, resolve && (async (sessionId) => {
+      const current = await resolve(sessionId);
+      conversation = current.conversation;
+      return current;
+    })),
+  });
+  const route = (id: string) => "/api/agents/pilot/feed/messages/" + id;
+  try {
+    expect((await gateway.postMessage("local", "Inspect both beds", { clientSendId: "stopped-tool-rows" })).status).toBe(202);
+    if (ending === "early") {
+      await classified.promise;
+      expect((await readFeed(gateway)).live?.toolCalls).toEqual([]);
+    } else {
+      await vi.waitFor(async () => expect((await readFeed(gateway)).live?.toolCalls).toMatchObject([
+        { id: "inspect-a", status: "done" }, { id: "inspect-b", status: "running" },
+      ]));
+    }
+    const { live } = await readFeed(gateway);
+    expect(live?.runId).toBeDefined();
+    expect(await (await post(gateway, "/api/agents/pilot/stop", { runId: live!.runId })).json()).toEqual({ status: "stopped" });
+    const tail = await gateway.waitForIdle("local");
+    const { items: entries } = await conversation!.entries({}, 100, undefined, BACKGROUND_CONTEXT);
+    const aborted = entries.find((entry) => AssistantEntry.is(entry) && entry.model?.some((message) =>
+      message.role === "assistant" && message.stopReason === "aborted"));
+    if (ending === "early") expect(aborted).toBeUndefined();
+    else expect(aborted).toBeDefined();
+
+    expect(tail.items).toMatchObject([
+      { role: "user", text: "Inspect both beds" },
+      { role: "assistant", text: "Inspecting the beds.", stopped: true, hasTrace: true, toolCallCount: 2 },
+    ]);
+    const item = tail.items[1];
+    if (aborted) expect(item.id).toBe("m_" + aborted.id);
+    else expect(item.id).toBe("m_" + entries.find((entry) => entry.kind === "yoplai.runtime-stopped")?.id);
+    const detail = await (await gateway.request("local", route(item.id))).json() as FeedDetail;
+    expect(detail.toolCalls).toMatchObject([
+      { id: "inspect-a", status: "done", isError: false, result: { text: "Bed A is watered." }, endedAt: expect.any(Number) },
+      { id: "inspect-b", status: "error", isError: true, stopped: true, startedAt: expect.any(Number) },
+    ]);
+    expect(detail.toolCalls[1]).not.toHaveProperty("endedAt");
+    expect(detail.toolCalls[1]).not.toHaveProperty("result");
+    await gateway.restart();
+    expect(await readFeed(gateway)).toEqual(tail);
+    expect(await (await gateway.request("local", route(item.id))).json()).toEqual(detail);
+    expect(run).toHaveBeenCalledTimes(1);
+
+    expect((await gateway.send("local", "Continue", { clientSendId: "after-stop" })).status).toBe(202);
+    const next = await readFeed(gateway);
+    expect(next.items[1]).toEqual(item);
+    expect(next.items.at(-1)).toMatchObject({ role: "assistant", text: "Fresh reply.", toolCallCount: 0 });
+    expect(run).toHaveBeenCalledTimes(2);
+  } finally {
+    fallback.resolve();
+    await gateway.close();
+  }
+}, 15000);
+
 it("stops without waiting for tool visibility when the runtime returns on abort", async () => {
   const discovering = latch();
   const release = latch();
@@ -704,6 +843,10 @@ it("stops without waiting for tool visibility when the runtime returns on abort"
     await vi.waitFor(() => expect(sender.events).toContainEqual(
       expect.objectContaining({ type: "done", meta: expect.objectContaining({ aborted: true }) }),
     ));
+    release.resolve();
+    await gateway.restart();
+    expect((await readFeed(gateway)).items).toMatchObject([{ role: "user", text: "Hold the inspection" }]);
+    expect(JSON.stringify(await gateway.history("local", "?view=full"))).not.toContain("inspect_beds");
   } finally {
     release.resolve();
     await gateway.close();
@@ -1019,10 +1162,17 @@ it.each(["failed", "aborted"])("does not carry a file card from a %s runtime tur
   const gateway = await startDurableTestGateway({ extraYaml: "sdk: echo", fixtureExtensions: [runtimeFixture(run)] });
   try {
     expect((await gateway.send("local", "Send the orchard report", { clientSendId: "orchard-interrupted" })).status).toBe(202);
-    expect((await readFeed(gateway)).items.map(({ role }) => role)).not.toContain("assistant");
+    await gateway.restart();
+    const stopped = (await readFeed(gateway)).items.filter(({ role }) => role === "assistant");
+    if (outcome === "failed") expect(stopped).toEqual([]);
+    else {
+      expect(stopped).toMatchObject([{ stopped: true, hasTrace: true, toolCallCount: 1 }]);
+      const detail = await gateway.request("local", "/api/agents/pilot/feed/messages/" + stopped[0].id);
+      expect(await detail.json()).toMatchObject({ toolCalls: [{ name: "send_file", status: "done", result: { view: expect.any(Object) } }] });
+    }
     expect((await gateway.send("local", "Continue", { clientSendId: "orchard-continue" })).status).toBe(202);
     const answers = (await readFeed(gateway)).items.filter(({ role }) => role === "assistant");
-    expect(answers).toMatchObject([{ text: "Back to the orchard.", toolCallCount: 0 }]);
+    expect(answers).toMatchObject([...stopped, { text: "Back to the orchard.", toolCallCount: 0 }]);
   } finally {
     await gateway.close();
   }

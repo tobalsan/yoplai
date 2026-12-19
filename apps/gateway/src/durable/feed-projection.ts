@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { AssistantEntry, CompactionEntry, ToolResultEntry, type EntryId, type EntryRecord, type LiveState } from "@earendil-works/pi-durable";
+import { AssistantEntry, CompactionEntry, ToolResultEntry, type EntryId, type EntryRecord, type LiveState, type TypedEntry } from "@earendil-works/pi-durable";
 import {
   McpAppViewReferenceSchema, runFailureMessage, splitActivityText, type ContentBlock, type FeedDelivery, type FeedDetail, type FeedHit, type FeedItem, type FeedLive, type FeedPart, type FeedToolCall, type FullHistoryMessage,
   type McpAppViewReference, type ModelMeta, type RunFailureKind, type ToolCallBlock, type TurnPlan,
@@ -9,11 +9,11 @@ import type { RuntimeLiveTools } from "./runtime.js";
 import { draftDigest } from "./review.js";
 import { TURN_PLAN, turnPlanSchema } from "./turn-plan.js";
 import { oneLine } from "../history/condense.js";
-import { ChildDigestEntry, ChildInputEntry, FailureNoteEntry, InputEntry, RoomInput, RUNTIME_API, RuntimeToolsEntry, SessionRenewedEntry, ThreadNoteEntry, type ReviewDecision, isRuntimeText, type RuntimeRow, type RuntimeToolView, type StoredSubagentReport } from "./state.js";
+import { ChildDigestEntry, ChildInputEntry, FailureNoteEntry, InputEntry, RoomInput, RUNTIME_API, RuntimeStoppedEntry, RuntimeToolsEntry, SessionRenewedEntry, ThreadNoteEntry, type ReviewDecision, isRuntimeText, type RuntimeRow, type RuntimeStoppedData, type RuntimeToolView, type StoredSubagentReport } from "./state.js";
 
 type AssistantBlock =
   | { type: "text"; text: string }
-  | { type: "thinking"; thinking: string; redacted?: boolean }
+  | { type: "thinking"; thinking: string; redacted?: boolean; startedAt?: number; endedAt?: number }
   | { type: "toolCall"; id: string; name: string; arguments: unknown; parentToolCallId?: string; label?: string };
 type StoredAssistant = Extract<NonNullable<EntryRecord["model"]>[number], { role: "assistant" }>;
 type Usage = NonNullable<NonNullable<LiveState["generation"]>["message"]>["usage"];
@@ -32,7 +32,7 @@ type ToolDetails = {
 type PublicResult = Extract<FullHistoryMessage, { role: "toolResult" }>;
 type PublicToolCall = ToolCallBlock & { view?: McpAppViewReference; label?: string };
 type PublicBlock = Exclude<ContentBlock, ToolCallBlock> | PublicToolCall;
-type ToolResult = { message: PublicResult; startedAt?: number; nested: Array<{ call: PublicToolCall; message: PublicResult }> };
+type ToolResult = { message: PublicResult; startedAt?: number; nested: Array<{ call: PublicToolCall; message: PublicResult; startedAt?: number; endedAt?: number }> };
 type PublicAssistant = Omit<Extract<FullHistoryMessage, { role: "assistant" }>, "content"> & { content: PublicBlock[] };
 export type PublicRecord =
   | UserRecord
@@ -40,7 +40,7 @@ export type PublicRecord =
   | { kind: "assistant"; id: string; entryId: EntryId; messageTimestamp: number; message: PublicAssistant }
   | { kind: "seam"; item: Extract<FeedItem, { role: "seam" }> }
   | EventRecord
-  | { kind: "result"; message: PublicResult; startedAt?: number }
+  | { kind: "result"; message: PublicResult; startedAt?: number; endedAt?: number; stopped?: true }
   | { kind: "plan"; entryId: EntryId; plan: TurnPlan };
 type FailureRecord = Extract<PublicRecord, { kind: "failure" }>;
 type UserRecord = { kind: "user"; id: string; sender: string; inTurn?: Extract<FeedItem, { role: "user" }>["inTurn"]; run?: string; attachments?: { filename: string; mimeType: string; fileId?: string }[]; surface: NonNullable<Extract<FeedItem, { role: "user" }>["surface"]>; message: Extract<FullHistoryMessage, { role: "user" }> };
@@ -251,7 +251,11 @@ function publicBlocks(
   const content = bound.flatMap<PublicBlock>((block, index) => {
     switch (block?.type) {
       case "text": return showReply ? [{ type: "text", text: block.text }] : [];
-      case "thinking": return showTrace && !block.redacted ? [{ type: "thinking", thinking: block.thinking }] : [];
+      case "thinking": return showTrace && !block.redacted ? [{
+        type: "thinking", thinking: block.thinking,
+        ...(typeof block.startedAt === "number" ? { startedAt: block.startedAt } : {}),
+        ...(typeof block.endedAt === "number" ? { endedAt: block.endedAt } : {}),
+      }] : [];
       case "toolCall": {
         const call = projectCall({ type: "toolCall", id: block.id, name: block.name, arguments: block.arguments, ...(block.label ? { label: block.label } : {}) }, index);
         return call ? [call] : [];
@@ -314,10 +318,11 @@ export function projectRecords(
   let anchor: string | undefined;
   const notes: EventRecord[] = [];
   let runtimeTools: RuntimeRow[] | undefined;
-  let pending: { entry: EntryRecord; results: Map<string, ToolResult | null>; plans: TurnPlan[]; interruptions: FailureRecord[]; runtimeTools?: RuntimeRow[] } | undefined;
+  let stopped: TypedEntry<RuntimeStoppedData> | undefined;
+  let pending: { entry: EntryRecord; results: Map<string, ToolResult | null>; plans: TurnPlan[]; interruptions: FailureRecord[]; runtimeTools?: RuntimeRow[]; stopped?: true } | undefined;
   const flush = () => {
     if (!pending) return;
-    const { entry, results, plans, interruptions } = pending;
+    const { entry, results, plans, interruptions, stopped } = pending;
     const decision = entry.byTaskId === undefined ? undefined : byTask[entry.byTaskId];
     const invisible = decision?.hiddenTools ? new Set(decision.hiddenTools) : hiddenNames;
     for (const message of entry.model ?? []) {
@@ -330,7 +335,8 @@ export function projectRecords(
         return result?.message.view ? { ...call, view: result.message.view } : call;
       }, { includeAborted: true });
       if (!projected) continue;
-      const runtimeTools = projected.showReply && message.stopReason !== "aborted" && message.api === RUNTIME_API
+      const runtimeTools = projected.showReply && message.api === RUNTIME_API &&
+        (message.stopReason !== "aborted" || (stopped && decision?.state === "stream"))
         ? pending.runtimeTools ?? []
         : [];
       const content: PublicBlock[] = [];
@@ -348,34 +354,39 @@ export function projectRecords(
       const emitAfter = (thinking: number) => {
         for (const row of placed) if (row.afterThinking === thinking) content.push(row.block);
       };
+      const hasStoppedRows = stopped && (content.length > 0 || placed.length > 0);
       let thinking = 0;
       emitAfter(0);
       for (const block of projected.content) {
+        if (stopped && runtimeTools.length && block.type === "text") continue;
         content.push(block);
         if (block.type === "thinking") emitAfter(++thinking);
         if (block.type !== "toolCall" || block.name !== "codemode") continue;
-        for (const { call } of results.get(block.id)?.nested ?? []) content.push(call);
+        for (const { call } of results.get(block.id)?.nested ?? []) if (!invisible.has(call.name)) content.push(call);
       }
       // Calls placed after thinking that is no longer public (redacted) still show, last.
       for (const tool of placed) if (tool.afterThinking > thinking) content.push(tool.block);
       if (!content.length) continue;
-      records.push({ kind: "assistant", id: anchor ?? "m_" + entry.id, entryId: entry.id, messageTimestamp: message.timestamp, message: {
+      records.push({ kind: "assistant", id: hasStoppedRows ? "m_" + entry.id : anchor ?? "m_" + entry.id, entryId: entry.id, messageTimestamp: message.timestamp, message: {
         role: "assistant", content, timestamp: decision?.answeredAt ?? message.timestamp,
         meta: { api: message.api, provider: message.provider, model: message.model, usage: publicUsage(message.usage), stopReason: message.stopReason },
       } });
       for (const row of runtimeTools) {
         if (isRuntimeText(row) || invisible.has(row.name)) continue;
-        const { id, name, view, timestamp, endedAt, outputPreview, isError } = row;
-        records.push({ kind: "result", startedAt: timestamp, message: {
-          role: "toolResult", toolCallId: id, toolName: name, view, isError: isError ?? false, timestamp: endedAt ?? timestamp,
+        const { id, name, view, timestamp, endedAt, outputPreview, isError, interrupted } = row;
+        records.push({ kind: "result", startedAt: timestamp, ...(interrupted ? { stopped: true } : {}), message: {
+          role: "toolResult", toolCallId: id, toolName: name, view, isError: interrupted ?? isError ?? false, timestamp: endedAt ?? timestamp,
           content: outputPreview ? [{ type: "text", text: outputPreview }] : [],
         } });
       }
       for (const [id, result] of results) {
         if (!result || !visible.has(id)) continue;
         records.push({ kind: "result", message: result.message, ...(result.startedAt !== undefined ? { startedAt: result.startedAt } : {}) });
-        for (const nested of result.nested) records.push({ kind: "result", message: nested.message });
+        for (const nested of result.nested) {
+          if (!invisible.has(nested.call.name)) records.push({ kind: "result", message: nested.message, startedAt: nested.startedAt, endedAt: nested.endedAt });
+        }
       }
+      if (hasStoppedRows) anchor = undefined;
     }
     if (!reviewerUnavailable(decision)) {
       for (const plan of plans) records.push({ kind: "plan", entryId: entry.id, plan });
@@ -388,9 +399,29 @@ export function projectRecords(
     notes.length = 0;
     pending = undefined;
   };
+  const flushStopped = () => {
+    if (!stopped) return;
+    const { task, timestamp, provider, model, rows } = stopped.data;
+    pending = {
+      entry: { ...stopped, byTaskId: task, model: [{
+        role: "assistant", content: [], api: RUNTIME_API, provider, model, timestamp, stopReason: "aborted",
+        usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+      }] },
+      results: new Map(), plans: [], interruptions: [], runtimeTools: rows, stopped: true,
+    };
+    stopped = undefined;
+    flush();
+  };
   for (const entry of entries) {
+    const matchesStop = stopped !== undefined && AssistantEntry.is(entry) && entry.byTaskId === stopped.data.task &&
+      entry.model?.some((message) => message.role === "assistant" && message.api === RUNTIME_API && message.stopReason === "aborted");
+    if (!matchesStop) flushStopped();
     if (feedBoundary(entry) || FailureNoteEntry.is(entry) || CompactionEntry.is(entry)) runtimeTools = undefined;
-    if (RuntimeToolsEntry.is(entry)) {
+    if (RuntimeStoppedEntry.is(entry)) {
+      flush();
+      stopped = entry;
+      runtimeTools = undefined;
+    } else if (RuntimeToolsEntry.is(entry)) {
       runtimeTools = entry.data;
     } else if (ThreadNoteEntry.is(entry)) {
       const note = closedThreadEvent(entry, legacyNotes?.get(entry.id));
@@ -456,7 +487,10 @@ export function projectRecords(
       if (entry.byTaskId !== undefined) {
         flush();
         anchor ??= "m_" + entry.id;
-        pending = { entry, results: new Map(), plans: [], interruptions: [], runtimeTools };
+        pending = { entry, results: new Map(), plans: [], interruptions: [],
+          runtimeTools: matchesStop ? stopped?.data.rows : runtimeTools, ...(matchesStop ? { stopped: true } : {}),
+        };
+        stopped = undefined;
       }
       runtimeTools = undefined;
     } else if (ToolResultEntry.is(entry) && pending) {
@@ -489,12 +523,16 @@ export function projectRecords(
         const nested: ToolResult["nested"] = [];
         if (wrapped && toolName === "codemode" && Array.isArray(details.nested)) {
           for (const item of details.nested) {
-            const { id, name, view: rawView } = item ?? {};
+            const { id, name, view: rawView, isError, preview, startedAt, endedAt } = item ?? {};
             const view = toolView(rawView);
-            if (typeof id !== "string" || typeof name !== "string" || !view || hiddenNames.has(name)) continue;
+            if (typeof id !== "string" || typeof name !== "string" || hiddenNames.has(name)) continue;
             nested.push({
-              call: { type: "toolCall", id, name, arguments: undefined, parentToolCallId: toolCallId, view },
-              message: { role: "toolResult", toolCallId: id, parentToolCallId: toolCallId, toolName: name, view, isError: false, timestamp, content: [] },
+              call: { type: "toolCall", id, name, arguments: undefined, parentToolCallId: toolCallId, ...(view ? { view } : {}) },
+              startedAt: typeof startedAt === "number" ? startedAt : undefined,
+              endedAt: typeof endedAt === "number" ? endedAt : undefined,
+              message: { role: "toolResult", toolCallId: id, parentToolCallId: toolCallId, toolName: name, ...(view ? { view } : {}), isError: isError === true, timestamp,
+                content: isError !== true && typeof preview === "string" && preview ? [{ type: "text", text: preview }] : [],
+              },
             });
           }
         }
@@ -512,6 +550,7 @@ export function projectRecords(
     }
   }
   flush();
+  flushStopped();
   return records;
 }
 
@@ -559,7 +598,8 @@ export function feedItems(records: readonly PublicRecord[], deliveries?: Readonl
     if (record.kind === "assistant") {
       const text = publicText(message.content);
       const count = message.content.filter((block) => block.type === "toolCall").length;
-      if (!text && !count) continue;
+      const hasTrace = count > 0 || message.content.some((block) => block.type === "thinking");
+      if (!text && !hasTrace) continue;
       if (answer?.id !== id) {
         // A compaction seam starts a new display item. The checklist follows the turn.
         if (answer) delete answer.plan;
@@ -569,6 +609,7 @@ export function feedItems(records: readonly PublicRecord[], deliveries?: Readonl
         if (text) answer.text = answer.text ? answer.text + "\n" + text : text;
         answer.toolCallCount += count;
       }
+      if (hasTrace) answer.hasTrace = true;
       // The last text block is the settled final reply; set only when narration precedes it.
       let finalReply: string | undefined;
       for (const block of message.content) if (block.type === "text") finalReply = block.text;
@@ -603,7 +644,7 @@ export function feedDetail(records: readonly PublicRecord[], id: string): FeedDe
   for (const record of records) {
     if (record.kind !== "assistant" || record.id !== id) continue;
     for (const block of record.message.content) {
-      if (block.type === "thinking") parts.push({ type: "thinking", thinking: block.thinking });
+      if (block.type === "thinking") parts.push(block);
       if (block.type === "text") parts.push({ type: "text", text: block.text, timestamp: record.messageTimestamp });
       if (block.type === "toolCall") parts.push({ type: "tool", call: trace.toolCalls[callIndex++]! });
     }
@@ -623,7 +664,7 @@ function assistantTrace(records: readonly PublicRecord[], id: string) {
         if (block.type === "thinking") reasoning.push(block.thinking);
         if (block.type !== "toolCall") continue;
         const { id, name, arguments: args, parentToolCallId, view, label } = block;
-        const tool: FeedToolCall = { id, name, arguments: args, parentToolCallId, view: parentToolCallId ? view : undefined, ...(label ? { label } : {}), status: "running", isError: false, startedAt: record.messageTimestamp };
+        const tool: FeedToolCall = { id, name, arguments: args, parentToolCallId, view: parentToolCallId ? view : undefined, ...(label ? { label } : {}), status: "running", isError: false, ...(!parentToolCallId ? { startedAt: record.messageTimestamp } : {}) };
         round.set(tool.id, tool);
         toolCalls.push(tool);
       }
@@ -634,8 +675,17 @@ function assistantTrace(records: readonly PublicRecord[], id: string) {
       tool.status = result.isError ? "error" : "done";
       tool.isError = result.isError;
       if (record.startedAt !== undefined) tool.startedAt = record.startedAt;
+      if (record.stopped) {
+        tool.stopped = true;
+        continue;
+      }
+      if (result.parentToolCallId) {
+        if (record.endedAt !== undefined) tool.endedAt = record.endedAt;
+        const text = publicText(result.content);
+        if (text) tool.result = { text };
+        continue;
+      }
       tool.endedAt = result.timestamp;
-      if (result.parentToolCallId) continue;
       tool.result = {
         text: publicText(result.content),
         ...(result.details?.diff !== undefined ? { diff: result.details.diff } : {}),
@@ -787,7 +837,7 @@ export function projectLive(
   const parts: FeedPart[] = [];
   const placed = new Set<string>();
   for (const block of blocks) {
-    if (block.type === "thinking") parts.push({ type: "thinking", thinking: block.thinking });
+    if (block.type === "thinking") parts.push(block);
     else if (block.type === "text") parts.push({ type: "text", text: block.text, timestamp: message?.timestamp ?? Date.now() });
     else if (block.type === "toolCall" && byId.has(block.id)) {
       parts.push({ type: "tool", call: byId.get(block.id)! });
