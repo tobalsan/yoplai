@@ -10,6 +10,7 @@ import { setImpersonationStatus } from "./ImpersonationBanner";
 import type { SubscriptionCallbacks } from "../api/realtime";
 import { streamMessage as streamOnSocket, type StreamCallbacks } from "../api/chat";
 import { saveDurableMode } from "../api/durable-mode";
+import { PageNavigationContext } from "../api/core";
 import { setDetailLevel } from "../lib/detail-level";
 import { startAgentActivity } from "../lib/agent-activity";
 import type { FullHistoryMessage } from "../api/types";
@@ -273,10 +274,12 @@ function moveToMessage(id: string) {
 
 const mountedViews = new Set<() => void>();
 
-function renderView() {
+function renderView(navigating?: () => boolean) {
   const container = document.createElement("div");
   document.body.appendChild(container);
-  const stop = render(() => <ToolbarOnlyShell><ChatView /></ToolbarOnlyShell>, container);
+  const stop = render(() => <PageNavigationContext.Provider value={navigating}>
+    <ToolbarOnlyShell><ChatView /></ToolbarOnlyShell>
+  </PageNavigationContext.Provider>, container);
   const dispose = () => { mountedViews.delete(dispose); stop(); };
   mountedViews.add(dispose);
   return { container, dispose };
@@ -3048,6 +3051,184 @@ describe("ChatView abort handling", () => {
     expect(container.textContent).toContain("Interrupted");
 
     dispose();
+  });
+
+  it.each([true, false])("offers Webhooks in classic chat only when enabled (%s)", async (enabled) => {
+    const caps = { version: 2, agents: ["agent-1"], multiUser: false, extensions: { webhooks: enabled } };
+    setCapabilitiesForTests(caps);
+    fetchCapabilitiesMock.mockResolvedValue(caps);
+    const hook = {
+      name: "triage", enabled: false, pendingApproval: true, credentialMode: "team",
+      url: "https://studio-mac.example.test/hooks/agent-1/triage",
+    };
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input);
+      if (path === "/api/agents/agent-1/webhooks") return Response.json([hook]);
+      if (path === "/api/agents/agent-1/webhooks/triage" && init?.method === "PATCH") {
+        return Response.json({ ...hook, enabled: true, pendingApproval: false });
+      }
+      return Response.json([]);
+    }));
+
+    const { container, dispose } = renderView(() => false);
+    try {
+      await waitFor(() => getByRole(container, "button", { name: /Extensions/ }));
+      if (!enabled) {
+        expect(queryByRole(container, "button", { name: /^Webhooks/ })).toBeNull();
+        return;
+      }
+      const button = await within(container).findByRole("button", { name: "Webhooks, needs attention" });
+      button.click();
+      const panel = getByRole(container, "region", { name: "Webhooks" });
+      expect(button.getAttribute("aria-pressed")).toBe("true");
+      const toggle = await within(panel).findByRole("switch", { name: "Enable triage webhook" });
+      getByRole(panel, "button", { name: "More actions for triage" }).click();
+      fireEvent.keyDown(getByRole(panel, "menuitem", { name: "Delete…" }), { key: "Escape" });
+      expect(queryByRole(panel, "menu")).toBeNull();
+      expect(button.getAttribute("aria-pressed")).toBe("true");
+
+      toggle.click();
+      await waitFor(() => getByRole(container, "button", { name: "Webhooks" }));
+      getByRole(panel, "button", { name: "Add webhook" }).click();
+      const form = getByRole(document.body, "dialog", { name: "Add webhook" });
+      fireEvent.input(getByRole(form, "textbox", { name: "Name" }), { target: { value: "draft" } });
+      fireEvent.keyDown(getByRole(form, "textbox", { name: "Name" }), { key: ".", metaKey: true });
+      const discard = getByRole(document.body, "alertdialog", { name: "Discard unsaved changes?" });
+      getByRole(discard, "button", { name: "Keep editing" }).click();
+      expect((getByRole(form, "textbox", { name: "Name" }) as HTMLInputElement).value).toBe("draft");
+      getByRole(form, "button", { name: "Cancel" }).click();
+
+      button.click();
+      expect(queryByRole(container, "region", { name: "Webhooks" })).toBeNull();
+    } finally {
+      dispose();
+    }
+  });
+
+  it("refreshes Webhooks after a Durable run, including the open list", async () => {
+    await seedDurableMode(true);
+    const caps = { version: 2, agents: ["agent-1"], multiUser: false, extensions: { webhooks: true } };
+    setCapabilitiesForTests(caps);
+    fetchCapabilitiesMock.mockResolvedValue(caps);
+    fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Cedar", durable: true });
+    const waiting = (name: string) => ({
+      name, enabled: false, pendingApproval: true, credentialMode: "team",
+      url: `https://studio-mac.example.test/hooks/agent-1/${name}`,
+    });
+    let items: ReturnType<typeof waiting>[] = [];
+    let running = false;
+    let reads = 0;
+    let holdRead = false;
+    let finishRead: (() => void) | undefined;
+    let finishWrite: (() => void) | undefined;
+    let holdWrite = false;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input);
+      if (path === "/api/me/agent-activity") {
+        return Response.json({ agents: { "agent-1": { running, lastResponseAt: 1, excerpt: "", unread: false } } });
+      }
+      if (path === "/api/agents/agent-1/webhooks") {
+        reads++;
+        const response = Response.json(items);
+        if (!holdRead) return response;
+        holdRead = false;
+        return new Promise<Response>((resolve) => { finishRead = () => resolve(response); });
+      }
+      if (path.startsWith("/api/agents/agent-1/webhooks/") && init?.method === "PATCH") {
+        const name = path.split("/").at(-1)!;
+        const updated = { ...waiting(name), enabled: true, pendingApproval: false };
+        const apply = () => {
+          items = items.map((item) => item.name === name ? updated : item);
+          return Response.json(updated);
+        };
+        if (holdWrite) return new Promise<Response>((resolve) => { finishWrite = () => resolve(apply()); });
+        return apply();
+      }
+      if (path.includes("/feed?")) return Response.json(feedWindow([feedMessage(1)]));
+      return Response.json([]);
+    }));
+
+    const activity = startAgentActivity(() => {});
+    const { container, dispose } = renderView(() => false);
+    try {
+      await waitFor(() => expect(reads).toBe(1));
+      running = true;
+      await activity.refresh();
+      await waitFor(() => expect(getByText(container, "Cedar is working")).toBeTruthy());
+      items = [waiting("triage")];
+      running = false;
+      await activity.refresh();
+      const button = await within(container).findByRole("button", { name: "Webhooks, needs attention" });
+      expect(reads).toBe(2);
+
+      button.click();
+      const panel = getByRole(container, "region", { name: "Webhooks" });
+      await within(panel).findByRole("button", { name: "triage" });
+      expect(reads).toBe(3);
+      getByRole(panel, "button", { name: "Add webhook" }).click();
+      const form = getByRole(document.body, "dialog", { name: "Add webhook" });
+      const name = getByRole(form, "textbox", { name: "Name" }) as HTMLInputElement;
+      fireEvent.input(name, { target: { value: "draft" } });
+
+      running = true;
+      await activity.refresh();
+      await waitFor(() => expect(getByText(container, "Cedar is working")).toBeTruthy());
+      items = [...items, waiting("report")];
+      running = false;
+      await activity.refresh();
+      await within(panel).findByRole("button", { name: "report" });
+      expect(reads).toBe(4);
+      expect(name.value).toBe("draft");
+      expect(name.isConnected).toBe(true);
+      getByRole(form, "button", { name: "Cancel" }).click();
+
+      // The GET captures its list before the user approves an unrelated webhook.
+      running = true;
+      await activity.refresh();
+      await waitFor(() => expect(getByText(container, "Cedar is working")).toBeTruthy());
+      items = [...items, waiting("ledger")];
+      holdRead = true;
+      running = false;
+      await activity.refresh();
+      await waitFor(() => expect(finishRead).toBeTypeOf("function"));
+      getByRole(panel, "switch", { name: "Enable triage webhook" }).click();
+      await within(panel).findByRole("textbox", { name: "Webhook URL for triage" });
+      finishRead!();
+      await within(panel).findByRole("button", { name: "ledger" });
+      expect(getByRole(panel, "switch", { name: "Enable triage webhook" }).getAttribute("aria-checked")).toBe("true");
+
+      for (const name of ["report", "ledger"]) {
+        getByRole(panel, "switch", { name: `Enable ${name} webhook` }).click();
+        await within(panel).findByRole("textbox", { name: `Webhook URL for ${name}` });
+      }
+      const clearButton = getByRole(container, "button", { name: "Webhooks" });
+      running = true;
+      await activity.refresh();
+      await waitFor(() => expect(getByText(container, "Cedar is working")).toBeTruthy());
+      finishRead = undefined;
+      holdRead = true;
+      items = [...items, waiting("digest")];
+      running = false;
+      await activity.refresh();
+      await waitFor(() => expect(finishRead).toBeTypeOf("function"));
+      clearButton.click();
+      expect(queryByRole(container, "region", { name: "Webhooks" })).toBeNull();
+      finishRead!();
+      const attentionButton = await within(container).findByRole("button", { name: "Webhooks, needs attention" });
+
+      attentionButton.click();
+      const reopened = getByRole(container, "region", { name: "Webhooks" });
+      holdWrite = true;
+      (await within(reopened).findByRole("switch", { name: "Enable digest webhook" })).click();
+      await waitFor(() => expect(finishWrite).toBeTypeOf("function"));
+      attentionButton.click();
+      finishWrite!();
+      await within(container).findByRole("button", { name: "Webhooks" });
+      expect(queryByRole(container, "region", { name: "Webhooks" })).toBeNull();
+    } finally {
+      dispose();
+      activity.stop();
+    }
   });
 
   it("opens and closes Jobs in a classic chat with the scheduler enabled", async () => {

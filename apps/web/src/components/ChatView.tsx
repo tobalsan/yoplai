@@ -56,6 +56,7 @@ import {
   createResource,
   createMemo,
   startTransition,
+  lazy,
   For,
   onCleanup,
   onMount,
@@ -103,6 +104,11 @@ import { Button } from "./ui/Button";
 import { agentActivity, agentExitPhase, markAgentRead } from "../lib/agent-activity";
 import { registerNova } from "../lib/nova";
 import { AgentAvatarFill } from "./AgentAvatarFill";
+import { createWebhookAttention } from "../extensions/webhooks/attention";
+
+const WebhooksBody = lazy(async () => ({
+  default: (await import("../pages/WebhooksConfig")).WebhooksBody,
+}));
 
 // Greeting one-liners for the empty-chat hero; one is picked at random
 // per new chat session.
@@ -404,9 +410,33 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
     onOpen: jobs.refresh,
     content: () => <JobsPanel agentName={agent.latest?.name ?? "the agent"} state={jobs} />,
   };
+  const webhooksAgentId = createMemo(() => extensionsRequester().isExtensionEnabled("webhooks") ? extensionsAgent()?.id : undefined);
+  const [webhooksDirty, setWebhooksDirty] = createSignal(false);
+  const [webhooksRefresh, setWebhooksRefresh] = createSignal(0);
+  const refreshOpenWebhooks = () => {
+    if (!panels.isOpen("webhooks")) return false;
+    setWebhooksRefresh((version) => version + 1);
+    return true;
+  };
+  const webhooks = createWebhookAttention(webhooksAgentId, extensionsGateway, () => agentWorking(), refreshOpenWebhooks);
+  const refreshChangedWebhooks = (id: string, gateway: string | undefined) => queueMicrotask(() => {
+    if (webhooksAgentId() === id && extensionsGateway() === gateway && !refreshOpenWebhooks()) webhooks.refresh();
+  });
+  const webhooksPanel: PanelDefinition = {
+    id: "webhooks",
+    label: "Webhooks",
+    title: () => "Webhooks",
+    icon: () => <Icon name="webhook" aria-hidden="true" />,
+    attention: () => webhooks.waitingCount() ? `${webhooks.waitingCount()} waiting for approval` : undefined,
+    dirty: webhooksDirty,
+    content: () => <WebhooksBody agentId={params.agentId} refreshVersion={webhooksRefresh()}
+      onListChange={webhooks.replaceList} onDirtyChange={setWebhooksDirty}
+      onRefreshNeeded={refreshChangedWebhooks} onFormBackdropClick={panels.dismissOverlayAt} />,
+  };
   const panels = createPanelHost(() => [
     extensionsPanel,
     ...(jobsAgentId() ? [jobsPanel] : []),
+    ...(webhooksAgentId() ? [webhooksPanel] : []),
     ...(shell() ? [memoryPanel] : []),
   ], "agent-chat");
   useBeforeLeave((event) => {
