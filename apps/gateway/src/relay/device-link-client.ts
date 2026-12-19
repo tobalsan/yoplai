@@ -13,14 +13,14 @@ import type { DeviceExecutor } from "./device-exec.js";
 import { remoteDeviceUrl, remoteWsHeaders } from "./remote.js";
 import type { RemoteGateway } from "./store.js";
 import { envLimit, orderedRange } from "../config/limits.js";
+import { logInfo } from "../logging.js";
 import { roomCapabilities, type RoomDeviceEndpoint, type RoomPeerHub } from "../rooms/peer-hub.js";
 
-// Starting values. Tests and operators can shorten them with MAGE_DEVICE_LINK_RECONNECT_MIN_MS,
-// MAGE_DEVICE_LINK_RECONNECT_MAX_MS and MAGE_DEVICE_LINK_CHECK_MS: whole milliseconds, with a maximum
-// below the minimum raised to it; explicit options still win.
+// Starting values in milliseconds. Explicit options take precedence over MAGE_DEVICE_LINK_* overrides.
 export const RECONNECT_MIN_MS = 1000;
 export const RECONNECT_MAX_MS = 30_000;
 export const GATEWAY_CHECK_MS = 5000;
+export const PING_INTERVAL_MS = 15_000;
 /** Most running calls on one link. A call over the limit gets an error result. */
 export const MAX_ACTIVE_CALLS = 20;
 
@@ -44,12 +44,14 @@ export type DeviceLinkManagerOptions = {
   reconnectMinMs?: number;
   reconnectMaxMs?: number;
   checkIntervalMs?: number;
+  pingIntervalMs?: number;
 };
 
 /** One outbound link to the `/ws/device` path of a linked gateway. It connects again after a drop. */
 class DeviceLinkClient {
   private socket: WebSocket | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private heartbeat: ReturnType<typeof setInterval> | undefined;
   private delayMs: number;
   private stopped = false;
   private connected = false;
@@ -87,6 +89,7 @@ class DeviceLinkClient {
   stop(): void {
     this.stopped = true;
     clearTimeout(this.timer);
+    clearInterval(this.heartbeat);
     this.socket?.terminate();
   }
 
@@ -104,6 +107,8 @@ class DeviceLinkClient {
     /** Each running call of this link. A drop aborts them all. */
     const calls = new Map<string, AbortController>();
     let ready = false;
+    let alive = true;
+    let heartbeatTerminated = false;
     let advertisedRooms = false;
     let roomConnection: ReturnType<RoomPeerHub["connect"]> | undefined;
     const rooms = this.options.rooms;
@@ -119,6 +124,17 @@ class DeviceLinkClient {
         socket.close();
         return;
       }
+      this.heartbeat = setInterval(() => {
+        if (socket.readyState !== WebSocket.OPEN) return;
+        if (!alive) {
+          heartbeatTerminated = true;
+          socket.terminate();
+          return;
+        }
+        alive = false;
+        socket.ping();
+      }, this.options.pingIntervalMs ?? envLimit("MAGE_DEVICE_LINK_PING_MS", PING_INTERVAL_MS));
+      this.heartbeat.unref();
       const capability = await (rooms && roomCapabilities(rooms.canAccessAgent).catch(() => undefined));
       advertisedRooms = capability !== undefined;
       send(
@@ -130,7 +146,9 @@ class DeviceLinkClient {
         })
       );
     });
+    socket.on("pong", () => { alive = true; });
     socket.on("message", (raw, isBinary) => {
+      alive = true;
       if (isBinary) {
         if (!roomConnection || !canSend() || !Buffer.isBuffer(raw)) {
           socket.close(DEVICE_CLOSE_INVALID_MESSAGE, "Invalid device link message");
@@ -159,6 +177,7 @@ class DeviceLinkClient {
         this.status = "connected";
         this.failureLogged = false;
         this.delayMs = this.reconnectMinMs;
+        if (firstHello) logInfo("device link connected", { gateway: this.gateway.name, url: this.gateway.url });
         if (firstHello && !this.stopped && this.options.isRelayEnabled?.() !== false) {
           if (rooms && advertisedRooms && message.rooms) roomConnection = rooms.hub.connect({
             ...message.rooms,
@@ -188,7 +207,16 @@ class DeviceLinkClient {
       if (/Unexpected server response: (?:401|403)\b/.test(error.message)) this.status = "unauthorized";
       this.logFailure(error);
     });
-    socket.on("close", (code) => {
+    socket.on("close", (code, reason) => {
+      clearInterval(this.heartbeat);
+      if (ready) {
+        logInfo("device link closed", {
+          gateway: this.gateway.name,
+          code,
+          reason: reason.toString(),
+          ...(heartbeatTerminated && { heartbeat: true }),
+        });
+      }
       roomConnection?.close();
       this.connected = false;
       if (code !== DEVICE_CLOSE_REPLACED && this.status !== "unauthorized") this.status = "connecting";

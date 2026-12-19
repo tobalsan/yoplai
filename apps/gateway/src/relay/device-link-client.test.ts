@@ -59,6 +59,12 @@ async function deviceTool(name: string) {
 
 const online = () => getDeviceRegistry().has("local");
 
+function deviceLinkLogs(calls: unknown[][]) {
+  return calls.flatMap(([line]) =>
+    typeof line === "string" && /"msg":"device link (connected|closed)"/.test(line) ? [JSON.parse(line)] : []
+  );
+}
+
 beforeEach(async () => {
   dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "mage-link-")));
   settings = createFileDeviceSettingsStore(path.join(dir, "device-settings.json"));
@@ -187,6 +193,33 @@ describe("device link: local client", () => {
     expect(started.states()).toEqual([]);
   });
 
+  it("redials and restores connected status when a peer stops answering", async () => {
+    const info = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const fake = new WebSocketServer({ port: 0, host: "127.0.0.1", path: "/ws/device", autoPong: false });
+    closers.push(() => fake.close());
+    await once(fake, "listening");
+    gateways = [{ name: "test-gateway", url: `http://127.0.0.1:${(fake.address() as AddressInfo).port}` }];
+    let connections = 0;
+    const closes: number[] = [];
+    fake.on("connection", (socket) => {
+      connections++;
+      socket.once("message", () => socket.send(JSON.stringify({ type: "hello", protocolVersion: 2 })));
+      socket.once("close", (code) => closes.push(code));
+      if (connections > 1) socket.on("ping", (data) => socket.pong(data));
+    });
+    const started = startManager({ pingIntervalMs: 30 });
+    await waitFor(() => started.states()[0]?.status === "connected");
+    await waitFor(() => connections === 2 && started.states()[0]?.status === "connected");
+    expect(closes).toEqual([1006]);
+    expect(started.states()).toEqual([{ name: "test-gateway", connected: true, status: "connected" }]);
+    const connected = { msg: "device link connected", gateway: "test-gateway", url: gateways[0].url, ts: expect.any(String) };
+    expect(deviceLinkLogs(info.mock.calls).filter((entry) => entry.gateway === "test-gateway")).toEqual([
+      expect.objectContaining(connected),
+      expect.objectContaining({ msg: "device link closed", gateway: "test-gateway", code: 1006, reason: "", heartbeat: true, ts: expect.any(String) }),
+      expect.objectContaining(connected),
+    ]);
+  });
+
   it("connects again after a drop", async () => {
     startManager();
     await waitFor(() => online());
@@ -196,15 +229,44 @@ describe("device link: local client", () => {
     await waitFor(() => online());
   });
 
+  it("keeps a healthy broker link online and logs its registry lifecycle once", async () => {
+    const info = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    let connections = 0;
+    remote?.server.on("upgrade", (request) => {
+      if (request.url === "/ws/device") connections++;
+    });
+    const pingIntervalMs = 30;
+    const started = startManager({ pingIntervalMs, deviceName: "healthy-test-laptop" });
+    await waitFor(online);
+    for (let interval = 0; interval < 5; interval++) {
+      await new Promise((resolve) => setTimeout(resolve, pingIntervalMs));
+      expect(online()).toBe(true);
+    }
+    expect(connections).toBe(1);
+    started.stop();
+    await waitFor(() => !online());
+    expect(deviceLinkLogs(info.mock.calls).filter((entry) => entry.deviceName === "healthy-test-laptop")).toEqual([
+      expect.objectContaining({ msg: "device link connected", userId: "local", ts: expect.any(String) }),
+      expect.objectContaining({ msg: "device link closed", userId: "local", code: 1006, ts: expect.any(String) }),
+    ]);
+  });
+
   it("writes one log line for a remote gateway with no device path, then stays quiet", async () => {
-    const older = new WebSocketServer({ port: 0, host: "127.0.0.1", path: "/ws" });
+    const older = (await import("node:http")).createServer();
     closers.push(() => older.close());
-    await new Promise<void>((resolve) => older.once("listening", resolve));
+    await new Promise<void>((resolve) => older.listen(0, "127.0.0.1", resolve));
     gateways = [{ name: "old", url: `http://127.0.0.1:${(older.address() as AddressInfo).port}` }];
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const info = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    let failedDials = 0;
+    older.on("upgrade", (_request, socket) => {
+      failedDials++;
+      socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
+    });
     startManager();
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    await waitFor(() => failedDials >= 3);
     expect(warn).toHaveBeenCalledTimes(1);
+    expect(deviceLinkLogs(info.mock.calls).filter((entry) => entry.gateway === "old")).toEqual([]);
   });
 });
 

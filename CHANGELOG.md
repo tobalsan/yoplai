@@ -60,6 +60,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- Device links reconnect automatically when a Mac wakes and its gateway connection has gone stale. ([ALG-1009](https://linear.app/algodyn/issue/ALG-1009))
 - Markdown links with blocked or empty destinations display as plain text.
 - CLI extension progress no longer appears as model reasoning in Durable chats.
 
