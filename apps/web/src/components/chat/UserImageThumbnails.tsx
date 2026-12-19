@@ -12,7 +12,7 @@ const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 const PLACEHOLDER = "Attached file(s).";
 
 /** Tracks which user images can be shown as thumbnails and what text remains for the rest. */
-export function createUserImages(attachments: () => UserAttachment[] | undefined, text: () => string) {
+export function createUserImages(attachments: () => UserAttachment[] | undefined, text: () => string, showRemainingAsCards = false) {
   const [failed, setFailed] = createSignal<ReadonlySet<string>>(new Set());
   const thumbs = createMemo(() => (attachments() ?? []).filter(
     (file) => !!file.fileId && IMAGE_TYPES.includes(file.mimeType.toLowerCase()) && !failed().has(file.fileId!),
@@ -20,12 +20,12 @@ export function createUserImages(attachments: () => UserAttachment[] | undefined
   const displayed = createMemo(() => {
     const files = attachments() ?? [];
     const shown = thumbs();
-    if (!shown.length) return text();
+    if (!files.length || (!shown.length && !showRemainingAsCards)) return text();
     const line = "Attachments: " + files.map((file) => file.filename).join(", ");
     const current = text();
     let body = current === line ? "" : current.endsWith("\n\n" + line) ? current.slice(0, -line.length - 2) : current;
     if (body === PLACEHOLDER) body = "";
-    const rest = files.filter((file) => !shown.includes(file)).map((file) => file.filename);
+    const rest = showRemainingAsCards ? [] : files.filter((file) => !shown.includes(file)).map((file) => file.filename);
     return [body, rest.length ? "Attachments: " + rest.join(", ") : ""].filter(Boolean).join("\n\n");
   });
   return { thumbs, text: displayed, fail: (file: UserAttachment) => setFailed((prev) => new Set(prev).add(file.fileId!)) };

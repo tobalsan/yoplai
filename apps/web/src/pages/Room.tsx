@@ -1,6 +1,6 @@
-import { Icon } from "../components/ui/Icon";
+import { Icon, type IconName } from "../components/ui/Icon";
 import { Navigate, useNavigate, useParams, useSearchParams } from "@solidjs/router";
-import { createEffect, createMemo, createResource, createSignal, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createResource, createSignal, createUniqueId, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import type { FeedItem, FeedWindow } from "@mage/shared/types";
 import { getDurableMode, useDurableMode } from "../api/durable-mode";
 import { subscribeToRoomFeed } from "../api/feed";
@@ -24,6 +24,7 @@ import { impersonationStatus } from "../components/ImpersonationBanner";
 import { namesSentence } from "../lib/names-sentence";
 import { copyTranscriptCode } from "../components/chat/RunTranscript";
 import { RoomPanel } from "../components/rooms/RoomPanel";
+import { replyRoomFileIds, RoomFileCard } from "../components/rooms/RoomFileCard";
 import { createRoomDraft, RoomComposer } from "../components/rooms/RoomComposer";
 import { createChatAttachmentRuntime, type PendingFile } from "../lib/chat-runtime";
 import { createFileDrop } from "../components/chat/file-drop";
@@ -60,6 +61,15 @@ export function RoomRoute() {
   </Show>;
 }
 
+function RoomNextStep(props: { icon: IconName; title: string; description: string; onClick: () => void }) {
+  const descriptionId = createUniqueId();
+  return <button type="button" class="room-empty-action" aria-label={props.title} aria-describedby={descriptionId} onClick={props.onClick}>
+    <span class="room-empty-action-icon"><Icon name={props.icon} aria-hidden="true" /></span>
+    <span><strong>{props.title}</strong><span id={descriptionId} class="room-empty-action-description">{props.description}</span></span>
+    <Icon name="chevron-right" aria-hidden="true" />
+  </button>;
+}
+
 function RoomView(props: { room: RoomRef }) {
   const room = props.room;
   const navigate = useNavigate();
@@ -72,6 +82,7 @@ function RoomView(props: { room: RoomRef }) {
   const directory = createRoomDirectory(() => room.gateway);
   const profiles = createMemo(() => detail()?.agents.map(directory.profile) ?? []);
   const [panel, setPanel] = createSignal<"room" | "instructions" | "files" | RoomRunSelection>();
+  const [filesRequest, setFilesRequest] = createSignal(0);
   const [attempt, setAttempt] = createSignal(1);
   const [searchParams] = useSearchParams();
   const threadParam = createMemo(() => typeof searchParams.thread === "string" && searchParams.thread ? searchParams.thread : undefined);
@@ -133,10 +144,17 @@ function RoomView(props: { room: RoomRef }) {
   const [roomStatus, setRoomStatus] = createSignal<Pick<FeedWindow, "roomRuns" | "roomQueued">>({});
   const [sharing, setSharing] = createSignal(false);
   const [uploading, setUploading] = createSignal(false);
+  const [feedNeedsFiles, setFeedNeedsFiles] = createSignal(false);
   const [files, { refetch: refreshFiles }] = createResource(
-    () => typeof panel() === "string" || uploading(),
+    () => typeof panel() === "string" || uploading() || feedNeedsFiles(),
     () => fetchRoomFiles(room),
   );
+  const filesById = createMemo(() => new Map((files.error ? [] : files.latest?.items ?? []).map((file) => [file.id, file])));
+  const refreshedFileIds = new Set<string>();
+  const openFiles = () => {
+    setFilesRequest((request) => request + 1);
+    setPanel("files");
+  };
   const selectedRun = createMemo(() => {
     const selected = panel();
     return selected && typeof selected !== "string" ? selected : undefined;
@@ -144,6 +162,11 @@ function RoomView(props: { room: RoomRef }) {
   let input!: HTMLInputElement;
   let roomButton!: HTMLButtonElement;
   const showShare = () => requester().multiUser && detail()?.role === "owner";
+  const shareDescription = () => {
+    const mode = detail()?.shares.find((share) => share.kind === "all")?.mode;
+    return mode ? `Everyone on the platform can ${mode === "write" ? "edit" : "chat"}`
+      : "Only people added by you can open this room";
+  };
   const people = () => {
     const current = detail();
     if (!current) return [];
@@ -382,6 +405,24 @@ function RoomView(props: { room: RoomRef }) {
             // A run starting or ending in this feed changes which threads are working.
             createEffect(on(() => JSON.stringify([feed.roomStatus().roomRuns, feed.roomStatus().roomQueued]), () => threads.refresh(true), { defer: true }));
             const details = createFeedDetails((id, abort) => fetchRoomMessage(scope, id, abort), () => {});
+            createEffect(() => setFeedNeedsFiles(feed.items().some((item) =>
+              item.role === "user" ? !!item.attachments?.length : item.role === "assistant" && !!item.toolCallCount)));
+            onCleanup(() => setFeedNeedsFiles(false));
+            const fileIdsByReply = createMemo(() => new Map(feed.items().flatMap((item) => {
+              const ids = replyRoomFileIds(details.get(item, "settled"));
+              return ids.length ? [[item.id, ids] as const] : [];
+            })));
+            createEffect(() => {
+              if (!feedNeedsFiles() || files.loading || !files.error && !files.latest) return;
+              const ids = new Set([
+                ...feed.items().flatMap((item) => item.role === "user" ? (item.attachments ?? []).map((file) => file.fileId) : []),
+                ...[...fileIdsByReply().values()].flat(),
+              ]);
+              const unknown = [...ids].filter((id): id is string => !!id && !filesById().has(id) && !refreshedFileIds.has(id));
+              if (!unknown.length) return;
+              for (const id of unknown) refreshedFileIds.add(id);
+              void refreshFiles();
+            });
             const appViews = createAppViews(() => null, () => []);
             // Agent answers carry only a display name. Their requests name the agent by ID.
             const repliers = createMemo(() => new Map(feed.items().flatMap((item) => item.role === "user"
@@ -472,7 +513,7 @@ function RoomView(props: { room: RoomRef }) {
                   <FeedTranscript agentId="" feed={feed} details={details} sending={false}
                     mode={detailLevel()} appViews={appViews} onUserMessage={async () => {}} showAssistantSender showUserActions
                     onStartThread={threadId || context().archived || impersonationStatus()?.active ? undefined : (id) => void threads.start(id)}
-                    threadLabel="Reply in thread" threadIcon="message-square" canStartThread={canReply}
+                    threadLabel="Reply in thread" canStartThread={canReply}
                     threadActionBusy={threads.busy()} threadLink={threadId ? undefined : sourceLink}
                     userAvatar={(item) => <RoomPersonAvatar name={item.sender} local={item.senderId === "local"} size={32} class="room-feed-avatar"
                       image={context().people.find((person) => person.id === item.senderId)?.image} />}
@@ -491,13 +532,21 @@ function RoomView(props: { room: RoomRef }) {
                           name: profiles().find((agent) => agent.id === request().agentId)?.name ?? request().agentId })}>
                         <Icon name="list" aria-hidden="true" />
                       </button>}</Show>}
-                    resolveUserAttachmentUrl={(file) => roomFileHref(room, file.fileId!)}
+                    showAttachmentCards resolveUserAttachmentUrl={(file) => roomFileHref(room, file.fileId!)}
+                    roomReplyFiles={(reply) => <For each={fileIdsByReply().get(reply.id)}>{(id) =>
+                      <Show when={filesById().get(id)}>{(file) => <RoomFileCard file={file()} onOpen={openFiles} />}</Show>
+                    }</For>}
                     userContent={(item, images) => <>
                       <UserImageThumbnails images={images.thumbs()} onError={images.fail} resolveUrl={images.resolveUrl} />
                       <Show when={images.text()}>
                         {(text) => <RoomMessageContent room={scope} item={item()} text={text()} agents={profiles()}
+                          preferAbove={!feed.hasAfter() && feed.items().at(-1)?.id === item().id}
                           status={feed.roomStatus()} viewerId={viewerId()} owner={context().role === "owner"} onOpenRun={setPanel} />}
                       </Show>
+                      <For each={item().attachments?.filter((file) => !images.thumbs().includes(file))}>{(attachment) =>
+                        <RoomFileCard file={{ name: attachment.filename, mimeType: attachment.mimeType,
+                          size: filesById().get(attachment.fileId ?? "")?.size }} onOpen={openFiles} />
+                      }</For>
                     </>} />
                   <Show when={feed.status() === "error"}>
                     <Button onClick={() => setAttempt((value) => value + 1)}>Retry</Button>
@@ -518,22 +567,21 @@ function RoomView(props: { room: RoomRef }) {
                         <div class="room-empty-agents">
                           <For each={profiles()}>{(agent) =>
                             <button type="button" class="room-empty-chip" onClick={() => insertMention?.(agent)}>
-                              <RoomAgentAvatar agent={agent} size={28} />@{agent.borrowed ? roomAgentMention(agent) : agent.name}
+                              <RoomAgentAvatar agent={agent} size={24} />@{agent.borrowed ? roomAgentMention(agent) : agent.name}
                             </button>
                           }</For>
                         </div>
                       </Show>
                       <div class="room-empty-actions">
                         <Show when={context().role !== "read"}>
-                          <button type="button" class="room-empty-action" onClick={() => setPanel("instructions")}>
-                            <Icon name="pen" aria-hidden="true" />Write instructions</button>
+                          <RoomNextStep icon="pencil" title="Write instructions" description="Every agent in this room follows these."
+                            onClick={() => setPanel("instructions")} />
                         </Show>
                         <Show when={showShare()}>
-                          <button type="button" class="room-empty-action" onClick={openShare}>
-                            <Icon name="user-plus" aria-hidden="true" />Share</button>
+                          <RoomNextStep icon="user-plus" title="Share" description={shareDescription()} onClick={openShare} />
                         </Show>
-                        <button type="button" class="room-empty-action" onClick={() => { setPanel("files"); input.click(); }}>
-                          <Icon name="upload" aria-hidden="true" />Add files</button>
+                        <RoomNextStep icon="upload" title="Add files" description="Every person and agent in the room can read and change these."
+                          onClick={() => { openFiles(); input.click(); }} />
                       </div>
                     </div>
                   </Show>
@@ -541,6 +589,7 @@ function RoomView(props: { room: RoomRef }) {
               </div>
               <Show when={!context().archived} fallback={archivedNotice(context())}>
               <RoomComposer agents={profiles()} hasAgents={context().hasAgents} roomName={context().name} files={draft.files} draft={draft.text} drop={drop} registerInsert={(insert) => { insertMention = insert; }}
+                workingAgentIds={feed.roomStatus().roomRuns?.map(({ agentId }) => agentId)}
                 registerReply={(reply) => { replyToAgent = reply; }}
                 placeholder={threadId ? "Reply in thread" : undefined}
                 onAddAgent={context().role === "owner" ? () => setPanel("room") : undefined}
@@ -566,7 +615,8 @@ function RoomView(props: { room: RoomRef }) {
           <button type="button" class="room-sheet-backdrop" aria-hidden="true" tabIndex={-1} onClick={closePanel} />
           <ChatSidePanel label="Room" durableShell defaultWidth={400}>
             <RoomPanel room={room} detail={context()} agents={profiles()} directory={directory} viewerId={viewerId()} multiUser={requester().multiUser} status={roomStatus()} inThread={!!threadParam()}
-              initialSection={panel() === "instructions" ? "instructions" : panel() === "files" ? "files" : undefined}
+              initialSection={panel() === "instructions" ? "instructions" : undefined}
+              filesRequest={panel() === "files" ? filesRequest() : undefined}
               files={files.error ? undefined : files.latest} filesLoading={files.loading} filesError={!!files.error}
               onRefresh={loadDetail} onRefreshFiles={() => void refreshFiles()} onUpload={() => input.click()} onDropFiles={(dropped) => void upload(dropped)} uploading={uploading()} onShare={openShare}
               onClose={closePanel} onExit={leaveView} />

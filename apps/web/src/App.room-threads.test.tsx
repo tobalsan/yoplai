@@ -65,6 +65,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   dispose?.();
   root.remove();
   resetCapabilitiesForTests();
@@ -199,6 +200,21 @@ it("shows a thread link under the source message and opens, or reopens, the thre
   fireEvent.click(reopen);
   await waitFor(() => expect(requests).toEqual(["reopen"]));
   await waitFor(() => expect(page.getByRole("tab", { name: "Crate sizes" }).getAttribute("aria-selected")).toBe("true"));
+});
+
+it("shows the weekday of a recent thread reply", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 11, 17, 12));
+  routes((url) => {
+    if (url.startsWith(path + "/feed?")) return Response.json({ ...feed, items: [answer] });
+    if (url === path + "/threads") return Response.json({ items: [thread("th_7", {
+      replyCount: 4, lastReplyAt: new Date(2026, 11, 14, 12).getTime(),
+      fork: { messageId: answer.id, authorName: answer.sender, text: answer.text },
+    })] });
+  });
+  dispose = render(() => <App />, root);
+  const link = await within(root).findByRole("button", { name: "4 replies in thread. Open thread" });
+  expect(within(link).getByText("Last reply Monday")).toBeTruthy();
 });
 
 const th = path + "/threads/th_1";

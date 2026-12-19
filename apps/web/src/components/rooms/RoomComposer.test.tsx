@@ -19,7 +19,7 @@ beforeEach(() => {
   root = document.createElement("div");
   document.body.append(root);
   onSend.mockClear();
-  dispose = render(() => <RoomComposer agents={agents} registerInsert={() => {}} onSend={onSend}
+  dispose = render(() => <RoomComposer agents={agents} workingAgentIds={["ray"]} registerInsert={() => {}} onSend={onSend}
     files={createChatAttachmentRuntime()} roomName="Tax" />, root);
 });
 afterEach(() => { dispose?.(); root.remove(); });
@@ -121,7 +121,15 @@ it("shows an avatar per row and a no-match row", () => {
   expect(root.querySelectorAll('[role="option"] .room-agent-avatar')).toHaveLength(3);
   expect(root.querySelectorAll(".room-comp-menu img")).toHaveLength(3);
   type("@xyz");
-  expect(menu()?.textContent).toBe('No agent named "xyz" in this room');
+  expect(within(root).getByText('No agent named "xyz" in this room')).toBeTruthy();
+});
+
+it("labels working agents and shows the picker shortcuts", () => {
+  type("@");
+  const page = within(root);
+  expect(within(page.getByRole("option", { name: /Ray/ })).getByText("Working")).toBeTruthy();
+  expect(within(page.getByRole("option", { name: /Connie/ })).queryByText("Working")).toBeNull();
+  expect(page.getByText("↑↓ to choose · Enter to insert · Esc to close")).toBeTruthy();
 });
 
 it("keeps focus and inserts on pointer selection", () => {

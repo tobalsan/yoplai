@@ -8,11 +8,11 @@ import { FILE_INPUT_ACCEPT } from "../../lib/attachments";
 import type { createChatAttachmentRuntime, PendingFile } from "../../lib/chat-runtime";
 import { ComposerAttachmentNotices } from "../chat/PendingAttachments";
 import { ComposerSend, ComposerSurface } from "../chat/ComposerSurface";
+import { ThreadWorking } from "../chat/ThreadWorking";
 import type { createFileDrop } from "../chat/file-drop";
 import "./RoomComposer.css";
 
-const rowHeight = 44;
-const menuWidth = 300;
+const rowHeight = 46;
 const passiveKeys = new Set(["ArrowUp", "ArrowDown", "Enter", "Tab", "Escape", "Shift", "Control", "Alt", "Meta"]);
 
 function rank(agent: RoomAgentProfile, query: string) {
@@ -36,6 +36,7 @@ export function createRoomDraft() {
 
 export function RoomComposer(props: {
   agents: RoomAgentProfile[];
+  workingAgentIds?: readonly string[];
   hasAgents?: boolean;
   registerInsert: (insert: (agent: RoomAgentProfile) => void) => void;
   registerReply?: (reply: (agent: RoomAgentProfile) => void) => void;
@@ -50,11 +51,8 @@ export function RoomComposer(props: {
   const attachments = props.files;
   let fileInput!: HTMLInputElement;
   let textarea!: HTMLTextAreaElement;
-  let field!: HTMLDivElement;
   let mirror: HTMLDivElement | undefined;
-  let pill!: HTMLDivElement;
   let list: HTMLDivElement | undefined;
-  let measure!: HTMLSpanElement;
   const listId = createUniqueId();
   const unsent = props.draft ?? createRoomDraft();
   const { text: message, setText: setMessage } = unsent;
@@ -94,14 +92,6 @@ export function RoomComposer(props: {
     const top = highlighted() * rowHeight;
     if (list && open() && (top < list.scrollTop || top + rowHeight > list.scrollTop + list.clientHeight)) list.scrollTop = Math.min(top, Math.max(0, top + rowHeight - list.clientHeight));
   });
-
-  function menuLeft() {
-    const match = token();
-    if (!match || window.innerWidth <= 720) return 0;
-    measure.textContent = message().slice(0, match.index).split("\n").pop() ?? "";
-    const left = field.offsetLeft + measure.offsetWidth - textarea.scrollLeft;
-    return Math.max(0, Math.min(left, pill.clientWidth - menuWidth));
-  }
 
   function place(start: number, end: number, text: string, caret = start + text.length) {
     if (uploading()) return;
@@ -212,31 +202,33 @@ export function RoomComposer(props: {
           if (!sending() && event.currentTarget.files?.length) attachments.attachFiles(event.currentTarget.files);
           event.currentTarget.value = "";
         }} />
-      <ComposerSurface ref={(element) => { pill = element; }} files={attachments}
+      <ComposerSurface files={attachments}
         attachDisabled={sending()} onAttach={() => fileInput.click()}
         actions={<ComposerSend type="submit" label="Send" disabled={sending() || (!message().trim() && !attachments.pendingFiles().length)} />}
       >
-        <span class="room-comp-measure" ref={measure} aria-hidden="true" />
         <Show when={open()}>
-          <div ref={list} id={listId} class="room-comp-menu" role="listbox" aria-label="Agents in this room"
-            onPointerDown={(event) => event.preventDefault()} onMouseDown={(event) => event.preventDefault()}
-            style={{ left: menuLeft() + "px" }}>
-            <For each={options()} fallback={<div class="room-comp-empty">No agent named "{query()}" in this room</div>}>{(agent, index) =>
-              <div id={optionId(agent)} role="option" class="room-comp-opt" aria-selected={index() === highlighted()}
-                classList={{ on: index() === highlighted() }}
-                onMouseEnter={() => setHighlighted(index())}
-                onClick={() => accept(agent)}>
-                <RoomAgentAvatar agent={agent} size={28} />
-                <span class="room-comp-opt-text">
-                  <span class="room-comp-opt-name"><Name text={agent.name} typed={query()} /></span>
-                  <Show when={agent.role}><span class="room-comp-opt-role">{agent.role}</span></Show>
-                </span>
-                <Show when={index() === highlighted()}><kbd>Tab</kbd></Show>
-              </div>
-            }</For>
+          <div class="room-comp-menu" onPointerDown={(event) => event.preventDefault()} onMouseDown={(event) => event.preventDefault()}>
+            <div ref={list} id={listId} class="room-comp-options" role="listbox" aria-label="Agents in this room">
+              <For each={options()} fallback={<div class="room-comp-empty">No agent named "{query()}" in this room</div>}>{(agent, index) =>
+                <div id={optionId(agent)} role="option" class="room-comp-opt" aria-selected={index() === highlighted()}
+                  classList={{ on: index() === highlighted() }}
+                  onMouseEnter={() => setHighlighted(index())}
+                  onClick={() => accept(agent)}>
+                  <RoomAgentAvatar agent={agent} size={24} />
+                  <span class="room-comp-opt-text">
+                    <span class="room-comp-opt-name"><Name text={agent.name} typed={query()} /></span>
+                    <Show when={agent.role}><span class="room-comp-opt-role">{agent.role}</span></Show>
+                  </span>
+                  <Show when={props.workingAgentIds?.includes(agent.id)}>
+                    <span class="room-comp-opt-status"><ThreadWorking decorative />Working</span>
+                  </Show>
+                </div>
+              }</For>
+            </div>
+            <div class="room-comp-keys">↑↓ to choose · Enter to insert · Esc to close</div>
           </div>
         </Show>
-        <div class="room-comp-field" ref={field} classList={{ "room-comp-painted": paintingMentions() }}>
+        <div class="room-comp-field" classList={{ "room-comp-painted": paintingMentions() }}>
           <Show when={draft().mentions.length > 0}>
             <div class="room-comp-mirror" ref={mirror} aria-hidden="true">
               <Index each={draft().mentions}>{(mention, index) => <>
