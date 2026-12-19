@@ -38,7 +38,7 @@ type StoredThread = {
   id: string; roomId: string; title: string | null; startedById: string; startedByName: string; createdAt: number;
   lastActivityAt: number; closed: number; generation: number; forkSeq: number; forkedFrom: string | null; digestedGeneration: number;
 };
-export type RoomThreadFork = { messageId: string; authorName: string; text: string };
+export type RoomThreadFork = { messageId: string; authorName: string; text: string; timestamp: number };
 export type RoomThreadDescription = {
   id: string; title: string; preview: string; createdAt: number; lastActivityAt: number; closed: boolean; generation: number;
   startedBy: { id: string; name: string }; working: boolean; fork?: RoomThreadFork;
@@ -1049,8 +1049,8 @@ export class RoomStore {
       GROUP BY COALESCE(agentId, authorId) ORDER BY seq DESC LIMIT 3
     `).all(thread.id) as { agentId: string | null; authorId: string; authorName: string }[];
     const source = thread.forkedFrom === null ? undefined : db.prepare(
-      "SELECT authorName, text FROM room_log WHERE roomId = ? AND id = ?",
-    ).get(thread.roomId, thread.forkedFrom) as { authorName: string; text: string } | undefined;
+      "SELECT authorName, text, timestamp FROM room_log WHERE roomId = ? AND id = ?",
+    ).get(thread.roomId, thread.forkedFrom) as { authorName: string; text: string; timestamp: number } | undefined;
     return {
       id: thread.id, title: thread.title ?? "New thread", preview: firstLine(last ?? source?.text ?? "", 120),
       createdAt: thread.createdAt, lastActivityAt: thread.lastActivityAt, closed: !!thread.closed, generation: thread.generation,
@@ -1062,7 +1062,7 @@ export class RoomStore {
       workingAgents: [...(this.runs.get("thread:" + thread.id)?.keys() ?? [])].sort()
         .map((id) => ({ id, name: this.agentName(id) })),
       ...(replies.last !== null && { lastReplyAt: replies.last }),
-      ...(source && thread.forkedFrom !== null && { fork: { messageId: thread.forkedFrom, authorName: source.authorName, text: source.text.slice(0, 500) } }),
+      ...(source && thread.forkedFrom !== null && { fork: { messageId: thread.forkedFrom, authorName: source.authorName, text: source.text.slice(0, 500), timestamp: source.timestamp } }),
     };
   }
 

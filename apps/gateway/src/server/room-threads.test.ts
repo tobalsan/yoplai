@@ -71,11 +71,12 @@ it("lets a Can chat member start, post to and close a thread that the owner sees
     const room = await sharedRoom(gateway);
     await post(gateway, "alice", room.path + "/messages", { clientSendId: "r1", message: "Pear trees are ready." });
     expect((await get(gateway, "alice", "/api/rooms")).items[0]).toMatchObject({ unread: false });
+    const source = (await feed(gateway, "alice", room.path)).items[0]!;
     const created = await post(gateway, "bob", room.path + "/threads", { messageId: "r_1" }, 201);
     expect(created).toMatchObject({
       title: "Pear trees are ready.", preview: "Pear trees are ready.", closed: false, generation: 1,
       startedBy: { id: gateway.accountId("bob"), name: "bob" },
-      fork: { messageId: "r_1", authorName: "alice", text: "Pear trees are ready." },
+      fork: { messageId: "r_1", authorName: "alice", text: "Pear trees are ready.", timestamp: source.timestamp },
     });
     const thread = room.path + "/threads/" + created.id;
     expect((await feed(gateway, "alice", thread)).items).toEqual([]);

@@ -619,6 +619,8 @@ export function FeedTranscript(props: TranscriptProps & {
   details: ReturnType<typeof createFeedDetails>;
   sending: boolean;
   flashing?: string;
+  /** Skip a repeated first day label when a thread's source already shows that day. */
+  precedingTimestamp?: number;
   showUserActions?: boolean;
   onStartThread?: (messageId: string) => void;
   /** Label and tooltip of the thread button. Agent chat: "Start a thread from here". */
@@ -686,7 +688,7 @@ export function FeedTranscript(props: TranscriptProps & {
     // A day label sits above the first row of each local day, pending sends included.
     const now = today();
     const days = new Map<string, string>();
-    let previous: number | undefined;
+    let previous = props.precedingTimestamp === undefined ? undefined : startOfDay(props.precedingTimestamp);
     const label = (key: string, timestamp: number) => {
       const day = startOfDay(timestamp);
       if (day !== previous) days.set(key, formatFeedDay(timestamp, now, { recentWeekdays: direct() }));

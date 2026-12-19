@@ -1,4 +1,5 @@
 import { Icon } from "../ui/Icon";
+import { Button } from "../ui/Button";
 import { For, Show, type JSX } from "solid-js";
 import type { RoomPerson, RoomThread } from "../../api/rooms";
 import type { RoomAgentProfile } from "../../lib/room-agents";
@@ -46,13 +47,23 @@ export function RoomThreadLink(props: { thread: RoomThread; agents: RoomAgentPro
 }
 
 /** The source message above a thread's feed: muted, clamped to three lines. */
-export function RoomThreadFork(props: { fork: NonNullable<RoomThread["fork"]>; agents: RoomAgentProfile[]; people: RoomPerson[] }) {
+export function RoomThreadFork(props: {
+  fork: NonNullable<RoomThread["fork"]>; agents: RoomAgentProfile[]; people: RoomPerson[]; onShowInRoom: () => void;
+}) {
   const agent = () => props.agents.find((item) => item.name === props.fork.authorName);
+  const sourceTime = () => {
+    const timestamp = props.fork.timestamp;
+    if (timestamp === undefined) return "";
+    const day = formatFeedDay(timestamp, Date.now(), { recentWeekdays: true });
+    const time = clock.format(timestamp);
+    return " · " + (day === "Today" ? time : day + " " + time);
+  };
   return <div class="room-thread-fork" role="group" aria-label={`Thread opened from ${props.fork.authorName}’s message`}>
-    <span class="room-thread-fork-lead"><Face kind={agent() ? "agent" : "user"} name={props.fork.authorName} size={24} agents={props.agents} people={props.people} /></span>
-    <div>
-      <div class="room-thread-fork-meta"><b>{props.fork.authorName}</b><span>in Room</span></div>
-      <p class="room-thread-fork-text">{props.fork.text}</p>
+    <span class="room-thread-fork-lead"><Face kind={agent() ? "agent" : "user"} name={props.fork.authorName} size={32} agents={props.agents} people={props.people} /></span>
+    <div class="room-thread-fork-meta">
+      <b>{props.fork.authorName}</b><span>in Room{sourceTime()}</span>
+      <Button variant="ghost" classList={{ "room-thread-fork-jump": true }} onClick={props.onShowInRoom}>Show in room</Button>
     </div>
+    <p class="room-thread-fork-text">{props.fork.text}</p>
   </div>;
 }
