@@ -128,7 +128,7 @@ export const MCP_OAUTH_APP_STYLES = `
 .mcp-oauth-url .edit-agent-ext-icon { flex: none; }
 .mcp-oauth-url code, .mcp-oauth-redirect code { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
 .mcp-oauth-url code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mcp-ext-dialog button.mcp-oauth-link { border: 0; background: none; padding: 0; color: #1a73e8; }
+.mcp-ext-dialog button.mcp-oauth-link { border: 0; background: none; padding: 0; color: var(--primary-text); }
 .mcp-oauth-lead span, .mcp-oauth-muted, .mcp-oauth-hint, .mcp-oauth-note { color: var(--text-secondary); }
 .mcp-oauth-hint, .mcp-oauth-note { font-size: 12px !important; }
 .mcp-oauth-step-row { display: grid; grid-template-columns: 22px 1fr; gap: 10px; align-items: start; }
@@ -146,8 +146,8 @@ export const MCP_OAUTH_APP_STYLES = `
 .mcp-oauth-invalid { border-color: #c5221f !important; }
 .mcp-oauth-note { display: grid !important; grid-template-columns: 14px 1fr; gap: 8px; align-items: start; }
 .mcp-oauth-note svg { margin-top: 2px; }
-.mcp-ext-dialog button.mcp-oauth-primary { background: #1a73e8; border-color: #1a73e8; color: #fff; display: inline-flex; align-items: center; gap: 6px; }
-.mcp-oauth-spinner { width: 12px; height: 12px; border-radius: 50%; border: 2px solid rgba(255,255,255,.4); border-top-color: #fff; animation: mcp-oauth-spin .9s linear infinite; }
+.mcp-ext-dialog button.mcp-oauth-primary { background: var(--primary); border-color: var(--primary); color: var(--on-ink); display: inline-flex; align-items: center; gap: 6px; }
+.mcp-oauth-spinner { width: 12px; height: 12px; border-radius: 50%; border: 2px solid color-mix(in srgb, currentColor 40%, transparent); border-top-color: currentColor; animation: mcp-oauth-spin .9s linear infinite; }
 .mcp-oauth-wait { text-align: right; }
 .mcp-oauth-step .mcp-ext-error { color: #c5221f; }
 @keyframes mcp-oauth-in { from { opacity: 0; } }
