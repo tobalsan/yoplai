@@ -24,6 +24,7 @@ describe("sectionForPath", () => {
     ["/skills", "skills", "Skills"],
     ["/skills/pdf", "skills", "Skills"],
     ["/dashboards", "dashboards", "Dashboards"],
+    ["/artifacts", "artifacts", "Artifacts"],
     ["/remote-dashboards/east/d1", "dashboards", "Dashboards"],
     ["/settings", "settings", "Settings"],
     ["/settings/general", "settings", "Settings"],

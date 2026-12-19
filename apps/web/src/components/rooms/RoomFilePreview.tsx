@@ -1,5 +1,5 @@
 import { Icon } from "../ui/Icon";
-import { createSignal, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { createEffect, createSignal, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { Portal } from "solid-js/web";
 import DOMPurify from "dompurify";
 import type { ChatProjectFile } from "../../api/chat-projects";
@@ -67,7 +67,7 @@ function htmlPreviewDocument(source: string): string {
 
 async function load(room: RoomRef, file: ChatProjectFile, kind: Exclude<RoomFileKind, "other">, signal: AbortSignal): Promise<Loaded> {
   const response = await apiFetch(roomFileHref(room, file.id), { signal });
-  if (!response.ok) throw new Error("Room file request failed (" + response.status + ")");
+  if (!response.ok) throw Object.assign(new Error("Room file request failed"), { status: response.status });
   if (kind === "html") {
     const text = await response.text();
     signal.throwIfAborted();
@@ -98,7 +98,7 @@ async function load(room: RoomRef, file: ChatProjectFile, kind: Exclude<RoomFile
 }
 
 /** What a file is, shown when there is nothing to render: an unsupported type, an oversized file or a failed load. */
-function Pane(props: { file: ChatProjectFile; note?: string }) {
+function Pane(props: { file: ChatProjectFile; note?: string; children?: JSX.Element }) {
   const size = () => formatFileSize(props.file.size);
   return <div class="room-file-pane">
     <Icon name={roomFileIcon(props.file)} class="room-file-pane-icon" aria-hidden="true" />
@@ -109,6 +109,7 @@ function Pane(props: { file: ChatProjectFile; note?: string }) {
       <Show when={size()}><dt>Size</dt><dd>{size()}</dd></Show>
       <Show when={props.file.createdAt}><dt>Added</dt><dd>{formatFeedDay(props.file.createdAt!)}</dd></Show>
     </dl>
+    {props.children}
   </div>;
 }
 
@@ -166,20 +167,34 @@ function PreviewDialog(props: { name: string; href: string; onClose: () => void;
   </Portal>;
 }
 
-export function RoomFilePreview(props: { room: RoomRef; file: ChatProjectFile; onClose: () => void }) {
+function createRoomFileContent(props: { room: RoomRef; file: ChatProjectFile; inline?: boolean }) {
   const href = () => roomFileHref(props.room, props.file.id);
   const kind = roomFileKind(props.file);
   const tooLarge = kind !== "other" && props.file.size > PREVIEW_LIMITS[kind];
   const abort = new AbortController();
   const fetchable = kind !== "other" && !tooLarge;
-  const [content, setContent] = createSignal<Loaded | "failed" | undefined>();
+  const [content, setContent] = createSignal<Loaded | "missing" | "failed" | undefined>();
+  const [checked, setChecked] = createSignal(false);
   const [showSource, setShowSource] = createSignal(false);
   const htmlLoaded = () => {
     const state = content();
     return typeof state === "object" && state.kind === "html";
   };
+  const signal = props.inline ? AbortSignal.any([abort.signal, AbortSignal.timeout(15_000)]) : abort.signal;
+  const fail = (error: unknown) => {
+    if (abort.signal.aborted) return;
+    setContent(props.inline && (error as { status?: number })?.status === 404 ? "missing" : "failed");
+  };
   if (fetchable) {
-    load(props.room, props.file, kind, abort.signal).then(setContent, () => { if (!abort.signal.aborted) setContent("failed"); });
+    void load(props.room, props.file, kind, signal).then((loaded) => {
+      if (!abort.signal.aborted) setContent(loaded);
+      else if ("url" in loaded) URL.revokeObjectURL(loaded.url);
+    }, fail);
+  } else if (props.inline) {
+    void apiFetch(href(), { signal }).then((response) => {
+      void response.body?.cancel().catch(() => undefined);
+      if (response.status === 404) fail({ status: 404 });
+    }, fail).finally(() => { if (!abort.signal.aborted) setChecked(true); });
   }
   onCleanup(() => {
     abort.abort();
@@ -188,6 +203,7 @@ export function RoomFilePreview(props: { room: RoomRef; file: ChatProjectFile; o
   });
   const body = () => {
     const state = content();
+    if (state === "missing") return null;
     if (state === "failed") return <Pane file={props.file} note="Could not load the preview." />;
     if (!state) return fetchable ? <p class="room-file-status" role="status">Loading preview…</p>
       : <Pane file={props.file} note={tooLarge ? "Too large to preview" : undefined} />;
@@ -204,13 +220,48 @@ export function RoomFilePreview(props: { room: RoomRef; file: ChatProjectFile; o
     const state = content();
     return typeof state === "object" && (state.kind === "image" || state.kind === "pdf") ? state : undefined;
   };
-  return <Show when={viewable()} fallback={
-    <PreviewDialog name={props.file.name} href={href()} onClose={props.onClose} toolbar={
-      <Show when={htmlLoaded()}>
-        <Button variant={showSource() ? "primary" : "secondary"} aria-pressed={showSource()} onClick={() => setShowSource((shown) => !shown)}>Source</Button>
-      </Show>
-    }>{body()}</PreviewDialog>
-  }>
-    {(loaded) => <Viewer items={[{ url: loaded().url, name: props.file.name, kind: loaded().kind, downloadUrl: href() }]} onClose={props.onClose} />}
+  const source = () => <Show when={htmlLoaded()}>
+    <Button variant={showSource() ? "primary" : "secondary"} aria-pressed={showSource()} onClick={() => setShowSource((shown) => !shown)}>Source</Button>
   </Show>;
+  return { href, body, source, viewable, ready: () => !!content() || checked(), missing: () => content() === "missing" };
+}
+
+export function RoomFilePreview(props: { room: RoomRef; file: ChatProjectFile; onClose: () => void }) {
+  const preview = createRoomFileContent(props);
+  return <Show when={preview.viewable()} fallback={
+    <PreviewDialog name={props.file.name} href={preview.href()} onClose={props.onClose} toolbar={preview.source()}>
+      {preview.body()}
+    </PreviewDialog>
+  }>
+    {(loaded) => <Viewer items={[{ url: loaded().url, name: props.file.name, kind: loaded().kind, downloadUrl: preview.href() }]} onClose={props.onClose} />}
+  </Show>;
+}
+
+export function RoomFilePreviewBody(props: {
+  room: RoomRef;
+  file: ChatProjectFile;
+  onReady: (result: { missing: boolean; open?: () => void }) => void;
+}) {
+  const preview = createRoomFileContent({ room: props.room, file: props.file, inline: true });
+  const [zoom, setZoom] = createSignal(false);
+  createEffect(() => {
+    if (!preview.ready()) return;
+    const url = preview.viewable()?.url;
+    props.onReady({ missing: preview.missing(), open: url ? () => { window.open(url, "_blank", "noopener"); } : undefined });
+  });
+  return <div class="room-file-inline">
+    {preview.source()}
+    <Show when={preview.viewable()} fallback={preview.body()}>{(loaded) => <>
+      <Show when={loaded().kind === "image"} fallback={
+        <Pane file={props.file}><Button onClick={() => setZoom(true)}>Open</Button></Pane>
+      }>
+        <button type="button" class="room-file-inline-image" onClick={() => setZoom(true)} aria-label={`Open ${props.file.name}`}>
+          <img src={loaded().url} alt={props.file.name} />
+        </button>
+      </Show>
+      <Show when={zoom()}>
+        <Viewer items={[{ url: loaded().url, name: props.file.name, kind: loaded().kind, downloadUrl: preview.href() }]} onClose={() => setZoom(false)} />
+      </Show>
+    </>}</Show>
+  </div>;
 }

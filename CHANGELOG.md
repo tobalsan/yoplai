@@ -10,6 +10,7 @@ Breaking changes are marked **⚠ BREAKING**.
 ## [Unreleased]
 
 ### Added
+- Browse and preview shared files, app views, and room files across linked computers in the Artifacts section. ([ALG-1061](https://linear.app/algodyn/issue/ALG-1061))
 
 - See who asked for a webhook and the latest delivery outcome in the Webhooks panel. ([ALG-1039](https://linear.app/algodyn/issue/ALG-1039))
 - Browse, search, and reopen files and app views from an agent’s Artifacts panel.

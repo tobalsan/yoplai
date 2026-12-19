@@ -5,6 +5,7 @@ import { For, Show, Suspense, createUniqueId, lazy, type Accessor } from "solid-
 import { capabilities, configuredPlatformName, isExtensionEnabled } from "../lib/capabilities";
 import { mainChatReadingAgentId, stripBase, withBase } from "../lib/path";
 import { sectionForPath, sectionHome, type SectionId } from "../lib/sections";
+import { artifactsHref } from "../lib/artifacts-scope";
 import { dashboardHref, scopeForGateway } from "../lib/dashboard-scope";
 import { useSectionGateways } from "../lib/section-gateway";
 import { skillsPath } from "../api/skills";
@@ -25,6 +26,7 @@ const destinations: { label: string; icon: IconName; section: SectionId; enabled
   { label: "Agents", icon: "contact", section: "agents" },
   { label: "Skills", icon: "book-open", section: "skills" },
   { label: "Dashboards", icon: "chart-line", section: "dashboards" },
+  { label: "Artifacts", icon: "shapes", section: "artifacts" },
 ];
 
 const SidebarAccountPanel = lazy(() => import("../auth/SidebarAccountPanel"));
@@ -52,6 +54,7 @@ export function NavRail(props: {
   const destinationHref = (section: SectionId) => {
     if (section === "skills") return skillsPath(gateways.chosen("skills"));
     if (section === "dashboards") return dashboardHref("owned", scopeForGateway(gateways.chosen("dashboards")));
+    if (section === "artifacts") return artifactsHref({ gateway: gateways.chosen("artifacts") });
     return sectionHome(section);
   };
   const destination = (item: (typeof destinations)[number]) => {

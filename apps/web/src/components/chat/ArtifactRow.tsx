@@ -1,11 +1,12 @@
-import { createSignal, Show } from "solid-js";
+import { createSignal, Show, type JSX } from "solid-js";
+import type { ArtifactItem } from "@mage/shared/types";
 import type { AgentArtifact } from "../../api/artifacts";
 import { classifyFile } from "../../lib/attachments";
 import { Icon } from "../ui/Icon";
 import { Tooltip } from "../ui/Tooltip";
 import { artifactMetadata } from "./artifactLabels";
 
-export function artifactIcon(item: AgentArtifact) {
+export function artifactIcon(item: ArtifactItem) {
   if (item.kind === "app") return "app-window";
   const kind = classifyFile(item);
   if (kind === "html") return "file-code";
@@ -35,24 +36,39 @@ export function ArtifactDownload(props: { item: Extract<AgentArtifact, { kind: "
   </Show>;
 }
 
+export function ArtifactTile(props: { item: ArtifactItem; fileHref?: string }) {
+  const [failedHref, setFailedHref] = createSignal<string>();
+  return <div class="artifact-tile" aria-hidden="true">
+    <Show when={props.fileHref && props.item.kind !== "app" && classifyFile(props.item) === "image" && props.fileHref !== failedHref()}
+      fallback={<Icon name={artifactIcon(props.item)} aria-hidden="true" />}>
+      <img alt="" src={props.fileHref} loading="lazy" onError={(event) => setFailedHref(event.currentTarget.getAttribute("src") ?? undefined)} />
+    </Show>
+  </div>;
+}
+
 export function ArtifactRow(props: { item: AgentArtifact; time: string; agentName: string; onOpen: () => void; onShowInChat: () => void }) {
-  const [imageFailed, setImageFailed] = createSignal(false);
-  return <li class="artifact-row">
-    <button type="button" class="artifact-row-open" aria-label={`Open ${props.item.title}`} onClick={props.onOpen} />
-    <div class="artifact-tile">
-      <Show when={props.item.kind === "file" && classifyFile(props.item) === "image" && !imageFailed() && props.item.fileId}
-        fallback={<Icon name={artifactIcon(props.item)} aria-hidden="true" />}>
-        {(id) => <img alt="" src={artifactDownloadUrl(id())} loading="lazy" onError={() => setImageFailed(true)} />}
-      </Show>
-    </div>
-    <div class="artifact-row-copy">
-      <div class="artifact-row-title">{props.item.title}</div>
-      <div class="artifact-row-meta">{artifactMetadata(props.item)}</div>
-    </div>
-    <span class="artifact-row-time">{props.time}</span>
-    <div class="artifact-row-actions">
+  return <ArtifactListRow item={props.item} time={props.time} label={`Open ${props.item.title}`}
+    fileHref={props.item.kind === "file" ? artifactDownloadUrl(props.item.fileId) : undefined}
+    subtitle={artifactMetadata(props.item)} onOpen={props.onOpen}
+    actions={<>
       <ArtifactChatAction agentName={props.agentName} onClick={props.onShowInChat} />
       <Show when={props.item.kind === "file" ? props.item : undefined}>{(file) => <ArtifactDownload item={file()} />}</Show>
+    </>} />;
+}
+
+export function ArtifactListRow(props: {
+  item: ArtifactItem; time: string; label: string; selected?: boolean; fileHref?: string;
+  subtitle: JSX.Element; onOpen: (button: HTMLButtonElement) => void; actions: JSX.Element;
+}) {
+  return <li class="artifact-row">
+    <button type="button" class="artifact-row-open" aria-label={props.label}
+      aria-current={props.selected || undefined} onClick={(event) => props.onOpen(event.currentTarget)} />
+    <ArtifactTile item={props.item} fileHref={props.fileHref} />
+    <div class="artifact-row-copy">
+      <div class="artifact-row-title">{props.item.title}</div>
+      <div class="artifact-row-meta">{props.subtitle}</div>
     </div>
+    <span class="artifact-row-time">{props.time}</span>
+    <div class="artifact-row-actions">{props.actions}</div>
   </li>;
 }

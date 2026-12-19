@@ -2,7 +2,7 @@ import { createEffect, createMemo, For, Match, onCleanup, Show, Switch } from "s
 import type { AgentArtifact } from "../../api/artifacts";
 import { Icon } from "../ui/Icon";
 import { ArtifactRow } from "./ArtifactRow";
-import { artifactDate } from "./artifactLabels";
+import { artifactDate, groupArtifacts } from "./artifactLabels";
 import type { createArtifactList } from "./artifactList";
 import "./styles/artifacts-panel.css";
 
@@ -19,14 +19,7 @@ export function ArtifactsPanel(props: {
   let search: HTMLInputElement | undefined;
   const grouped = createMemo(() => {
     const now = new Date();
-    const groups = new Map<string, AgentArtifact[]>();
-    for (const item of list.items()) {
-      const date = artifactDate(item.createdAt, now);
-      const group = groups.get(date.group) ?? [];
-      group.push(item);
-      groups.set(date.group, group);
-    }
-    return { groups, now };
+    return { groups: groupArtifacts(list.items(), (item) => item.createdAt, now), now };
   });
   const clear = () => { props.setQuery(""); search?.focus(); };
   const observe = (target: HTMLDivElement) => {
