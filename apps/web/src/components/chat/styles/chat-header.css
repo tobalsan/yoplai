@@ -1,369 +1,225 @@
 /* Shell header (inline layer) */
 
-        .chat-toolbar {
-          position: relative;
-          display: flex;
-          align-items: center;
-          min-height: 48px;
-          padding-inline-end: 4px;
-          gap: 10px;
-          font-family: var(--font);
-        }
+.chat-toolbar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 48px;
+  gap: 4px;
+  font-family: var(--font);
+}
 
-        .desktop-window .chat-toolbar :is(.device-panel, .chat-toolbar-overflow.compact .chat-overflow-controls) {
-          -webkit-app-region: no-drag;
-        }
+.desktop-window .chat-toolbar .device-panel {
+  -webkit-app-region: no-drag;
+}
 
-        .chat-overflow-controls {
-          display: flex;
-          align-items: center;
-          gap: 10px;
-        }
+.chat-toolbar-button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--ink-muted);
+  text-decoration: none;
+  cursor: pointer;
+}
 
-        .chat-overflow-controls[hidden] { display: none; }
+.chat-toolbar-button:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
 
-        .chat-overflow-trigger {
-          display: grid;
-          place-items: center;
-          width: 34px;
-          height: 34px;
-          padding: 0;
-          border: 1px solid transparent;
-          border-radius: var(--radius-sm);
-          background: transparent;
-          color: var(--text-secondary);
-          cursor: pointer;
-        }
+.chat-toolbar-button:is([aria-pressed="true"], [aria-expanded="true"]) {
+  background: var(--selected);
+  color: var(--ink);
+}
 
-        .chat-overflow-trigger:hover,
-        .chat-overflow-trigger[aria-expanded="true"] {
-          background: var(--bg-raised);
-          color: var(--text-primary);
-        }
+.chat-toolbar-button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
 
-        .chat-overflow-trigger:focus-visible {
-          outline: 2px solid var(--focus-ring);
-          outline-offset: -2px;
-        }
+.chat-toolbar-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
 
-        .chat-toolbar-overflow.compact .chat-overflow-controls:not([hidden]) {
-          position: absolute;
-          inset-inline-end: 0;
-          top: calc(100% + 4px);
-          z-index: 25;
-          display: grid;
-          gap: 8px;
-          width: min(320px, calc(100vw - 28px));
-          max-height: calc(100dvh - 64px);
-          overflow-y: auto;
-          overscroll-behavior: contain;
-          padding: 8px;
-          border: 1px solid var(--border-default);
-          border-radius: 12px;
-          background: var(--bg-surface);
-          box-shadow: 0 8px 24px var(--shadow-md);
-        }
+.chat-toolbar-tools .chat-toolbar-button {
+  width: 32px;
+  height: 32px;
+}
 
-        .chat-toolbar-overflow.compact .device-panel {
-          position: static;
-          width: 100%;
-          margin-top: 6px;
-          box-shadow: none;
-        }
+.chat-toolbar-tools .chat-toolbar-button svg {
+  width: 17px;
+  height: 17px;
+}
 
-        .back-btn {
-          width: 38px;
-          height: 38px;
-          border-radius: var(--radius-sm);
-          background: transparent;
-          border: 1px solid transparent;
-          color: var(--text-secondary);
-          cursor: pointer;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
-          text-decoration: none;
-        }
+.agent-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  margin-inline-start: 6px;
+  padding-inline-start: 3px;
+}
 
-        .back-btn:hover {
-          background: var(--surface-1);
-          border-color: var(--surface-2);
-          color: var(--text-primary);
-        }
+.agent-info-text {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
 
-        .agent-info {
-          display: flex;
-          align-items: center;
-          gap: 8px;
-          flex: 1;
-          min-width: 0;
-        }
+.agent-identity {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+}
 
-        /* One line: name, @gateway, role, project. The role gives way first, the name last. */
-        .agent-info-text {
-          display: flex;
-          align-items: center;
-          min-width: 0;
-          white-space: nowrap;
-        }
+.agent-identity > .remote-agent-mark {
+  min-width: 0;
+  flex-shrink: 999;
+  margin-inline-start: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: 400 13px/18px var(--font);
+}
 
-        .agent-identity {
-          min-width: 0;
-        }
+.agent-avatar-wrap {
+  position: relative;
+  flex-shrink: 0;
+}
 
-        .agent-identity-line {
-          display: flex;
-          flex-wrap: wrap;
-          align-content: start;
-          align-items: baseline;
-          column-gap: 8px;
-          line-height: 20px;
-          block-size: 20px;
-          overflow: hidden;
-        }
+/* Same working badge as the sidebar avatars: Nova on the bottom-right edge, ring cut from the toolbar. */
+.agent-energy {
+  --av: 26px;
+  --bd: calc(var(--av) * .5);
+  --ring: calc(var(--bd) + 3px);
+  --off: calc(var(--av) * .146 - var(--ring) / 2);
+  position: absolute;
+  right: var(--off);
+  bottom: var(--off);
+  box-sizing: border-box;
+  width: var(--ring);
+  height: var(--ring);
+  padding: 1.5px;
+  border-radius: 50%;
+  background: var(--canvas);
+  pointer-events: none;
+}
 
-        .agent-identity-line > .remote-agent-mark {
-          flex: none;
-          margin-inline-start: 0;
-          font-size: 12px;
-        }
+.agent-energy canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
 
-        .agent-info-text > .chat-project-chip {
-          flex: 0 5 auto;
-          margin-inline-start: 8px;
-          align-self: center;
-        }
+.agent-working-sr {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 
-        /* Keep header controls at their natural size; only the name block shrinks. */
-        .chat-toolbar > *:not(.agent-info) {
-          flex-shrink: 0;
-        }
+.agent-avatar {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--hover);
+  overflow: hidden;
+}
 
-        .agent-avatar-wrap {
-          position: relative;
-          flex-shrink: 0;
-        }
+.avatar-emoji {
+  font-size: 16px;
+  line-height: 1;
+}
 
-        /* Same working badge as the sidebar avatars: Nova on the bottom-right edge, ring cut from the toolbar. */
-        .agent-energy {
-          --av: 28px;
-          --bd: calc(var(--av) * .5);
-          --ring: calc(var(--bd) + 3px);
-          --off: calc(var(--av) * .146 - var(--ring) / 2);
-          position: absolute;
-          right: var(--off);
-          bottom: var(--off);
-          box-sizing: border-box;
-          width: var(--ring);
-          height: var(--ring);
-          padding: 1.5px;
-          border-radius: 50%;
-          background: var(--bg-base);
-          pointer-events: none;
-        }
+.avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
 
-        .agent-energy canvas {
-          display: block;
-          width: 100%;
-          height: 100%;
-        }
+.agent-name, .agent-description-inline {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
-        .agent-working-sr {
-          position: absolute;
-          inset: 0 auto auto 0;
-          width: 1px;
-          height: 1px;
-          overflow: hidden;
-          clip-path: inset(50%);
-          white-space: nowrap;
-        }
+.agent-name {
+  font: 600 15px/20px var(--font);
+  color: var(--ink);
+}
 
-        .agent-avatar {
-          width: 28px;
-          height: 28px;
-          border-radius: 8px;
-          background: var(--surface-1);
-          border: 1px solid color-mix(in srgb, var(--surface-2) 72%, transparent);
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          flex-shrink: 0;
-          overflow: hidden;
-        }
+.agent-description-inline {
+  flex-shrink: 999;
+  font: 400 13px/18px var(--font);
+  color: var(--ink-muted);
+}
 
-        .avatar-emoji {
-          font-size: 16px;
-          line-height: 1;
-        }
-
-        .avatar-img {
-          width: 100%;
-          height: 100%;
-          object-fit: cover;
-        }
-
-        /* --text-muted, one step quieter than the @gateway mark (--text-secondary); both pass AA on --bg-base. */
-        .agent-description-inline {
-          flex: 1 1 0%;
-          margin-inline-start: 8px;
-          min-width: 0;
-          font-size: 12px;
-          color: var(--text-muted);
-          overflow: hidden;
-          text-overflow: ellipsis;
-          white-space: nowrap;
-        }
-
-        .chat-project-chip {
-          display: inline-flex;
-          align-items: center;
-          gap: 6px;
-          min-width: 0;
-          padding: 2px 8px;
-          border: 1px solid var(--border-subtle);
-          border-radius: 999px;
-          font-size: 12px;
-          color: var(--text-secondary);
-          text-decoration: none;
-          transition: color 150ms ease, border-color 150ms ease;
-        }
-
-        .chat-project-chip span {
-          overflow: hidden;
-          text-overflow: ellipsis;
-          white-space: nowrap;
-        }
-
-        .chat-project-chip:hover {
-          color: var(--text-primary);
-          border-color: var(--border-default);
-        }
-
-        .agent-name {
-          font-size: 15px;
-          font-weight: 600;
-          letter-spacing: -0.01em;
-          color: var(--text-primary);
-          overflow: hidden;
-          text-overflow: ellipsis;
-          white-space: nowrap;
-          flex: none;
-          min-width: 0;
-          max-width: 100%;
-        }
-
-        .new-chat-btn {
-          display: flex;
-          align-items: center;
-          gap: 6px;
-          padding: 6px 12px;
-          border-radius: 12px;
-          border: 1px solid color-mix(in srgb, var(--surface-2) 70%, transparent);
-          background: color-mix(in srgb, var(--surface-1) 78%, transparent);
-          color: var(--text-secondary);
-          font-size: 12px;
-          font-weight: 500;
-          cursor: pointer;
-          transition: background 0.16s ease, color 0.16s ease;
-        }
-
-        .new-chat-btn:hover {
-          background: var(--surface-3);
-          color: var(--text-primary);
-        }
-
-        .agent-settings-btn {
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          flex-shrink: 0;
-          width: 32px;
-          height: 32px;
-          border-radius: 12px;
-          border: 1px solid color-mix(in srgb, var(--surface-2) 70%, transparent);
-          background: color-mix(in srgb, var(--surface-1) 78%, transparent);
-          color: var(--text-secondary);
-          transition: background 0.16s ease, color 0.16s ease;
-        }
-
-        .agent-settings-btn:hover {
-          background: var(--surface-3);
-          color: var(--text-primary);
-        }
-
-        .agent-settings-btn:focus-visible {
-          outline: 2px solid var(--focus-ring);
-          outline-offset: 2px;
-        }
-
-        @media (max-width: 600px) {
-          .agent-settings-btn { width: 44px; height: 44px; }
-        }
-
-        @container shell-toolbar (max-width: 760px) {
-          .chat-toolbar { gap: 6px; }
-
-          .new-chat-label {
-            position: absolute;
-            width: 1px;
-            height: 1px;
-            overflow: hidden;
-            clip-path: inset(50%);
-            white-space: nowrap;
-          }
-
-          .new-chat-btn { padding: 8px; }
-        }
-
-        /* Below this the role would be squeezed under ~85px by the right-side controls; the name's title carries it. */
-        @container shell-toolbar (max-width: 720px) {
-          .agent-description-inline { display: none; }
-          .agent-identity-line { column-gap: 4px; }
-        }
-
-        @container shell-toolbar (max-width: 510px) {
-          .chat-toolbar { gap: 4px; padding-inline-end: 0; }
-          .agent-info { gap: 4px; }
-          .chat-toolbar .back-btn { width: 30px; }
-        }
-
-        @container shell-toolbar (max-width: 330px) {
-          .chat-toolbar { gap: 0; }
-          .chat-toolbar .back-btn { width: 24px; }
-          .chat-toolbar .agent-avatar { display: none; }
-          .chat-toolbar .agent-avatar-wrap:not(:has(.agent-energy)) { display: none; }
-          .chat-toolbar .agent-avatar-wrap { display: flex; align-items: center; }
-          .chat-toolbar .agent-energy { position: static; flex: none; }
-        }
+@media (max-width: 768px) {
+  .agent-description-inline, .chat-toolbar-tools { display: none; }
+}
 
         .device-control {
           position: relative;
         }
 
-        .device-control-button,
         .device-button {
           padding: 6px 12px;
-          border-radius: 12px;
-          border: 1px solid color-mix(in srgb, var(--surface-2) 70%, transparent);
-          background: color-mix(in srgb, var(--surface-1) 78%, transparent);
-          color: var(--text-secondary);
+          border-radius: var(--r-lg);
+          border: 1px solid color-mix(in srgb, var(--line-control) 70%, transparent);
+          background: color-mix(in srgb, color-mix(in srgb, var(--surface) 88%, var(--canvas)) 78%, transparent);
+          color: var(--ink-muted);
           font-size: 12px;
           font-weight: 500;
           cursor: pointer;
           transition: background 0.16s ease, color 0.16s ease;
         }
 
-        .device-control-button:hover,
         .device-button:hover:not(:disabled) {
-          background: var(--surface-3);
-          color: var(--text-primary);
+          background: color-mix(in srgb, var(--hover) 72%, var(--canvas));
+          color: var(--ink);
         }
 
-        .device-control-button.warning {
-          color: color-mix(in srgb, #d97706 80%, var(--text-primary));
-          border-color: #f59e0b;
-          font-weight: 600;
+        .device-control-button {
+          height: 32px;
+          padding: 0 10px;
+          border: 0;
+          border-radius: var(--r-md);
+          background: transparent;
+          color: var(--ink-muted);
+          font: 500 13px/18px var(--font);
+          white-space: nowrap;
+          cursor: pointer;
+        }
+
+        .device-control-button:hover {
+          background: var(--hover);
+          color: var(--ink);
+        }
+
+        .device-control-button[aria-expanded="true"] {
+          background: var(--selected);
+          color: var(--ink);
+        }
+
+        .device-control-button.warning,
+        .device-help.warning {
+          color: var(--warning);
         }
 
         .device-button.primary:not(:disabled) {
@@ -395,11 +251,11 @@
           display: flex;
           flex-direction: column;
           gap: 10px;
-          background: var(--bg-surface);
-          color: var(--text-primary);
-          border: 1px solid var(--border-default);
-          border-radius: 12px;
-          box-shadow: 0 12px 32px color-mix(in srgb, #000 28%, transparent);
+          background: var(--surface);
+          color: var(--ink);
+          border: 1px solid var(--line-control);
+          border-radius: var(--r-lg);
+          box-shadow: var(--elev-3);
           font-size: 13px;
         }
 
@@ -415,10 +271,10 @@
 
         .device-field input {
           padding: 7px 10px;
-          border-radius: 8px;
-          border: 1px solid var(--border-default);
-          background: var(--surface-1);
-          color: var(--text-primary);
+          border-radius: var(--r-md);
+          border: 1px solid var(--line-control);
+          background: color-mix(in srgb, var(--surface) 88%, var(--canvas));
+          color: var(--ink);
           font: inherit;
         }
 
@@ -428,11 +284,11 @@
 
         .device-help {
           font-size: 12px;
-          color: var(--text-muted);
+          color: var(--ink-faint);
         }
 
         .device-error {
-          color: color-mix(in srgb, #dc2626 80%, var(--text-primary));
+          color: var(--danger);
         }
 
         .device-switch-row {
@@ -449,7 +305,7 @@
           height: 20px;
           margin: 0;
           border-radius: 999px;
-          background: color-mix(in srgb, var(--text-secondary) 30%, transparent);
+          background: color-mix(in srgb, var(--ink-muted) 30%, transparent);
           cursor: pointer;
           transition: background 0.2s ease;
         }
@@ -462,7 +318,7 @@
           width: 16px;
           height: 16px;
           border-radius: 50%;
-          background: #fff;
+          background: var(--surface);
           transition: transform 0.2s ease;
         }
 

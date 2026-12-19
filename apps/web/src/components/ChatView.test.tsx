@@ -24,6 +24,11 @@ import {
 } from "../lib/capabilities";
 
 const { loadMcpAppViewMock, loadMcpAppDataMock, relayMcpAppRequestMock } = vi.hoisted(() => ({ loadMcpAppViewMock: vi.fn(), loadMcpAppDataMock: vi.fn(), relayMcpAppRequestMock: vi.fn() }));
+function clickNewChat(container: HTMLElement) {
+  getByRole(container, "button", { name: "More" }).click();
+  getByRole(container, "menuitem", { name: "New chat" }).click();
+}
+
 vi.mock("../api/mcp-apps", () => ({
   loadMcpAppView: loadMcpAppViewMock,
   loadMcpAppData: loadMcpAppDataMock,
@@ -278,8 +283,8 @@ function renderView() {
 }
 
 async function openAgentSettingsHref(container: HTMLElement): Promise<string | null | undefined> {
-  await waitFor(() => expect(queryByRole(container, "button", { name: "Chat settings" })).not.toBeNull());
-  queryByRole(container, "button", { name: "Chat settings" })!.click();
+  await waitFor(() => expect(queryByRole(container, "button", { name: "More" })).not.toBeNull());
+  queryByRole(container, "button", { name: "More" })!.click();
   await waitFor(() => expect(queryByRole(container, "menuitem", { name: "Extensions and schedules" })).not.toBeNull());
   return queryByRole(container, "menuitem", { name: "Extensions and schedules" })?.getAttribute("href");
 }
@@ -415,13 +420,14 @@ describe("ChatView abort handling", () => {
     expect(queryByRole(settings, "button", { name: /^Fallback model:/ })).toBeNull();
     expect((getByRole(settings, "button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
     getByRole(settings, "switch", { name: "Writing preferences" }).click();
-    getByRole(container, "button", { name: "Start a new chat" }).click();
+    getByRole(container, "button", { name: "More" }).click();
+    getByRole(container, "menuitem", { name: "New chat" }).click();
     expect(startNewChatMock).not.toHaveBeenCalled();
     await waitFor(() => expect(document.activeElement).toBe(getByRole(document.body, "button", { name: "Keep editing" })));
     getByRole(document.body, "button", { name: "Keep editing" }).click();
     expect(startNewChatMock).not.toHaveBeenCalled();
     expect(getByRole(settings, "switch", { name: "Writing preferences" }).getAttribute("aria-checked")).toBe("true");
-    getByRole(container, "button", { name: "Start a new chat" }).click();
+    clickNewChat(container);
     getByRole(getByRole(document.body, "alertdialog", { name: "Discard unsaved changes?" }), "button", { name: "Discard" }).click();
     expect(startNewChatMock).toHaveBeenCalledOnce();
     expect(queryByRole(container, "dialog", { name: "Agent settings" })).toBeNull();
@@ -547,16 +553,13 @@ describe("ChatView abort handling", () => {
     expect(container.querySelector(".agent-avatar-wrap")?.textContent).not.toContain("is working");
   });
 
-  it("shows the header identity on one line: name, @gateway, then the role", async () => {
+  it("shows the linked gateway beside the name and keeps the role in the name tooltip", async () => {
     fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Agent", gateway: "Mac-Studio", role: "Release engineer" });
     const { container } = renderView();
-    await waitFor(() => expect(queryByText(container, "Release engineer")).not.toBeNull());
-    const name = queryAllByText(container, "Agent").find((text) => text.title === "Release engineer")!;
-    const gateway = getByText(container, "@Mac-Studio");
-    const role = getByText(container, "Release engineer");
-    expect(name.compareDocumentPosition(gateway) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(gateway.compareDocumentPosition(role) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(gateway.title).toBe("Runs on Mac-Studio (linked gateway)");
+    const identity = await within(container).findByRole("group", { name: "Agent @Mac-Studio" });
+    expect(within(identity).getByText("Agent").title).toBe("Release engineer");
+    expect(within(identity).getByText("@Mac-Studio").title).toBe("Runs on Mac-Studio (linked gateway)");
+    expect(queryByText(container, "Release engineer")).toBeNull();
   });
 
   it("includes the full gateway in the linked identity's accessible name", async () => {
@@ -608,7 +611,7 @@ describe("ChatView abort handling", () => {
     expect(patch?.body).toBe('{"role":"Draft Companion"}');
     expect(fetchAgentMock).toHaveBeenCalledTimes(detailReads);
     getByRole(settings, "button", { name: "Close agent settings" }).click();
-    getByRole(container, "button", { name: "Start a new chat" }).click();
+    clickNewChat(container);
     expect(queryByRole(document.body, "alertdialog")).toBeNull();
     expect(startNewChatMock).not.toHaveBeenCalled();
     reply(Response.json({ ok: true }));
@@ -794,14 +797,15 @@ describe("ChatView abort handling", () => {
     } finally { dispose(); }
   });
 
-  it("toggles the reply sound from the chat settings menu and follows other tabs", async () => {
+  it("toggles Reply sound from More and follows other tabs", async () => {
     const view = renderView();
-    await waitFor(() => expect(queryByRole(view.container, "button", { name: "Chat settings" })).not.toBeNull());
+    await waitFor(() => expect(queryByRole(view.container, "button", { name: "More" })).not.toBeNull());
     expect(view.container.querySelector(".notification-sound-btn, .status-dot")).toBeNull();
-    queryByRole(view.container, "button", { name: "Chat settings" })!.click();
+    queryByRole(view.container, "button", { name: "More" })!.click();
     const item = () => queryByRole(view.container, "menuitemcheckbox", { name: "Reply sound" });
     await waitFor(() => expect(item()?.getAttribute("aria-checked")).toBe("true"));
-    expect(item()?.getAttribute("title")).toBe("A sound plays when an agent finishes a reply.");
+    fireEvent.pointerOver(getByRole(view.container, "menuitemcheckbox", { name: "Reply sound" }), { pointerType: "mouse" });
+    expect(getByRole(document.body, "tooltip").textContent).toContain("A sound plays when an agent finishes a reply.");
 
     item()!.click();
     expect(localStorage.getItem("mage:notify-sound")).toBe("off");
@@ -1088,8 +1092,8 @@ describe("ChatView abort handling", () => {
 
   it("opens one settings menu with a default-agent picker and the agent settings link, and closes on Escape or outside click", async () => {
     const { container, dispose } = renderView();
-    await waitFor(() => expect(queryByRole(container, "button", { name: "Chat settings" })).not.toBeNull());
-    const button = queryByRole(container, "button", { name: "Chat settings" })!;
+    await waitFor(() => expect(queryByRole(container, "button", { name: "More" })).not.toBeNull());
+    const button = queryByRole(container, "button", { name: "More" })!;
     button.click();
     expect(queryByRole(container, "menu")).not.toBeNull();
     expect(queryByRole(container, "menuitem", { name: "Set as default agent" })).not.toBeNull();
@@ -1106,7 +1110,7 @@ describe("ChatView abort handling", () => {
     routeState.agentId = "pom%40ams";
     fetchAgentMock.mockResolvedValue({ id: "pom@ams", name: "Pom (remote)", gateway: "ams", model: { provider: "openai", model: "gpt-5" }, queueMode: "queue" });
     const { container, dispose } = renderView();
-    await waitFor(() => expect(queryByRole(container, "button", { name: "Chat settings" })).not.toBeNull());
+    await waitFor(() => expect(queryByRole(container, "button", { name: "More" })).not.toBeNull());
     expect(container.textContent).toContain("@ams");
     expect(await openAgentSettingsHref(container)).toBe("/agents/pom%40ams/edit");
     dispose();
@@ -1132,7 +1136,7 @@ describe("ChatView abort handling", () => {
     for (const routeId of ["pom%40ams", "pom@ams"]) {
       routeState.agentId = routeId;
       const { container, dispose } = renderView();
-      await waitFor(() => expect(queryByRole(container, "button", { name: "Chat settings" })).not.toBeNull());
+      await waitFor(() => expect(queryByRole(container, "button", { name: "More" })).not.toBeNull());
       seen.push({
         text: container.textContent?.includes("@ams") ? "marked" : "unmarked",
         href: await openAgentSettingsHref(container),
@@ -1206,7 +1210,7 @@ describe("ChatView abort handling", () => {
       fetchAgentMock.mockResolvedValue({ id: "pom@ams", name: agentName, gateway: "ams", durable, model: { provider: "openai", model: "gpt-5" }, queueMode: "queue" });
       subscribeToSessionMock.mockImplementation((_id, _key, next) => { subscription = next; return Object.assign(() => {}, { send }); });
       const view = renderView();
-      await waitFor(() => expect(queryByRole(view.container, "button", { name: "Chat settings" })).not.toBeNull());
+      await waitFor(() => expect(queryByRole(view.container, "button", { name: "More" })).not.toBeNull());
       await tick(); await tick();
       return view;
     }
@@ -1496,7 +1500,7 @@ describe("ChatView abort handling", () => {
         const view = await renderRemote();
         const keysSubscribed = () => subscribeToSessionMock.mock.calls.map((call) => call[1]);
         expect(keysSubscribed()).toEqual(["main"]);
-        queryByTitle(view.container, "New chat")!.click();
+        clickNewChat(view.container);
         await tick();
         const textarea = view.container.querySelector("textarea") as HTMLTextAreaElement;
         textarea.value = "list the files";
@@ -1534,7 +1538,7 @@ describe("ChatView abort handling", () => {
       it("removes old answer functions when the chat changes", async () => {
         const { container, dispose, callbacks, messageSocketSend } = await sendFirstMessageOfNewChat();
         callbacks().onDeviceApprovalRequest?.(request("a1", "key:fresh-key"), messageSocketSend);
-        queryByTitle(container, "New chat")!.click();
+        clickNewChat(container);
         await tick();
         subscription.onDeviceApprovalRequest?.(request("a1", "key:fresh-key"));
         await waitFor(() => expect(queryByRole(container, "button", { name: "Allow" })).not.toBeNull());
@@ -1786,7 +1790,7 @@ describe("ChatView abort handling", () => {
 
     it("shows no device control and sends no relay request for a local agent", async () => {
       const { container, dispose } = renderView();
-      await waitFor(() => expect(queryByRole(container, "button", { name: "Chat settings" })).not.toBeNull());
+      await waitFor(() => expect(queryByRole(container, "button", { name: "More" })).not.toBeNull());
       await tick(); await tick();
       expect(queryByRole(container, "button", { name: "Device: Ask" })).toBeNull();
       expect(relay.calls).toEqual([]);
@@ -1834,7 +1838,7 @@ describe("ChatView abort handling", () => {
       let finish = () => {};
       streamMessageMock.mockImplementation((_a, _m, _k, onText, onDone) => { finish = () => { onText("Done"); onDone(); }; return () => {}; });
       const view = await renderRemote();
-      queryByRole(view.container, "button", { name: "Start a new chat" })!.click();
+      clickNewChat(view.container);
       await waitFor(() => expect(relay.calls.some((call) => call.url.includes("chat=key%3Afresh-key"))).toBe(true));
       await waitFor(() => expect(queryByRole(view.container, "button", { name: "Device: Ask" })).not.toBeNull());
       queryByRole(view.container, "button", { name: "Device: Ask" })!.click();
@@ -1858,7 +1862,7 @@ describe("ChatView abort handling", () => {
 
     it("shows the card of a new chat for its own chat name and none for the chat that it replaced", async () => {
       const view = await renderRemote();
-      queryByRole(view.container, "button", { name: "Start a new chat" })!.click();
+      clickNewChat(view.container);
       await tick();
       subscription.onDeviceApprovalRequest?.(request("old", "key:main", "device_bash", { command: "old-command" }));
       subscription.onDeviceApprovalRequest?.(request("new", "key:fresh-key", "device_bash", { command: "new-command" }));
@@ -1893,7 +1897,7 @@ describe("ChatView abort handling", () => {
     routeState.agentId = "a%23b%3Fc%40ams";
     fetchAgentMock.mockResolvedValue({ id: "a#b?c@ams", name: "Odd", gateway: "ams", model: { provider: "openai", model: "gpt-5" }, queueMode: "queue" });
     const { container, dispose } = renderView();
-    await waitFor(() => expect(queryByRole(container, "button", { name: "Chat settings" })).not.toBeNull());
+    await waitFor(() => expect(queryByRole(container, "button", { name: "More" })).not.toBeNull());
     const href = (await openAgentSettingsHref(container))!;
     expect(new URL(href, "http://localhost").pathname).toBe("/agents/a%23b%3Fc%40ams/edit");
     dispose();
@@ -1910,7 +1914,7 @@ describe("ChatView abort handling", () => {
     routeState.agentId = "pom";
     fetchAgentMock.mockResolvedValue({ id: "pom", name: "Pom", model: { provider: "openai", model: "gpt-5" }, queueMode: "queue" });
     const { container, dispose } = renderView();
-    await waitFor(() => expect(queryByRole(container, "button", { name: "Chat settings" })).not.toBeNull());
+    await waitFor(() => expect(queryByRole(container, "button", { name: "More" })).not.toBeNull());
     expect(await openAgentSettingsHref(container)).toBe("/agents/pom/edit");
     const input = queryByRole(container, "textbox") as HTMLTextAreaElement;
     input.value = "Hello";
@@ -1926,15 +1930,15 @@ describe("ChatView abort handling", () => {
     routeState.agentId = "pom%40ams";
     fetchAgentMock.mockResolvedValue({ id: "pom@ams", name: "Pom (remote)", gateway: "ams", model: { provider: "openai", model: "gpt-5" }, queueMode: "queue" });
     const { container, dispose } = renderView();
-    await waitFor(() => expect(queryByRole(container, "button", { name: "Chat settings" })).not.toBeNull());
-    queryByRole(container, "button", { name: "Chat settings" })!.click();
+    await waitFor(() => expect(queryByRole(container, "button", { name: "More" })).not.toBeNull());
+    queryByRole(container, "button", { name: "More" })!.click();
     await waitFor(() => expect(queryByRole(container, "menuitem", { name: "Extensions and schedules" })?.getAttribute("href")).toBe("/agents/pom%40ams/edit"));
     dispose();
   });
 
   it("opens the existing default-agent picker from the menu", async () => {
     const { container, dispose } = renderView();
-    queryByRole(container, "button", { name: "Chat settings" })!.click();
+    queryByRole(container, "button", { name: "More" })!.click();
     queryByRole(container, "menuitem", { name: "Set as default agent" })!.click();
     await waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull());
     dispose();
@@ -1944,7 +1948,7 @@ describe("ChatView abort handling", () => {
     fetchMainAgentPreferenceMock.mockResolvedValue({ mainAgentId: "agent-1", accessible: true, pickerDismissedAt: null });
     const { container, dispose } = renderView();
     await tick();
-    queryByRole(container, "button", { name: "Chat settings" })!.click();
+    queryByRole(container, "button", { name: "More" })!.click();
     expect(queryByRole(container, "menuitem", { name: "Set as default agent" })).toBeNull();
     dispose();
   });
@@ -1962,19 +1966,19 @@ describe("ChatView abort handling", () => {
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     const { container, dispose } = renderView();
     await tick();
-    queryByRole(container, "button", { name: "Chat settings" })!.click();
+    queryByRole(container, "button", { name: "More" })!.click();
     await waitFor(() => expect((queryByRole(container, "menuitem", { name: "Share link" }) as HTMLButtonElement)?.disabled).toBe(false));
     queryByRole(container, "menuitem", { name: "Share link" })!.click();
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("http://localhost:3000/shared/shared-token"));
-    queryByRole(container, "button", { name: "Chat settings" })!.click();
+    queryByRole(container, "button", { name: "More" })!.click();
     await waitFor(() => expect((queryByRole(container, "menuitem", { name: "Revoke link" }) as HTMLButtonElement)?.disabled).toBe(false));
     queryByRole(container, "menuitem", { name: "Copy link" })!.click();
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
-    queryByRole(container, "button", { name: "Chat settings" })!.click();
+    queryByRole(container, "button", { name: "More" })!.click();
     await waitFor(() => expect((queryByRole(container, "menuitem", { name: "Revoke link" }) as HTMLButtonElement)?.disabled).toBe(false));
     queryByRole(container, "menuitem", { name: "Revoke link" })!.click();
     await waitFor(() => expect(queryByRole(container, "menu")).toBeNull());
-    queryByRole(container, "button", { name: "Chat settings" })!.click();
+    queryByRole(container, "button", { name: "More" })!.click();
     await waitFor(() => expect(queryByRole(container, "menuitem", { name: "Share link" })).not.toBeNull());
     dispose();
   });
@@ -1993,7 +1997,7 @@ describe("ChatView abort handling", () => {
     document.body.appendChild(toasts);
     const disposeToasts = render(() => <ToastHost />, toasts);
     await tick();
-    queryByRole(container, "button", { name: "Chat settings" })!.click();
+    queryByRole(container, "button", { name: "More" })!.click();
     await waitFor(() => expect((queryByRole(container, "menuitem", { name: "Share link" }) as HTMLButtonElement)?.disabled).toBe(false));
     vi.useFakeTimers();
     try {
@@ -2473,7 +2477,7 @@ describe("ChatView abort handling", () => {
   it("shows the default avatar of an agent with no avatar in both the header and the hero", async () => {
     fetchAgentSuggestionsMock.mockResolvedValue([]);
     const { container, dispose } = renderView();
-    await waitFor(() => expect(queryByRole(container, "button", { name: "Chat settings" })).not.toBeNull());
+    await waitFor(() => expect(queryByRole(container, "button", { name: "More" })).not.toBeNull());
     // The header and the hero each show one image of the same agent.
     await waitFor(() => expect(defaultAvatarSources(container)).toEqual([defaultAvatarUrl("agent-1"), defaultAvatarUrl("agent-1")]));
     dispose();
@@ -3047,13 +3051,19 @@ describe("ChatView abort handling", () => {
   });
 
   it.each([
-    { agentId: "cedar", gateway: undefined, enabled: true, durable: true, shell: true },
-    { agentId: "cedar@desk", gateway: "desk", enabled: true, durable: true, shell: true },
-    { agentId: "cedar@desk", gateway: "desk", enabled: false, durable: true, shell: false },
-    { agentId: "cedar@desk", gateway: "desk", enabled: true, durable: undefined, shell: false },
+    { agentId: "cedar", gateway: undefined, enabled: true, durable: true, shell: true, phone: false },
+    { agentId: "cedar@desk", gateway: "desk", enabled: true, durable: true, shell: true, phone: false },
+    { agentId: "cedar@desk", gateway: "desk", enabled: false, durable: true, shell: false, phone: false },
+    { agentId: "cedar@desk", gateway: "desk", enabled: true, durable: undefined, shell: false, phone: false },
+    { agentId: "cedar@desk", gateway: "desk", enabled: true, durable: true, shell: true, phone: true },
   ])(
-    "shows the expected shell for $agentId (device enabled=$enabled, agent durable=$durable)",
-    async ({ agentId, gateway, enabled, durable, shell }) => {
+    "shows the expected shell for $agentId (device enabled=$enabled, agent durable=$durable, phone=$phone)",
+    async ({ agentId, gateway, enabled, durable, shell, phone }) => {
+      if (phone) {
+        vi.stubGlobal("matchMedia", (query: string) => Object.assign(new EventTarget(), {
+          matches: query === "(max-width: 768px)",
+        }));
+      }
       const account = { multiUser: true, user: { id: `shell-${agentId}-${enabled}-${durable}` } };
       setCapabilitiesForTests(account);
       fetchCapabilitiesMock.mockResolvedValue({ version: 2, extensions: {}, agents: [agentId], ...account });
@@ -3068,6 +3078,7 @@ describe("ChatView abort handling", () => {
         const path = String(input);
         if (path.endsWith("/me/durable-mode")) return Response.json({ enabled });
         if (path.includes("/feed?")) return Response.json(feedWindow([feedMessage(1)]));
+        if (path.endsWith("/memory")) return Response.json({ topics: [], plan: { goals: [], nextSteps: [], updatedAt: null }, gauge: { inputTokens: 0, ceilingTokens: null } });
         if (path.endsWith("/threads")) return Response.json([{ id: "glaze", title: "Glaze", closed: false, generation: 1, lastActivityAt: 2 }]);
         if (path.endsWith("/relay/device-links")) return Response.json([{ name: "desk", connected: true }]);
         if (path.includes("/relay/device-settings?")) return Response.json({ workspaceFolder: null, full: false, mode: "ask" });
@@ -3079,8 +3090,29 @@ describe("ChatView abort handling", () => {
         await waitFor(() => expect(queryByText(container, shell ? "Orchard request 1" : "Legacy transcript.")).not.toBeNull());
         if (shell) await waitFor(() => expect(queryByRole(container, "tab", { name: /^Glaze/ })).not.toBeNull());
         expect(!!queryByRole(container, "tab", { name: "Main" })).toBe(shell);
-        expect(!!queryByRole(container, "button", { name: "Memory" })).toBe(shell);
-        expect(!!queryByTitle(container, "New chat")).toBe(!shell);
+        expect(!!queryByRole(container, "button", { name: "Memory" })).toBe(shell && !phone);
+        const more = getByRole(container, "button", { name: "More" });
+        more.click();
+        expect(!!queryByRole(container, "menuitem", { name: "New chat" })).toBe(!shell);
+        more.click();
+        if (phone) {
+          expect(queryByRole(container, "button", { name: "Agent settings" })).toBeNull();
+          expect(queryByRole(container, "button", { name: "Device: Ask" })).toBeNull();
+          more.click();
+          const device = await within(getByRole(container, "menu")).findByRole("button", { name: "Device: Ask" });
+          device.click();
+          expect(getByRole(container, "group", { name: "Device access" })).toBeTruthy();
+          fireEvent.keyDown(device, { key: "Escape" });
+          more.click();
+          getByRole(container, "menuitemcheckbox", { name: "Memory" }).click();
+          expect(getByRole(container, "region", { name: "What Cedar remembers" })).toBeTruthy();
+          getByRole(container, "button", { name: "Close Memory" }).click();
+          expect(queryByRole(container, "region", { name: "What Cedar remembers" })).toBeNull();
+          more.click();
+          getByRole(container, "menuitem", { name: "Agent settings" }).click();
+          getByRole(container, "button", { name: "Close agent settings" }).click();
+          expect(document.activeElement).toBe(more);
+        }
         if (shell) {
           expect(fetchMock).toHaveBeenCalledWith(`/api/agents/${encodeURIComponent(agentId)}/feed?limit=50`, expect.anything());
         } else {
@@ -3829,7 +3861,7 @@ describe("ChatView abort handling", () => {
     const error = "Unsupported file type: sample.exe";
     expect(queryByText(container, error)).not.toBeNull();
 
-    fireEvent.click(getByRole(container, "button", { name: "Start a new chat" }));
+    clickNewChat(container);
     expect(navigateMock).toHaveBeenCalledWith("/chat/agent-1");
     expect(queryByText(container, error)).toBeNull();
   });
@@ -8498,7 +8530,7 @@ describe("ChatView abort handling", () => {
       const panelFrame = await expandApp(container, container.querySelector("iframe")!);
       onDone();
       await tick();
-      if (action === "new chat") queryByRole(container, "button", { name: "Start a new chat" })!.click();
+      if (action === "new chat") clickNewChat(container);
       else {
         routeState.session = "other-session";
         setRouteVersion((version) => version + 1);
@@ -8797,7 +8829,7 @@ describe("ChatView abort handling", () => {
     onText("Prior conversation");
     onDone();
     await tick();
-    queryByRole(container, "button", { name: "Start a new chat" })!.click();
+    clickNewChat(container);
     await tick();
     const input = queryByRole(container, "textbox") as HTMLTextAreaElement;
     input.value = "Draw in the fresh chat";
@@ -9289,7 +9321,7 @@ describe("ChatView stale-thinking reconciliation", () => {
   });
 });
 
-describe("ChatView project chip", () => {
+describe("ChatView project navigation", () => {
   beforeEach(() => {
     delegateEvents(["click", "input", "keydown"]);
     Element.prototype.scrollIntoView = vi.fn();
@@ -9328,7 +9360,7 @@ describe("ChatView project chip", () => {
     resetCapabilitiesForTests();
   });
 
-  it("renders project chip with project name when ?project= is present and links to /p/:id", async () => {
+  it("links to the project from More and from the back arrow", async () => {
     routeState.project = "project-123";
     fetchChatProjectMock.mockResolvedValue({
       id: "project-123",
@@ -9341,12 +9373,10 @@ describe("ChatView project chip", () => {
     await tick();
     await tick();
 
-    const chip = container.querySelector(".chat-project-chip");
-    expect(chip).toBeTruthy();
-    expect(chip?.textContent?.trim()).toContain("My Project");
-    expect(chip?.getAttribute("href")).toBe("/p/project-123");
-    expect(fetchChatProjectMock).toHaveBeenCalledWith("project-123");
-    expect(container.querySelector(".back-btn")?.getAttribute("href")).toBe("/p/project-123");
+    expect(queryByRole(container, "link", { name: "My Project" })).toBeNull();
+    getByRole(container, "button", { name: "More" }).click();
+    expect(getByRole(container, "menuitem", { name: "My Project" }).getAttribute("href")).toBe("/p/project-123");
+    expect(getByRole(container, "link", { name: "Back to project" }).getAttribute("href")).toBe("/p/project-123");
 
     routeState.project = undefined;
     dispose();
@@ -9356,7 +9386,7 @@ describe("ChatView project chip", () => {
     const { container, dispose } = renderView();
     await tick();
 
-    expect(container.querySelector(".back-btn")?.getAttribute("href")).toBe("/agents");
+    expect(getByRole(container, "link", { name: "Go back" }).getAttribute("href")).toBe("/agents");
     dispose();
   });
 });

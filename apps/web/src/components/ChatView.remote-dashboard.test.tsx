@@ -136,41 +136,30 @@ describe("captured dashboard in a chat", () => {
 });
 
 describe("remote dashboard in a chat", () => {
-  it("offers secondary controls in the narrow chat toolbar", async () => {
+  it("moves linked device access between More and the toolbar as the viewport changes", async () => {
     history.replaceState({}, "", "/chat/pom%40ams");
     setCapabilitiesForTests({ multiUser: false, extensions: { projects: true } });
     api.fetchAgent.mockResolvedValue({ id: "pom@ams", name: "Pom", gateway: "ams", authMode: "oauth" });
-    // Other components observe elements too. Only the observer of the toolbar in the shell gets the width.
-    const observed: Array<{ target: Element; callback: ResizeObserverCallback }> = [];
-    vi.stubGlobal("ResizeObserver", class {
-      constructor(private callback: ResizeObserverCallback) {}
-      observe(target: Element) { observed.push({ target, callback: this.callback }); }
-      disconnect() {}
-    });
+    const phone = Object.assign(new EventTarget(), { matches: true });
+    vi.stubGlobal("matchMedia", (query: string) => query === "(max-width: 768px)"
+      ? phone
+      : Object.assign(new EventTarget(), { matches: false }));
     mountChat();
-    await waitFor(() => expect(getByRole(root, "button", { name: /^Device:/ })).toBeTruthy());
-    const setWidth = (width: number) => {
-      const toolbar = observed.find(({ target }) => target.matches(".shell-toolbar .chat-toolbar"));
-      expect(toolbar).toBeTruthy();
-      toolbar!.callback([{ target: toolbar!.target, contentRect: { width } } as ResizeObserverEntry], {} as ResizeObserver);
-    };
-    setWidth(330);
-    const more = getByRole(root, "button", { name: "More chat controls", expanded: false });
-    expect(queryByRole(root, "combobox", { name: "Thinking level" })).toBeNull();
-    expect(queryByRole(root, "link", { name: "Open taskboard" })).toBeNull();
+    const more = await waitFor(() => getByRole(root, "button", { name: "More", expanded: false }));
     expect(queryByRole(root, "button", { name: /^Device:/ })).toBeNull();
     more.click();
-    expect(queryByRole(root, "link", { name: "Open taskboard" })).toBeNull();
-    expect(queryByRole(root, "combobox", { name: "Thinking level" })).toBeNull();
-    const device = getByRole(root, "button", { name: /^Device:/ });
+    const device = getByRole(getByRole(root, "menu"), "button", { name: /^Device:/ });
     device.click();
     expect(getByRole(root, "group", { name: "Device access" })).toBeTruthy();
     device.focus();
     fireEvent.keyDown(device, { key: "Escape" });
     expect(document.activeElement).toBe(more);
     expect(queryByRole(root, "button", { name: /^Device:/ })).toBeNull();
-    setWidth(1024);
-    expect(queryByRole(root, "button", { name: "More chat controls" })).toBeNull();
+    more.click();
+    expect(queryByRole(root, "group", { name: "Device access" })).toBeNull();
+    more.click();
+    phone.matches = false;
+    phone.dispatchEvent(new Event("change"));
     expect(getByRole(root, "button", { name: /^Device:/ })).toBeTruthy();
   });
 

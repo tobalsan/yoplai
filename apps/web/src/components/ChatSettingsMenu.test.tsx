@@ -47,7 +47,7 @@ it.each([
   const sidebar = getByRole(container, "complementary");
   const transcript = getByRole(container, "main");
   const composer = getByRole(container, "textbox");
-  const cog = getByRole(container, "button", { name: "Chat settings" });
+  const cog = getByRole(container, "button", { name: "More" });
   for (let opening = 0; opening < 2; opening++) {
     cog.click();
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -72,7 +72,7 @@ it("keeps the originating chat in router state when opening agent settings", asy
     <Route path="/chat/:agentId" component={() => <ChatSettingsMenu agentId="assistant" settingsAgentId="assistant" sessionId="saved-session" onPick={() => {}} />} />
     <Route path="/agents/:agentId/edit" component={SettingsDestination} />
   </Router>, container);
-  getByRole(container, "button", { name: "Chat settings" }).click();
+  getByRole(container, "button", { name: "More" }).click();
   getByRole(container, "menuitem", { name: "Extensions and schedules" }).click();
   await vi.waitFor(() => expect(getByRole(container, "link", { name: "Back" }).getAttribute("href")).toBe("/chat/assistant?session=saved-session"));
 });
@@ -88,7 +88,7 @@ it("opens the menu without hiding the chat while its default preference is pendi
     </Suspense>} />
   </Router>, container);
   const transcript = getByRole(container, "main");
-  getByRole(container, "button", { name: "Chat settings" }).click();
+  getByRole(container, "button", { name: "More" }).click();
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(queryByText(container, "App boot splash")).toBeNull();
   expect(getByRole(container, "main")).toBe(transcript);
@@ -96,9 +96,9 @@ it("opens the menu without hiding the chat while its default preference is pendi
 });
 
 it.each([
-  { mainAgentId: "other", accessible: true, expected: ["Extensions and schedules", "Set as default agent", "Share link"] },
-  { mainAgentId: "assistant", accessible: true, expected: ["Extensions and schedules", "Share link"] },
-  { mainAgentId: "assistant", accessible: false, expected: ["Extensions and schedules", "Set as default agent", "Share link"] },
+  { mainAgentId: "other", accessible: true, expected: ["Set as default agent", "Share link", "Extensions and schedules"] },
+  { mainAgentId: "assistant", accessible: true, expected: ["Share link", "Extensions and schedules"] },
+  { mainAgentId: "assistant", accessible: false, expected: ["Set as default agent", "Share link", "Extensions and schedules"] },
 ])("orders actions and hides only a known accessible default ($mainAgentId, $accessible)", async ({ mainAgentId, accessible, expected }) => {
   setCapabilitiesForTests({ multiUser: true });
   vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request) => new Response(JSON.stringify(
@@ -109,7 +109,7 @@ it.each([
   dispose = render(() => <Router>
     <Route path="/chat/:agentId" component={() => <ChatSettingsMenu agentId="assistant" settingsAgentId="assistant" sessionId="saved-session" onPick={() => {}} />} />
   </Router>, container);
-  getByRole(container, "button", { name: "Chat settings" }).click();
+  getByRole(container, "button", { name: "More" }).click();
   await vi.waitFor(() => expect((getByRole(container, "menuitem", { name: "Share link" }) as HTMLButtonElement).disabled).toBe(false));
   expect(getAllByRole(container, "menuitem").map((item) => item.textContent)).toEqual(expected);
 });
@@ -123,9 +123,9 @@ it.each(["pending", "failed", "project"])("keeps the default action available un
     <Route path="/chat/:agentId" component={() => <ChatSettingsMenu agentId="assistant" settingsAgentId="assistant" projectId={state === "project" ? "project-one" : undefined} onPick={() => {}} />} />
   </Router>, container);
   if (state !== "project") await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
-  getByRole(container, "button", { name: "Chat settings" }).click();
+  getByRole(container, "button", { name: "More" }).click();
   expect(getAllByRole(container, "menuitem").map((item) => item.textContent)).toEqual(
-    state === "project" ? ["Extensions and schedules"] : ["Extensions and schedules", "Set as default agent"]
+    state === "project" ? ["Extensions and schedules"] : ["Set as default agent", "Extensions and schedules"]
   );
 });
 
@@ -139,25 +139,25 @@ it("keeps Arrow, Home, End, Escape and Tab navigation working in the regrouped m
   dispose = render(() => <Router>
     <Route path="/chat/:agentId" component={() => <ChatSettingsMenu agentId="assistant" settingsAgentId="assistant" sessionId="saved-session" onPick={() => {}} />} />
   </Router>, container);
-  const cog = getByRole(container, "button", { name: "Chat settings" });
+  const cog = getByRole(container, "button", { name: "More" });
   fireEvent.keyDown(cog, { key: "ArrowDown" });
   await vi.waitFor(() => expect((getByRole(container, "menuitem", { name: "Share link" }) as HTMLButtonElement).disabled).toBe(false));
   const settings = getByRole(container, "menuitem", { name: "Extensions and schedules" });
   const defaultAgent = getByRole(container, "menuitem", { name: "Set as default agent" });
   const share = getByRole(container, "menuitem", { name: "Share link" });
   const sound = getByRole(container, "menuitemcheckbox", { name: "Reply sound" });
-  expect(document.activeElement).toBe(settings);
-  fireEvent.keyDown(settings, { key: "ArrowDown" });
   expect(document.activeElement).toBe(defaultAgent);
-  fireEvent.keyDown(defaultAgent, { key: "End" });
-  expect(document.activeElement).toBe(sound);
-  fireEvent.keyDown(sound, { key: "ArrowUp" });
+  fireEvent.keyDown(defaultAgent, { key: "ArrowDown" });
   expect(document.activeElement).toBe(share);
-  fireEvent.keyDown(share, { key: "Home" });
+  fireEvent.keyDown(share, { key: "End" });
   expect(document.activeElement).toBe(settings);
   fireEvent.keyDown(settings, { key: "ArrowUp" });
   expect(document.activeElement).toBe(sound);
-  fireEvent.keyDown(sound, { key: "Escape" });
+  fireEvent.keyDown(sound, { key: "Home" });
+  expect(document.activeElement).toBe(defaultAgent);
+  fireEvent.keyDown(defaultAgent, { key: "ArrowUp" });
+  expect(document.activeElement).toBe(settings);
+  fireEvent.keyDown(settings, { key: "Escape" });
   expect(cog.getAttribute("aria-expanded")).toBe("false");
   expect(document.activeElement).toBe(cog);
   fireEvent.keyDown(cog, { key: "ArrowDown" });
@@ -172,10 +172,10 @@ it("toggles the reply sound from the menu and reaches it by keyboard", async () 
   dispose = render(() => <Router>
     <Route path="/chat/:agentId" component={() => <ChatSettingsMenu agentId="assistant" settingsAgentId="assistant" onPick={() => {}} />} />
   </Router>, container);
-  const cog = await vi.waitFor(() => getByRole(container, "button", { name: "Chat settings" }));
+  const cog = await vi.waitFor(() => getByRole(container, "button", { name: "More" }));
   fireEvent.keyDown(cog, { key: "ArrowDown" });
   const item = () => getByRole(container, "menuitemcheckbox", { name: "Reply sound" });
-  fireEvent.keyDown(getByRole(container, "menu"), { key: "End" });
+  fireEvent.keyDown(getByRole(container, "menu"), { key: "ArrowDown" });
   expect(document.activeElement).toBe(item());
   expect(item().getAttribute("aria-checked")).toBe("true");
   item().click();
