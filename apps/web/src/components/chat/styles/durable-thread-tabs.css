@@ -268,7 +268,7 @@
   align-items: center;
   gap: 6px;
   min-height: 40px;
-  padding: 0 9px 0 10px;
+  padding: 0 6px;
   border: 0;
   background: transparent;
   color: var(--ink-muted);
@@ -282,7 +282,6 @@
 }
 
 .durable-thread-trigger .lucide {
-  width: 9px; height: 9px;
   transition: transform 160ms var(--ease-out);
 }
 .durable-thread-trigger:hover,

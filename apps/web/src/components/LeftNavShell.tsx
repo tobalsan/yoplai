@@ -4,6 +4,7 @@ import type { Accessor, Component, JSX } from "solid-js";
 import { PageToolbarSlot } from "./PageToolbar";
 import { Dynamic } from "solid-js/web";
 import { NavRail } from "./NavRail";
+import { Icon } from "./ui/Icon";
 import { sectionSidebars, type SectionSidebarProps } from "./SectionSidebars";
 import { SidebarCurrentSection } from "./SidebarLayout";
 import { sectionForPath, sectionHome, type SectionId } from "../lib/sections";
@@ -273,10 +274,7 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
             aria-expanded={!sidebarCollapsed()}
             title={sidebarCollapsed() ? "Expand sidebar" : "Collapse sidebar"}
           >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
-              <rect x="3" y="4" width="18" height="16" rx="3" />
-              <path d="M9 4v16" />
-            </svg>
+            <Icon name="panel-left" aria-hidden="true" />
           </button>
         </Show>
         <div class="shell-toolbar-content">
@@ -359,8 +357,8 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
           min-height: 48px;
           flex: none;
           padding: 0 10px 0 5px;
-          background: var(--bg-base);
-          box-shadow: inset 0 -1px var(--border-default);
+          background: var(--canvas);
+          box-shadow: inset 0 -1px var(--line-control);
         }
         .desktop-window .shell-toolbar {
           padding-inline-start: var(--desktop-buttons-width);
@@ -375,16 +373,16 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
           border: 0;
           border-radius: 8px;
           background: transparent;
-          color: var(--text-secondary);
+          color: var(--ink-muted);
           cursor: pointer;
         }
         .sidebar-toggle:hover:not(:disabled),
         .sidebar-toggle:active:not(:disabled) {
-          background: var(--bg-raised);
-          color: var(--text-primary);
+          background: var(--hover);
+          color: var(--ink);
         }
         .sidebar-toggle:focus-visible {
-          outline: 2px solid var(--text-secondary);
+          outline: 2px solid var(--ink-muted);
           outline-offset: -2px;
         }
         .sidebar-toggle:disabled {
@@ -405,8 +403,8 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
           flex: none;
           padding: 2px 5px;
           border-radius: 4px;
-          background: color-mix(in srgb, #f59e0b 22%, var(--bg-base));
-          color: var(--text-primary);
+          background: var(--warning-wash);
+          color: var(--ink);
           font-size: 10px;
           font-weight: 700;
         }
@@ -438,7 +436,7 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
           /* Keep the collapsed width at zero so closing never animates space back into the page. */
           min-width: var(--agent-sidebar-width);
           overflow: visible;
-          background: var(--bg-surface);
+          background: var(--surface);
           box-shadow: 8px 0 24px rgb(0 0 0 / 12%), 1px 0 0 rgb(0 0 0 / 4%);
           transition: none;
         }
@@ -463,7 +461,7 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
           transition: scrollbar-color 300ms ease;
         }
         .left-nav-main.scrolling {
-          scrollbar-color: var(--border-default) transparent;
+          scrollbar-color: var(--line-control) transparent;
         }
         /* scrollbar-color inherits; scrollers inside the page keep their own. */
         :where(.left-nav-main > *) { scrollbar-color: auto; }
@@ -495,7 +493,7 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
         }
         .page-loading {
           margin: 16px;
-          color: var(--text-secondary);
+          color: var(--ink-muted);
         }
         .sidebar-scrim {
           position: absolute;
@@ -511,7 +509,7 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
             inset: 0 auto 0 0;
             z-index: 40;
             width: calc(56px + var(--agent-sidebar-width));
-            box-shadow: 12px 0 24px var(--shadow-md);
+            box-shadow: 12px 0 24px color-mix(in srgb, var(--scrim) 50%, transparent);
             transition: transform 200ms ease-out, visibility 200ms;
           }
           .left-nav-drawer.drawer-rail-only { width: 56px; }

@@ -21,7 +21,7 @@ import "./NavRail.css";
 
 const destinations: { label: string; icon: IconName; section: SectionId; enabled?: () => boolean }[] = [
   { label: "Orchestrator", icon: "workflow", section: "orchestrator", enabled: () => isExtensionEnabled("orchestrator") },
-  { label: "Agents", icon: "contact-round", section: "agents" },
+  { label: "Agents", icon: "contact", section: "agents" },
   { label: "Skills", icon: "book-open", section: "skills" },
   { label: "Dashboards", icon: "chart-line", section: "dashboards" },
 ];
