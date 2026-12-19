@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetCapabilitiesForTests, setCapabilitiesForTests } from "../lib/capabilities";
-import { getByRole, queryByRole } from "@testing-library/dom";
+import { getByRole, queryByRole, waitFor } from "@testing-library/dom";
 import { render } from "solid-js/web";
 import type { JSX } from "solid-js";
 import { OAuthConnectCard } from "./OAuthConnectCard";
@@ -13,7 +13,7 @@ vi.mock("../auth/client", () => ({
 }));
 
 // The page owns the requester and hands it to the card.
-function Card(props: { agentId: string; provider: string; label: string; gateway?: string; children?: JSX.Element }) {
+function Card(props: { agentId: string; provider: string; label: string; gateway?: string; popup?: boolean; children?: JSX.Element }) {
   const requester = useRequester(() => props.gateway);
   return <OAuthConnectCard {...props} requester={requester} />;
 }
@@ -126,4 +126,18 @@ describe("OAuthConnectCard scope", () => {
     expect(document.body.textContent).toContain("An admin must connect it");
     expect(document.querySelector(".oauth-btn")).toBeNull();
   });
+});
+
+it("opens local popup mode without a returnTo and leaves the current page in place", async () => {
+  setCapabilitiesForTests({ multiUser: false });
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ connected: false, provider: "google" })));
+  const assign = vi.fn();
+  vi.stubGlobal("location", { origin: "http://localhost", href: "http://localhost/chat", pathname: "/chat", search: "", hash: "", assign });
+  const popup = { location: { href: "" }, closed: false, close: vi.fn() };
+  vi.spyOn(window, "open").mockImplementation(() => popup as unknown as Window);
+  dispose = render(() => <Card agentId="probe" provider="google" label="Google" popup />, document.body);
+  await flush();
+  getByRole(document.body, "button", { name: "Connect Google" }).click();
+  await waitFor(() => expect(popup.location.href).toBe("http://localhost/api/oauth/google/authorize?agent=probe&scope=team"));
+  expect(assign).not.toHaveBeenCalled();
 });

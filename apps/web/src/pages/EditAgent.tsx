@@ -3,7 +3,6 @@ import { missingChannelSettings } from "../lib/auto-form-schema";
 import { releaseCatalogChanged } from "../api/release-catalog";
 import { decodeRouteParam } from "../lib/path";
 import {
-  createComputed,
   createMemo,
   createResource,
   createEffect,
@@ -21,8 +20,6 @@ import { useAgentTarget } from "../lib/agent-target";
 import { RequesterFailure } from "../lib/page-visit";
 import { isSingleUser, useRequester } from "../lib/requester";
 import { createResourceKey } from "../lib/resource-key";
-import { createOAuthPopupFlow, type OAuthVerdict } from "../lib/oauth-popup-flow";
-import { fetchMcpStatus, type McpServerStatus } from "../api/connections";
 import { fetchAgentDashboards, fetchAgents } from "../api";
 import type { AgentDashboard } from "../api/agents";
 import {
@@ -38,15 +35,12 @@ import {
   type AgentFork,
   type Team,
 } from "../api/teams";
-import { ToastNotification, type ToastVariant } from "../components/ui/Toast";
 import { SchedulesPanel } from "./SchedulesPanel";
 import { AgentConnectionsPanel } from "../components/AgentConnectionsPanel";
 import { McpExtensionCard, MCP_EXTENSION_STYLES } from "../components/McpExtensionCard";
-import { OAuthClientRequiredError, fetchMcpOAuthStatus, type McpOAuthStatus } from "../api/mcp-oauth-client";
-import { McpOAuthStep, MCP_OAUTH_APP_STYLES } from "../components/McpOAuthApp";
-import { addMcpServer, mcpDisplayName, fetchMcpServer, fetchMcpServersFast, type McpScope, type McpServer } from "../api/mcp-servers";
+import { AddCustomExtension } from "../components/AddCustomExtension";
+import { mcpDisplayName, fetchMcpServer, fetchMcpServersFast, type McpServer } from "../api/mcp-servers";
 import { onOAuthReturn } from "../lib/oauth-popup";
-import { readOAuthResult } from "../lib/oauth-return";
 import { claimDashboard } from "../api/dashboards";
 import { DashboardListActions, DashboardListRow, dashboardOpenHref, ownershipLabel } from "../components/DashboardListRow";
 import { DashboardAccessDialog } from "../components/DashboardAccessDialog";
@@ -54,8 +48,6 @@ import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 import { teamRemovalWarning } from "../lib/team-removal";
 import { usePrivateItemsVisibility, visibleDashboards } from "../lib/private-items";
 import { AgentAvatarFill } from "../components/AgentAvatarFill";
-
-const DUPLICATE_MCP_MESSAGE = "This MCP server has already been added.";
 
 function dashboardSections(dashboards: AgentDashboard[]) {
   const bySlug = new Map(dashboards.map((dashboard) => [dashboard.slug, dashboard]));
@@ -354,305 +346,8 @@ export function EditAgent() {
     }
   };
   const [addOpen, setAddOpen] = createSignal(false);
-  const [mcpUrl, setMcpUrl] = createSignal("");
-  const [mcpScope, setMcpScope] = createSignal<McpScope>("personal");
-  const [mcpError, setMcpError] = createSignal<string>();
-  const oauthResult = readOAuthResult();
-  const [mcpAddedToast, setMcpAddedToast] = createSignal<{ message: string; variant: ToastVariant } | undefined>(oauthResult
-    ? { message: oauthResult.status === "connected" ? "Connected" : oauthResult.error ?? "Connection failed.", variant: oauthResult.status === "connected" ? "success" : "error" }
-    : undefined);
-  const [mcpBusy, setMcpBusy] = createSignal(false);
-  // After an uncertain add error the list read failed too. Another add stays off until a read works.
-  const [mcpListUnknown, setMcpListUnknown] = createSignal(false);
-  // The identity of the add dialog: gateway and runnable agent. Each change starts a new generation, so a late
-  // answer of an older add changes no dialog, toast, or list, and refreshes no other target.
-  const addIdentity = createMemo(() => { const id = contextReady() ? dashboardAgentId() : undefined; return id === undefined ? undefined : gatewayKey(gateway(), id); });
-  let addGeneration = 0;
-  createComputed(() => {
-    void addIdentity();
-    addGeneration++;
-    setMcpBusy(false);
-    setMcpListUnknown(false);
-    setMcpError(undefined);
-    setAddOpen(false);
-    setMcpUrl("");
-  });
-  // Wait for the gateway context. Before it loads, the local requester would force the team scope.
-  createEffect(() => {
-    if (contextReady() && !requester().user) setMcpScope("team");
-  });
-  createEffect(() => {
-    onCleanup(onOAuthReturn(refreshMcpStatus, { extension: "mcp" }));
-  });
-
-  const addFlow = createOAuthPopupFlow();
-  // A new agent or gateway ends the sign-in of the old one.
-  createEffect(() => {
-    void dashboardAgentId();
-    void gateway();
-    addFlow.cancel();
-  });
-  const addFlowBusy = () => addFlow.state().phase === "preparing" || addFlow.state().phase === "waiting";
-  const addFlowFailure = () => {
-    const current = addFlow.state();
-    // A failed add already shows its own error in the dialog, and so does the OAuth app step.
-    return current.phase === "failed" && current.reason !== "start_failed" && !oauthStep() ? current.message : undefined;
-  };
-
-  // A server without dynamic client registration: the dialog asks for the OAuth app of the user.
-  type OAuthStepState = { displayName: string; iconUrl?: string; url: string; redirectUri: string };
-  const [oauthStep, setOauthStep] = createSignal<OAuthStepState>();
-  const [oauthClientId, setOauthClientId] = createSignal("");
-  const [oauthSecret, setOauthSecret] = createSignal("");
-  let oauthAppUrl: string | undefined;
-  let clientInput: HTMLInputElement | undefined;
-  let copyButton: HTMLButtonElement | undefined;
-  // The typed app lives only while the dialog is open.
-  createComputed(() => {
-    if (addOpen()) return;
-    setOauthStep(undefined);
-    setOauthClientId("");
-    setOauthSecret("");
-    oauthAppUrl = undefined;
-  });
-  const oauthFailure = () => {
-    const current = addFlow.state();
-    return current.phase === "failed" ? current : undefined;
-  };
-  const oauthFieldError = (kind: "client" | "redirect") => {
-    const failure = oauthFailure();
-    return failure?.reason === "attempt_failed" && failure.detail === kind;
-  };
-  const oauthMessage = () => {
-    const failure = oauthFailure();
-    if (!failure) return undefined;
-    if (failure.reason !== "attempt_failed") return failure.message;
-    return failure.detail === "client" || failure.detail === "redirect" ? undefined : "Sign-in failed. Check the client ID, secret and redirect URL, then try again.";
-  };
-  createEffect(() => {
-    const failure = oauthFailure();
-    if (failure?.reason !== "attempt_failed") return;
-    queueMicrotask(() => (failure.detail === "client" ? clientInput : failure.detail === "redirect" ? copyButton : undefined)?.focus());
-  });
-
-  // One add attempt has its own record. It ends on Cancel, on replacement by a newer attempt, on a new target,
-  // and when the page closes. Every effect of the attempt checks the record first. A cancelled fetch or popup
-  // does not prove that the server stopped, so a cancelled submitted add needs a list read before another add.
-  type AddAttempt = { gen: number; key: string; submitted: boolean; state: "pending" | "added" | "failed" };
-  let activeAttempt: AddAttempt | undefined;
-  const attemptLive = (attempt: AddAttempt) => activeAttempt === attempt && attempt.gen === addGeneration && addIdentity() === attempt.key;
-  const targetLive = (attempt: AddAttempt) => attempt.gen === addGeneration && addIdentity() === attempt.key;
-  // The busy state belongs to the newest attempt. An older attempt never frees it.
-  const release = (attempt: AddAttempt) => { if (targetLive(attempt) && (activeAttempt === attempt || activeAttempt === undefined)) setMcpBusy(false); };
-
-  // Reads the list of the exact target again and keeps another add off while the state is unknown.
-  const settleList = async (live: () => boolean) => {
-    if (!live()) return;
-    try { await refetchMcpServers(); } catch { /* The error state of the resource tells the result. */ }
-    if (live()) setMcpListUnknown(Boolean(mcpServers.error));
-  };
-  const retryListRead = async () => {
-    const mine = addGeneration;
-    const key = addIdentity();
-    setMcpBusy(true);
-    const live = () => addGeneration === mine && addIdentity() === key;
-    await settleList(live);
-    if (live()) setMcpBusy(false);
-  };
-
-  /** Ends the active attempt. A submitted add that has no answer yet is uncertain, so the list of its target is read first. */
-  const endAttempt = (recover: boolean) => {
-    const attempt = activeAttempt;
-    if (!attempt) return;
-    activeAttempt = undefined;
-    addFlow.cancel();
-    if (!targetLive(attempt)) return;
-    if (attempt.state !== "pending") return;
-    if (recover && attempt.submitted) {
-      void settleList(() => targetLive(attempt)).then(() => { if (targetLive(attempt) && activeAttempt === undefined) setMcpBusy(false); });
-    } else if (!attempt.submitted) {
-      setMcpBusy(false);
-    }
-  };
-  const cancelAdd = () => endAttempt(true);
-  /** The answer of an ended attempt changes no dialog. The add may still have changed the server, so the list of its target is read again. */
-  const lateAnswer = (attempt: AddAttempt) => {
-    if (targetLive(attempt)) void settleList(() => targetLive(attempt));
-  };
-  onCleanup(() => { addGeneration++; activeAttempt = undefined; });
-
-  /**
-   * Remote add. The click opens the popup first. The add result can already hold the
-   * authorization URL, and the page opens it directly: no second grant starts.
-   */
-  const addRemoteExtension = (attempt: AddAttempt, targetId: string, host: string, href: string, run: { onAdded: (result: Awaited<ReturnType<typeof addMcpServer>>) => void; onFailed: (cause: unknown) => void; done: () => Promise<void> }) => {
-    const scope = mcpScope();
-    let addedName: string | undefined;
-    let firstRead = true;
-    const stateOf = (statuses: McpServerStatus[]) => statuses.find((item) => item.name === addedName)?.state;
-    void addFlow.begin<McpServerStatus[]>({
-      // The server does not exist before the add, so the first snapshot is empty and needs no request.
-      read: async (signal) => {
-        if (firstRead) { firstRead = false; return []; }
-        return fetchMcpStatus(targetId, scope, host, signal);
-      },
-      start: async () => {
-        attempt.submitted = true;
-        try {
-          const result = await addMcpServer(targetId, href, scope, undefined, host);
-          if (!attemptLive(attempt)) { lateAnswer(attempt); return undefined; }
-          addedName = result.server.name;
-          run.onAdded(result);
-          return result.authorizationUrl;
-        } catch (cause) {
-          if (!attemptLive(attempt)) lateAnswer(attempt);
-          run.onFailed(cause);
-          throw cause;
-        }
-      },
-      // The add call can run longer than the default deadline: the remote discovers the server first.
-      startTimeoutMs: 50_000,
-      verdict: (_before, now): OAuthVerdict => (stateOf(now) === "connected" ? "connected" : "pending"),
-      canProve: () => true,
-      onConnected: async () => {
-        if (!attemptLive(attempt)) return;
-        await refetchMcpServers();
-        if (attemptLive(attempt) && addedName) void checkServer(addedName, true);
-      },
-    }).then(run.done);
-  };
-
-  /** Sign in with the OAuth app the user typed. Nothing is saved before the sign-in succeeds. */
-  const connectOAuthApp = (event: SubmitEvent) => {
-    event.preventDefault();
-    const step = oauthStep();
-    const targetId = dashboardAgentId();
-    const key = addIdentity();
-    const clientId = oauthClientId().trim();
-    if (!step || addFlowBusy() || mcpListUnknown() || !targetId || !key || clientId === "") return;
-    if (activeAttempt) { activeAttempt = undefined; addFlow.cancel(); }
-    const attempt: AddAttempt = { gen: addGeneration, key, submitted: false, state: "pending" };
-    activeAttempt = attempt;
-    setMcpBusy(true);
-    setMcpError(undefined);
-    const scope = mcpScope();
-    const host = gateway();
-    const secret = oauthSecret();
-    const wanted = normalizeMcpServerUrl(step.url);
-    const sameServer = (url: string) => normalizeMcpServerUrl(url) === wanted;
-    const failureAt = (status: McpOAuthStatus) => status.failedAttempts.find((item) => sameServer(item.url));
-    let addedName: string | undefined;
-    void addFlow.begin<McpOAuthStatus>({
-      read: (signal) => fetchMcpOAuthStatus(targetId, scope, host, signal),
-      start: async () => {
-        attempt.submitted = true;
-        try {
-          const result = await addMcpServer(targetId, step.url, scope, undefined, host, { clientId, ...(secret === "" ? {} : { clientSecret: secret }) });
-          if (!attemptLive(attempt)) { lateAnswer(attempt); return undefined; }
-          addedName = result.server.name;
-          return result.authorizationUrl;
-        } catch (cause) {
-          if (!attemptLive(attempt)) lateAnswer(attempt);
-          throw cause;
-        }
-      },
-      startTimeoutMs: 50_000,
-      // A newer failure of this URL wins over a connected status: an older grant can survive a failed attempt.
-      verdict: (before, now): OAuthVerdict => {
-        const failed = failureAt(now);
-        if (failed && failed.at !== failureAt(before)?.at) return { failed: failed.kind };
-        return now.servers.some((server) => server.name === addedName && server.url !== undefined && sameServer(server.url) && server.state === "connected") ? "connected" : "pending";
-      },
-      canProve: () => true,
-      onConnected: async () => {
-        if (!attemptLive(attempt)) return;
-        attempt.state = "added";
-        setAddOpen(false);
-        setMcpAddedToast({ message: `Added ${step.displayName}.`, variant: "success" });
-        release(attempt);
-        await refetchMcpServers();
-      },
-    }).then(async () => {
-      if (!attemptLive(attempt)) return;
-      if (attempt.state !== "added") release(attempt);
-    });
-  };
-
-  const addCustomExtension = async (event: SubmitEvent) => {
-    event.preventDefault();
-    const targetId = dashboardAgentId();
-    const key = addIdentity();
-    // No resolved target means no add: a lookup that failed must not fall back to a local call.
-    if (mcpBusy() || mcpListUnknown() || !targetId || !key) return;
-    let url: URL;
-    try {
-      url = new URL(mcpUrl().trim());
-      if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error();
-    } catch {
-      setMcpError("Enter an HTTP or HTTPS server URL.");
-      return;
-    }
-    const sameUrl = (candidate: string) => candidate.replace(/\/+$/, "") === url.href.replace(/\/+$/, "");
-    if (mcpStatus()?.servers.some((server) => server.url && sameUrl(new URL(server.url).href))) {
-      setMcpAddedToast({ message: DUPLICATE_MCP_MESSAGE, variant: "warning" });
-      return;
-    }
-    // A newer attempt replaces the older one. The older one is certain here: its add already answered.
-    if (activeAttempt) { activeAttempt = undefined; addFlow.cancel(); }
-    const attempt: AddAttempt = { gen: addGeneration, key, submitted: false, state: "pending" };
-    activeAttempt = attempt;
-    setMcpBusy(true);
-    setMcpError(undefined);
-    const host = gateway();
-    const run = {
-      onAdded: (result: Awaited<ReturnType<typeof addMcpServer>>) => {
-        attempt.state = "added";
-        setAddOpen(false);
-        setMcpUrl("");
-        setMcpAddedToast({ message: `Added ${mcpDisplayName(result.server.name, result.server.title)}.`, variant: "success" });
-        void refetchMcpServers();
-        // The add answered, so the dialog is free again. A remote sign-in may still wait.
-        release(attempt);
-      },
-      onFailed: (cause: unknown) => {
-        if (!attemptLive(attempt)) return;
-        if (cause instanceof OAuthClientRequiredError) {
-          // Nothing was added: the same dialog asks for the OAuth app.
-          if (oauthAppUrl !== undefined && !sameUrl(oauthAppUrl)) { setOauthClientId(""); setOauthSecret(""); }
-          oauthAppUrl = url.href;
-          setOauthStep({ displayName: cause.displayName ?? mcpDisplayName(cause.name), iconUrl: cause.iconUrl, url: url.href, redirectUri: cause.redirectUri });
-          return;
-        }
-        attempt.state = "failed";
-        const message = cause instanceof Error ? cause.message : "Failed to add MCP server.";
-        if (message === DUPLICATE_MCP_MESSAGE) setMcpAddedToast({ message, variant: "warning" });
-        else setMcpError(message);
-      },
-      // The remote can add before its answer fails, so the list of this target must settle before another add.
-      done: async () => {
-        // An ended attempt frees nothing: its recovery read owns the busy state.
-        if (!attemptLive(attempt)) return;
-        if (attempt.state === "failed") await settleList(() => targetLive(attempt));
-        if (attempt.state !== "added") release(attempt);
-      },
-    };
-    if (host !== undefined) {
-      addRemoteExtension(attempt, targetId, host, url.href, run);
-      return;
-    }
-    try {
-      attempt.submitted = true;
-      const result = await addMcpServer(targetId, url.href, mcpScope(), window.location.pathname + window.location.search + window.location.hash);
-      if (attemptLive(attempt)) {
-        run.onAdded(result);
-        if (result.authorizationUrl) window.location.assign(result.authorizationUrl);
-      } else lateAnswer(attempt);
-    } catch (cause) {
-      if (attemptLive(attempt)) run.onFailed(cause);
-      else lateAnswer(attempt);
-    }
-    await run.done();
-  };
+  const [mcpAddMount, setMcpAddMount] = createSignal<HTMLDivElement>();
+  onCleanup(onOAuthReturn(refreshMcpStatus, { extension: "mcp" }));
 
   // Hold the list until regular extensions, Top flags, and fast MCP configuration settle.
   // A fetch still unresolved once agent resolution is done was never started (no chat agent / not admin): nothing to wait for.
@@ -850,10 +545,11 @@ export function EditAgent() {
           </section>
           <Show when={accessDashboard()}>{(dashboard) => <DashboardAccessDialog dashboard={dashboard()} gateway={gateway()} onClose={() => setAccessDashboard(undefined)} onSaved={async () => { await refetchDashboards(); }} />}</Show>
           <Show when={claimTarget()}>{(dashboard) => <ConfirmDialog title="Claim dashboard" description={singleUser() ? undefined : "This publishes the current HTML and makes the dashboard private to you. Previous viewers lose access until you share it."} confirmLabel="Claim dashboard" error={claimError()} onCancel={() => setClaimTarget(undefined)} onConfirm={async () => {
-            const key = addIdentity();
-            const mine = addGeneration;
-            const live = () => addGeneration === mine && addIdentity() === key;
-            if (!key) return;
+            const id = dashboardAgentId();
+            const host = gateway();
+            const mine = generation;
+            const live = () => generation === mine && contextReady() && dashboardAgentId() === id && gateway() === host;
+            if (!contextReady() || !id) return;
             try { await claimDashboard(dashboard().id, gateway()); if (live()) { await refetchDashboards(); if (live()) setClaimTarget(undefined); } }
             catch (cause) { if (live()) setClaimError(cause instanceof Error ? cause.message : "Unable to claim dashboard."); }
           }} />}</Show>
@@ -876,7 +572,7 @@ export function EditAgent() {
                   </A>
                 </Show>
                 <Show when={mcpAvailable() && canConfigureMcpTeam()}>
-                  <button type="button" class="mcp-ext-add-button edit-agent-ext-action" onClick={() => { setMcpError(undefined); setAddOpen(true); }}>
+                  <button type="button" class="mcp-ext-add-button edit-agent-ext-action" onClick={() => setAddOpen(true)}>
                     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
                       <path d="M8 3v10M3 8h10" />
                     </svg>
@@ -885,56 +581,10 @@ export function EditAgent() {
                 </Show>
               </div>
             </div>
-            <Show when={!addOpen() ? mcpError() : undefined}>{(message) => <p role="alert" class="mcp-ext-error">{message()}</p>}</Show>
             <Show when={mcpServers.error}>
               <p role="alert" class="mcp-ext-error">Failed to load MCP servers. <button type="button" onClick={() => void refetchMcpServers()}>Retry</button></p>
             </Show>
-            <Show when={addFlowBusy() && !oauthStep()}>
-              <p role="status" class="mcp-ext-status">Finish the sign-in in the new window. This page confirms the connection. <button type="button" class="mcp-ext-add-button" onClick={cancelAdd}>Cancel</button></p>
-            </Show>
-            <Show when={addFlowFailure()}>{(message) => <p role="alert" class="mcp-ext-error">{message()}</p>}</Show>
-            <Show when={mcpAddedToast()}>
-              {(toast) => <ToastNotification message={toast().message} variant={toast().variant} onClose={() => setMcpAddedToast(undefined)} />}
-            </Show>
-            <Show when={addOpen() && mcpAvailable() && canConfigureMcpTeam()}>
-              <div class="mcp-ext-dialog-backdrop" onClick={(event) => { if (event.target === event.currentTarget && !mcpBusy() && !addFlowBusy()) setAddOpen(false); }}>
-                <div role="dialog" aria-modal="true" aria-labelledby="mcp-add-title" class="mcp-ext-dialog" classList={{ "mcp-ext-dialog-wide": !!oauthStep() }}>
-                  <form onSubmit={(event) => { if (oauthStep()) connectOAuthApp(event); else void addCustomExtension(event); }}>
-                    <h2 id="mcp-add-title">Add custom extension</h2>
-                    <Show when={oauthStep()} fallback={<>
-                    <label>MCP server URL<input type="url" required placeholder="https://example.com/mcp" value={mcpUrl()} onInput={(event) => setMcpUrl(event.currentTarget.value)} /></label>
-                    <Show when={!singleUser()}>
-                      <fieldset>
-                        <legend>Connection</legend>
-                        <label><input type="radio" name="mcp-scope" checked={mcpScope() === "personal"} disabled={!requester().user} onChange={() => setMcpScope("personal")} /> Just me</label>
-                        <label><input type="radio" name="mcp-scope" checked={mcpScope() === "team"} onChange={() => setMcpScope("team")} /> Whole team</label>
-                      </fieldset>
-                    </Show>
-                    <Show when={mcpError()}>{(message) => <p role="alert" class="mcp-ext-error">{message()}</p>}</Show>
-                    <Show when={mcpListUnknown()}>
-                      <p role="alert" class="mcp-ext-error">The server list could not be read after the error, and the server may exist. Read the list before you add again. <button type="button" disabled={mcpBusy()} onClick={() => void retryListRead()}>Read list</button></p>
-                    </Show>
-                    <div class="mcp-ext-dialog-actions">
-                      <button type="button" disabled={mcpBusy()} onClick={() => setAddOpen(false)}>Cancel</button>
-                      <button type="submit" disabled={mcpBusy() || mcpListUnknown()}>{mcpBusy() ? "Adding…" : "Add and connect"}</button>
-                    </div>
-                    </>}>
-                      {(step) => (
-                        <McpOAuthStep
-                          singleUser={singleUser()}
-                          displayName={step().displayName} iconUrl={step().iconUrl} url={step().url} redirectUri={step().redirectUri}
-                          clientId={oauthClientId()} onClientId={setOauthClientId} secret={oauthSecret()} onSecret={setOauthSecret}
-                          waiting={addFlowBusy()} clientError={oauthFieldError("client")} redirectError={oauthFieldError("redirect")}
-                          message={oauthMessage() ?? mcpError()}
-                          onChange={() => { addFlow.cancel(); setOauthStep(undefined); }} onCancel={() => setAddOpen(false)}
-                          clientRef={(element) => { clientInput = element; }} copyRef={(element) => { copyButton = element; }}
-                        />
-                      )}
-                    </Show>
-                  </form>
-                </div>
-              </div>
-            </Show>
+            <div ref={setMcpAddMount} />
             <Show when={!extensionListLoaded()}>
               <div class="edit-agent-ext-loading" role="status"><span class="edit-agent-ext-spinner" aria-hidden="true" />Loading agent extensions</div>
             </Show>
@@ -1041,7 +691,14 @@ export function EditAgent() {
         </Show>
       </div>
 
-      <style>{MCP_EXTENSION_STYLES + MCP_OAUTH_APP_STYLES + `
+      <AddCustomExtension visible={tab() === "extensions" && !!agent()} mount={mcpAddMount()}
+        agentId={mcpAvailable() && contextReady() ? dashboardAgentId() : undefined}
+        gateway={gateway()} singleUser={singleUser()} user={requester().user}
+        list={mcpStatus()} open={addOpen()} onOpenChange={setAddOpen}
+        reload={async () => { await refetchMcpServers(); return !mcpServers.error; }}
+        onConnected={(name) => void checkServer(name, true)}
+      />
+      <style>{MCP_EXTENSION_STYLES + `
         .edit-agent {
           padding: 24px;
         }
@@ -1070,7 +727,7 @@ export function EditAgent() {
         }
 
         .edit-agent-tabs button[aria-selected="true"] {
-          border-bottom-color: var(--primary);
+          border-bottom-color: var(--ink);
           color: var(--ink);
         }
 
@@ -1237,8 +894,8 @@ export function EditAgent() {
         }
 
         .edit-agent-team-pill.selected {
-          background: color-mix(in oklab, var(--primary) 14%, transparent);
-          border-color: color-mix(in oklab, var(--primary) 45%, transparent);
+          background: color-mix(in oklab, var(--ink) 14%, transparent);
+          border-color: color-mix(in oklab, var(--ink) 45%, transparent);
           color: var(--ink);
         }
 
@@ -1286,7 +943,7 @@ export function EditAgent() {
           padding: 4px 14px;
           border-radius: 999px;
           border: none;
-          background: var(--primary);
+          background: var(--ink);
           color: var(--on-ink);
           font-size: 13px;
           font-weight: 500;

@@ -83,17 +83,6 @@ export const MCP_EXTENSION_STYLES = `
 .edit-agent-ext-action svg { width: 14px; height: 14px; flex: none; color: var(--ink-muted); }
 .edit-agent-ext-icon.mcp-ext-icon-filled { padding: 0; }
 .mcp-ext-icon-filled .edit-agent-ext-icon-img { object-fit: cover; }
-.mcp-ext-add-button, .mcp-ext-dialog button { border: 1px solid var(--line-control); border-radius: 7px; padding: 6px 9px; color: var(--ink); background: var(--hover); cursor: pointer; font: inherit; font-size: 12px; }
-.mcp-ext-dialog button:disabled { opacity: .5; cursor: default; }
-.mcp-ext-dialog-backdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: var(--scrim); }
-.mcp-ext-dialog { width: min(440px, calc(100vw - 32px)); border: 1px solid var(--line-control); border-radius: 12px; padding: 20px; color: var(--ink); background: var(--hover); }
-.mcp-ext-dialog::backdrop { background: var(--scrim); }
-.mcp-ext-dialog form { display: grid; gap: 14px; }
-.mcp-ext-dialog h2 { margin: 0; font-size: 18px; }
-.mcp-ext-dialog label { display: grid; gap: 5px; font-size: 13px; }
-.mcp-ext-dialog input[type=url] { width: 100%; box-sizing: border-box; border: 1px solid var(--line-control); border-radius: 7px; padding: 9px; color: var(--ink); background: var(--canvas); }
-.mcp-ext-dialog fieldset { border: 0; padding: 0; margin: 0; display: flex; gap: 16px; }
-.mcp-ext-dialog fieldset label { display: flex; align-items: center; gap: 5px; }
-.mcp-ext-dialog-actions { display: flex; justify-content: end; gap: 8px; }
+.mcp-ext-add-button { border: 1px solid var(--line-control); border-radius: 7px; padding: 6px 9px; color: var(--ink); background: var(--hover); cursor: pointer; font: inherit; font-size: 12px; }
 .mcp-ext-error { color: var(--danger); font-size: 12px; margin: 0; }
 `;

@@ -49,6 +49,9 @@ export function OAuthConnectCard(props: {
   hasUnsavedSettings?: () => boolean;
   /** Saves those settings and returns the selected tab's scopes afterwards. */
   saveSettings?: () => Promise<string[] | undefined>;
+  /** Use a sign-in popup on local gateways as well. */
+  popup?: boolean;
+  onConnected?: () => void | Promise<void>;
   /** Called after each status load with whether any scope is connected. */
   onStatus?: (connected: boolean) => void;
   /** Settings shown in the selected tab's panel, below the connect row. */
@@ -158,9 +161,8 @@ export function OAuthConnectCard(props: {
 
   const requiredScopes = (target: CredentialScope, saved?: string[]) => saved ?? scopesFor(target);
 
-  /** Remote connect: the click opens the popup first. Status checks through the relay decide the result. */
-  const connectRemote = () => {
-    const gateway = props.gateway!;
+  const connectPopup = () => {
+    const gateway = props.gateway;
     const { agentId, provider } = props;
     const target = scope();
     let required: string[] = [];
@@ -170,7 +172,9 @@ export function OAuthConnectCard(props: {
       start: async (signal) => {
         const saved = props.hasUnsavedSettings?.() ? await props.saveSettings?.() : undefined;
         required = requiredScopes(target, saved);
-        return startRemoteOAuth(gateway, agentId, target, { kind: "core", provider, scopes: required }, signal);
+        return gateway === undefined
+          ? new URL(oauthAuthorizeUrl(agentId, provider, target, required), window.location.origin).href
+          : startRemoteOAuth(gateway, agentId, target, { kind: "core", provider, scopes: required }, signal);
       },
       verdict: (before, now): OAuthVerdict => {
         if (stateOf(now) !== "connected") return "pending";
@@ -178,7 +182,10 @@ export function OAuthConnectCard(props: {
         return required.every((scopeName) => now.scopes?.includes(scopeName)) ? "connected" : "denied";
       },
       canProve: (before) => stateOf(before) !== "connected" || before.connectedAt !== undefined,
-      onConnected: () => refreshStatus(),
+      onConnected: async () => {
+        await refreshStatus();
+        await props.onConnected?.();
+      },
     });
   };
 
@@ -188,7 +195,7 @@ export function OAuthConnectCard(props: {
 
   const connect = async () => {
     if (!props.agentId) return;
-    if (props.gateway !== undefined) return connectRemote();
+    if (props.popup || props.gateway !== undefined) return connectPopup();
     const target = scope();
     setRedirecting(true);
     try {
@@ -338,19 +345,19 @@ export function OAuthConnectCard(props: {
 }
 
 export const OAUTH_CONNECT_CARD_STYLES = `
-.oauth-error { margin-bottom: 16px; padding: 10px 14px; border-radius: 10px; background: color-mix(in srgb, #ef4444 10%, transparent); border: 1px solid color-mix(in srgb, #ef4444 40%, transparent); color: var(--text-primary); font-size: 13px; }
+.oauth-error { margin-bottom: 16px; padding: 10px 14px; border-radius: var(--r-lg); background: var(--danger-wash); border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent); color: var(--ink); font-size: 13px; }
 .oauth-card-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .oauth-provider, .oauth-actions { display: flex; align-items: center; gap: 8px; }
-.oauth-provider-name { font-size: 16px; font-weight: 600; color: var(--text-primary); }
-.oauth-btn { padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border-default); background: var(--bg-base); color: var(--text-primary); font-size: 13px; cursor: pointer; }
-.oauth-btn-primary { background: var(--primary); border-color: var(--primary); color: var(--on-ink); }
+.oauth-provider-name { font-size: 16px; font-weight: 600; color: var(--ink); }
+.oauth-btn { padding: 8px 14px; border-radius: var(--r-md); border: 1px solid var(--line-control); background: var(--surface); color: var(--ink); font-size: 13px; cursor: pointer; }
+.oauth-btn-primary { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
 .oauth-btn-primary:disabled { opacity: .5; cursor: not-allowed; }
-.oauth-btn-danger { color: #c5221f; }
-.oauth-connected-detail { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border-default); }
-.oauth-card-settings { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border-default); }
+.oauth-btn-danger { color: var(--danger); }
+.oauth-connected-detail { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line-control); }
+.oauth-card-settings { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line-control); }
 .oauth-account { display: flex; flex-direction: column; gap: 2px; }
-.oauth-account-label { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-secondary); }
-.oauth-account-value { font-size: 15px; color: var(--text-primary); font-weight: 500; }
-.oauth-warn-text, .oauth-shared-note, .oauth-quiet { color: var(--text-secondary); font-size: 13px; line-height: 1.5; }
+.oauth-account-label { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-muted); }
+.oauth-account-value { font-size: 15px; color: var(--ink); font-weight: 500; }
+.oauth-warn-text, .oauth-shared-note, .oauth-quiet { color: var(--ink-muted); font-size: 13px; line-height: 1.5; }
 .oauth-warn-text { margin: 0; } .oauth-shared-note { margin: 12px 0 0; } .oauth-quiet { margin-top: 12px; }
 `;

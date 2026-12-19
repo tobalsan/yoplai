@@ -11,6 +11,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Added
 
+- Add and set up extensions and custom MCP servers from the agent chat panel, and connect accounts in a sign-in popup. ([ALG-1037](https://linear.app/algodyn/issue/ALG-1037))
+
 - Added an Artifacts API for browsing shared files and app views across agents, rooms, and linked gateways.
 - View and switch agent extensions from chat, with an alert when a connection needs attention.
 
