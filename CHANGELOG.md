@@ -17,6 +17,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
+- Refreshed direct-chat message styling with channel attribution, recent day labels, visible reply actions, and smaller image previews.
+
 - **⚠ BREAKING**: A `theme.css` that sets `--accent` to restyle primary should rename it to `--primary`; `--accent` now sets the orange brand accent.
 - Web and desktop now use Lucide icons, including icons from existing Teams and an up arrow for chat Send. The ink Stop pill keeps its label on phones.
 

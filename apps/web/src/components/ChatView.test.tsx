@@ -3951,7 +3951,8 @@ describe("ChatView abort handling", () => {
     const clock = vi.spyOn(Date, "now").mockImplementation(() => tomorrow);
     try {
       document.dispatchEvent(new Event("visibilitychange"));
-      expect(labels()).toEqual([formatFeedDay(yesterday, tomorrow), "Yesterday", "Today"]);
+      const weekday = new Intl.DateTimeFormat(undefined, { weekday: "long" }).format(yesterday);
+      expect(labels()).toEqual([weekday, "Yesterday", "Today"]);
     } finally {
       clock.mockRestore();
     }
@@ -9301,4 +9302,15 @@ describe("ChatView project chip", () => {
     expect(container.querySelector(".back-btn")?.getAttribute("href")).toBe("/agents");
     dispose();
   });
+});
+
+it("abbreviates only recent direct-chat day labels", () => {
+  const date = (year: number, month: number, day: number) => new Date(year, month - 1, day, 12).getTime();
+  const now = date(2026, 12, 14);
+  expect(formatFeedDay(now, now, { recentWeekdays: true })).toBe("Today");
+  expect(formatFeedDay(date(2026, 12, 13), now, { recentWeekdays: true })).toBe("Yesterday");
+  expect(formatFeedDay(date(2026, 12, 8), now, { recentWeekdays: true })).toBe("Tuesday");
+  expect(formatFeedDay(date(2026, 12, 7), now, { recentWeekdays: true })).toBe("Monday, Dec 7");
+  expect(formatFeedDay(date(2025, 12, 8), now, { recentWeekdays: true })).toBe("Monday, Dec 8, 2025");
+  expect(formatFeedDay(date(2026, 12, 8), now)).toBe("Tuesday, Dec 8");
 });

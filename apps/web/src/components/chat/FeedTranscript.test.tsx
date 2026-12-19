@@ -1,6 +1,6 @@
 import type { ComponentProps } from "solid-js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { fireEvent, getByRole, getByText, queryAllByRole, queryByRole, queryByText, waitFor, within } from "@testing-library/dom";
+import { fireEvent, getAllByText, getByRole, getByText, queryAllByRole, queryByRole, queryByText, waitFor, within } from "@testing-library/dom";
 import { render } from "solid-js/web";
 import { MemoryRouter, Route } from "@solidjs/router";
 import { RunViewer } from "./RunViewer";
@@ -163,19 +163,18 @@ it.each(["simple", "full"] as const)("shows the stored trace, messages and file 
   expectOrder(last, getByRole(root, "button", { name: "Copy reply" }));
 });
 
-it("keeps a reply's time and delivery labels visible while its buttons sit in the hover row", async () => {
-  const { frame } = mount(async () => { throw new Error("no detail"); }, "simple", false, { onStartThread: () => {} });
-  frame([{ id: "m_2", role: "assistant", timestamp: started, text: "Forty pears.", toolCallCount: 0,
-    deliveries: [{ surface: "slack", state: "sent" }] } as FeedItem]);
-  const copy = await waitFor(() => getByRole(root, "button", { name: "Copy reply" }));
-  const row = copy.closest<HTMLElement>(".feed-reply-actions")!;
-  expect(row).not.toBeNull();
-  const thread = within(row).getByRole("button", { name: "Start a thread from here" });
-  expect(thread.getAttribute("data-tip")).toBe("Start a thread from here");
-  expect(thread.hasAttribute("title")).toBe(false);
-  for (const label of [root.querySelector("time")!, getByText(root, "slack · sent")]) {
-    expect(label.closest(".feed-reply-actions")).toBeNull();
-  }
+it("puts delivery, stop, time and actions beneath the final reply", () => {
+  const branch = vi.fn();
+  const { frame } = mount(async () => { throw new Error("no detail"); }, "simple", false, { onStartThread: branch });
+  frame([{ id: "m_2", role: "assistant", sender: "Orchard", timestamp: started, text: "Forty pears.", toolCallCount: 0,
+    stopped: true, deliveries: [{ surface: "slack", state: "sent" }] }]);
+  const time = getByRole(root, "time");
+  const thread = getByRole(root, "button", { name: "Start a thread from here" });
+  expectOrder(getByText(root, "Forty pears."), getByText(root, "Stopped"), getByText(root, "slack · sent"), time,
+    getByRole(root, "button", { name: "Copy reply" }), thread);
+  expect(time.title).toMatch(/^Orchard · Thursday, October 1, 2026/);
+  fireEvent.click(thread);
+  expect(branch).toHaveBeenCalledWith("m_2");
 });
 
 it("labels only the stopped reply", () => {
@@ -483,7 +482,7 @@ it.each([
   const bubble = root.querySelector(".message.user")!;
   expect(bubble.classList.contains("image-only")).toBe(true);
   expect(bubble.querySelector(".content")).toBeNull();
-  expect(bubble.textContent).toContain("Local user");
+  expect(getByRole(root, "time").title).toMatch(/^Local user · /);
   expect(root.textContent).not.toContain("tile.png");
   expect(root.textContent).not.toContain("Attached file(s).");
   expectOrder(button, bubble);
@@ -702,8 +701,8 @@ it("shows Steering across the pending echo and Steered when the turn ends", () =
 
   frame([first, followUp, { id: "m_3", role: "seam", timestamp: later, text: "Context compacted", reason: "threshold", carried: { firstKept: "m_2", indexed: 0 } }], live);
   const placed = getByText(root, "Steering");
-  expect(placed.parentElement?.textContent).toMatch(/^Local user · .+ · Steering$/);
-  expect(placed.previousElementSibling?.tagName).toBe("TIME");
+  expectOrder(getByText(root, "Start with the pears"), placed);
+  expect(placed.parentElement?.textContent).toBe("Steering");
   frame([first, followUp]);
   expect(queryByText(root, "Steering")).toBeNull();
   expect(getByText(root, "Steered").getAttribute("title")).toBe(pending.getAttribute("title"));
@@ -772,4 +771,50 @@ it("gives a custom user row the room thumbnails followed by its caption and docu
   expectOrder(image, getByText(root, "Check the orchard. Attachments: notes.md"));
   fireEvent.error(image);
   expect(getByText(root, "Check the orchard. Attachments: tree.png, notes.md")).toBeTruthy();
+});
+
+it.each([
+  ["slack", "Slack"],
+  ["discord", "Discord"],
+  ["mattermost", "Mattermost"],
+] as const)("attributes a %s DM above the message and leaves web messages unlabelled", (surface, name) => {
+  const { frame } = mount(async () => { throw new Error("no detail"); }, "simple");
+  frame([
+    { id: "dm", role: "user", timestamp: started, sender: "Orchard keeper", text: "Check the pears.", surface },
+    { id: "web", role: "user", timestamp: later, sender: "Orchard keeper", text: "Check the plums.", surface: "web" },
+  ]);
+  const source = getByText(root, `via ${name} · DM`);
+  expectOrder(getByRole(root, "img", { name }), source);
+  expectOrder(source, getByText(root, "Check the pears."));
+  expect(getAllByText(root, /^via .* · DM$/)).toEqual([source]);
+});
+
+it("keeps the room sender head when a message arrives from Slack", () => {
+  const { frame } = mount(async () => { throw new Error("no detail"); }, "simple", true, {
+    userAvatar: () => <span>Avatar</span>,
+  });
+  frame([{ id: "dm", role: "user", timestamp: started, sender: "Orchard keeper", text: "Check the pears.", surface: "slack" }]);
+  expectOrder(getByText(root, "Avatar"), getByText(root, "Orchard keeper"));
+  expect(queryByText(root, "via Slack · DM")).toBeNull();
+});
+
+it.each([true, false])("places the sender in the time tooltip and respects thread availability (%s)", (canBranch) => {
+  const branch = vi.fn();
+  const { frame } = mount(async () => { throw new Error("no detail"); }, "simple", false, {
+    showUserActions: true, onStartThread: canBranch ? branch : undefined,
+  });
+  frame([{ id: "dm", role: "user", timestamp: new Date(2026, 9, 1, 10).getTime(), sender: "Orchard keeper", text: "Check the pears." }]);
+  const time = getByRole(root, "time");
+  expect(time.title).toMatch(/^Orchard keeper · Thursday, October 1, 2026/);
+  expect(queryByText(root, /Orchard keeper/)).toBeNull();
+  const copy = getByRole(root, "button", { name: "Copy message" });
+  expectOrder(getByText(root, "Check the pears."), time, copy);
+  const thread = queryByRole(root, "button", { name: "Start a thread from here" });
+  if (canBranch) {
+    expectOrder(copy, thread!);
+    fireEvent.click(thread!);
+    expect(branch).toHaveBeenCalledWith("dm");
+  } else {
+    expect(thread).toBeNull();
+  }
 });

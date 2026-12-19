@@ -64,3 +64,27 @@
 @media (prefers-reduced-motion: reduce) {
   .user-thumb::after { transition: none; }
 }
+
+.chat-view:not(.room-view) .user-thumb {
+  height: 120px;
+  min-width: 0;
+  max-width: min(100%, 72vw);
+  border-radius: var(--r-lg);
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+
+.chat-view:not(.room-view) .user-thumb img {
+  min-width: 0;
+}
+
+.chat-view:not(.room-view) .user-thumb::after {
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.chat-view:not(.room-view) .user-thumb:hover::after {
+  background: color-mix(in srgb, var(--scrim) 20%, transparent);
+}
+
+.chat-view:not(.room-view) .user-thumb:active::after {
+  background: color-mix(in srgb, var(--scrim) 35%, transparent);
+}
