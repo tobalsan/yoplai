@@ -1,6 +1,6 @@
 export type SectionId =
   | "chats" | "agents" | "orchestrator"
-  | "skills" | "dashboards" | "settings";
+  | "skills" | "dashboards" | "artifacts" | "settings";
 
 export type Section = { id: SectionId; title: string };
 
@@ -10,6 +10,7 @@ const titles: Record<SectionId, string> = {
   orchestrator: "Orchestrator",
   skills: "Skills",
   dashboards: "Dashboards",
+  artifacts: "Artifacts",
   settings: "Settings",
 };
 
@@ -19,6 +20,7 @@ const homes: Record<SectionId, string> = {
   orchestrator: "/orchestrator",
   skills: "/skills",
   dashboards: "/dashboards",
+  artifacts: "/artifacts",
   settings: "/settings",
 };
 
@@ -34,6 +36,7 @@ const owners: Record<string, SectionId> = {
   orchestrator: "orchestrator",
   skills: "skills",
   dashboards: "dashboards",
+  artifacts: "artifacts",
   "remote-dashboards": "dashboards",
   settings: "settings",
   // Old settings URLs redirect, and a redirect must not flash the Chats sidebar.

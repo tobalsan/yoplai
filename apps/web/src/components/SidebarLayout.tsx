@@ -59,7 +59,7 @@ export function SidebarPickerSlot(props: { children?: JSX.Element }) {
 export function SidebarGatewayPicker(props: {
   value?: string;
   names: readonly string[];
-  allGateways?: { localValue: string };
+  allGateways?: { localValue: string; label?: string; icon?: IconName };
   includeLocal?: boolean;
   roleLabel?: (gateway?: string) => string | undefined;
   onChange: (gateway?: string) => void;
@@ -73,8 +73,9 @@ export function SidebarGatewayPicker(props: {
   };
   const isAll = () => !!props.allGateways && props.value === undefined;
   const isLocal = () => props.value === props.allGateways?.localValue;
-  const label = () => isAll() ? "All gateways" : isLocal() ? "This computer" : props.value;
-  const icon = () => isAll() ? "layers" : isLocal() ? "monitor" : "server";
+  const allLabel = () => props.allGateways?.label ?? "All gateways";
+  const label = () => isAll() ? allLabel() : isLocal() ? "This computer" : props.value;
+  const icon = () => isAll() ? (props.allGateways?.icon ?? "layers") : isLocal() ? "monitor" : "server";
   return <Show when={options().length + Number(includeLocal()) + Number(!!props.allGateways) > 1}>
     <label class="sidebar-gateway-picker">
       <Icon name={icon()} class="sidebar-gateway-icon" aria-hidden="true" />
@@ -82,7 +83,7 @@ export function SidebarGatewayPicker(props: {
       <span class="sidebar-gateway-value" aria-hidden="true">{label()}</span>
       <Icon name="chevron-down" class="sidebar-gateway-chevron" aria-hidden="true" />
       <select aria-label="Gateway" onChange={(event) => props.onChange(event.currentTarget.value || undefined)}>
-        <Show when={props.allGateways}><option value="" selected={isAll()}>All gateways</option></Show>
+        <Show when={props.allGateways}><option value="" selected={isAll()}>{allLabel()}</option></Show>
         <Show when={includeLocal()}><option value={props.allGateways?.localValue ?? ""} selected={isLocal()}>{optionLabel("This computer")}</option></Show>
         <For each={options()}>{(name) => <option value={name} selected={name === props.value}>{optionLabel(name, name)}</option>}</For>
       </select>
@@ -126,6 +127,7 @@ function SidebarCount(props: { count?: number }) {
 export function SidebarItem(props: Omit<RowProps, "href"> & {
   href?: string;
   external?: boolean;
+  disabled?: boolean;
   icon?: IconName;
   avatar?: JSX.Element;
   count?: number;
@@ -138,7 +140,7 @@ export function SidebarItem(props: Omit<RowProps, "href"> & {
     <SidebarCount count={props.count} />
   </>;
   return <li>
-    <Show when={props.href} fallback={<span class="sidebar-item sidebar-item-static">{content()}</span>}>{(href) =>
+    <Show when={!props.disabled && props.href} fallback={<span class="sidebar-item sidebar-item-static" aria-disabled={props.disabled || undefined}>{content()}</span>}>{(href) =>
       <Show when={props.external} fallback={<SidebarLink class="sidebar-item" href={href()} current={props.current} onSelect={props.onSelect}>{content()}</SidebarLink>}>
         <a class="sidebar-item" href={href()} target="_blank" rel="noopener noreferrer">{content()}</a>
       </Show>

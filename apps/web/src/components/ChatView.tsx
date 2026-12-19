@@ -28,6 +28,7 @@ import { dropMemoryTopic, fetchMemory, sendThreadMessage } from "../api/durable"
 import { AgentGatewayUnavailableError, fetchAgentDashboards } from "../api/agents";
 import type { AgentArtifact } from "../api/artifacts";
 import { ArtifactsPanel } from "./chat/ArtifactsPanel";
+import { artifactChatHref } from "./chat/artifactChatHref";
 import { createArtifactList } from "./chat/artifactList";
 import { MemoryPanel, memoryFraction } from "./chat/MemoryPanel";
 import { DurableThreadTabs, createDurableThreads } from "./chat/DurableThreadTabs";
@@ -1526,10 +1527,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
   function showArtifactInChat(item: AgentArtifact) {
     panels.close(() => {
       if (threads.draftActive()) threads.select();
-      const thread = item.sessionId.startsWith("thread:") ? item.sessionId.slice("thread:".length) : undefined;
-      const query = thread ? `?thread=${encodeURIComponent(thread)}` : "";
-      const hash = item.entryId ? `#m=${encodeURIComponent(item.entryId)}` : "";
-      navigate(`/chat/${encodeURIComponent(params.agentId)}${query}${hash}`, {
+      navigate(artifactChatHref({ ...item, agentId: params.agentId }), {
         scroll: false, state: { ...location.state, feedSearch: Date.now() },
       });
     });

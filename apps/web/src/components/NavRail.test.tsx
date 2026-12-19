@@ -178,10 +178,10 @@ it("omits Board even with a legacy capability and keeps the remaining rail order
   setCapabilitiesForTests({ extensions: { projects: true, orchestrator: true } });
   const dispose = mountShell();
   try {
-    expect(railButtons()).toEqual(["Chats", "Search", "Orchestrator", "Agents", "Skills", "Dashboards", "Settings"]);
+    expect(railButtons()).toEqual(["Chats", "Search", "Orchestrator", "Agents", "Skills", "Dashboards", "Artifacts", "Settings"]);
     const rail = within(getByRole(document.body, "navigation", { name: "Primary" }));
     expect(rail.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
-      "/", "/orchestrator", "/agents", "/skills", "/dashboards",
+      "/", "/orchestrator", "/agents", "/skills", "/dashboards", "/artifacts",
     ]);
     expect(rail.queryByRole("link", { name: "Admin" })).toBeNull();
     expect(rail.queryByRole("link", { name: "Teams" })).toBeNull();
@@ -194,7 +194,7 @@ it("leaves out Orchestrator when its extension is off", () => {
   setCapabilitiesForTests({ extensions: {} });
   const dispose = mountShell();
   try {
-    expect(railButtons()).toEqual(["Chats", "Search", "Agents", "Skills", "Dashboards", "Settings"]);
+    expect(railButtons()).toEqual(["Chats", "Search", "Agents", "Skills", "Dashboards", "Artifacts", "Settings"]);
   } finally {
     dispose();
   }
@@ -864,6 +864,41 @@ it.each([
     fireEvent.click(item);
     await vi.waitFor(() => expect(history.get()).toBe("/settings/general"));
     expect(queryByRole(document.body, "menu")).toBeNull();
+  } finally {
+    dispose();
+  }
+});
+
+it("places the peekable Artifacts section after Dashboards and marks it current on its route", async () => {
+  setSidebarCollapsedPersistent(true);
+  const history = createMemoryHistory();
+  const dispose = mountShell((path) => {
+    if (path === "/api/relay/gateways") return { gateways: [] };
+    if (path === "/api/agents") return [{ id: "sage", name: "Sage" }];
+    if (path === "/api/artifacts?limit=200") return {
+      items: [{ kind: "app", id: "report", agentId: "sage", title: "Report", createdAt: 10,
+        sessionId: "main", toolCallId: "call", server: "reports", tool: "view" }],
+      nextCursor: null,
+    };
+    return { items: [] };
+  }, history);
+  try {
+    const rail = within(getByRole(document.body, "navigation", { name: "Primary" }));
+    const artifacts = rail.getByRole("link", { name: "Artifacts" });
+    const dashboards = rail.getByRole("link", { name: "Dashboards" });
+    const links = rail.getAllByRole("link");
+    expect(links[links.indexOf(dashboards) + 1]).toBe(artifacts);
+    expect(artifacts.getAttribute("aria-current")).toBeNull();
+    pointerOver(artifacts);
+    const peek = await findByRole(document.body, "navigation", { name: "Artifacts" });
+    const agent = await findByRole(peek, "link", { name: /sage/i });
+    expect(within(agent).getByRole("img", { name: "1 item" }).textContent).toBe("1");
+    expect(history.get()).toBe("/");
+    artifacts.click();
+    await vi.waitFor(() => expect(artifacts.getAttribute("aria-current")).toBe("page"));
+    expect(history.get()).toBe("/artifacts");
+    setSidebarCollapsedPersistent(false);
+    expect(getByRole(document.body, "navigation", { name: "Artifacts" })).toBeTruthy();
   } finally {
     dispose();
   }

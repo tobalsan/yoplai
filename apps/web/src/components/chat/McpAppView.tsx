@@ -26,7 +26,7 @@ function isRpcMessage(value: unknown): value is RpcMessage {
   return !!error && typeof error === "object" && !Array.isArray(error) && Number.isInteger(error.code) && typeof error.message === "string";
 }
 
-type FileViewControls = {
+export type FileViewControls = {
   canOpenInBrowser: () => boolean;
   openInBrowser: () => Promise<void>;
   openStatus: () => string;

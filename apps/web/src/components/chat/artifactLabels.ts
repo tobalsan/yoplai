@@ -1,4 +1,4 @@
-import type { AgentArtifact } from "../../api/artifacts";
+import type { ArtifactItem } from "@mage/shared/types";
 import { formatFileSize } from "../../lib/attachments";
 
 export function artifactDate(createdAt: number, now: Date) {
@@ -22,10 +22,21 @@ export function artifactDate(createdAt: number, now: Date) {
   return { group: !year && date.getMonth() === now.getMonth() ? `Earlier in ${month}` : month, row: label, toolbar: label };
 }
 
-export function artifactMetadata(item: AgentArtifact, date?: string) {
+export function artifactMetadata(item: ArtifactItem, date?: string, includeThread = true) {
   const fields = item.kind === "app" ? ["App view", item.server] : [
     (item.filename.match(/\.([^.]+)$/)?.[1] || item.mimeType.split("/")[1]?.split(";")[0] || "FILE").toUpperCase(),
     formatFileSize(item.size),
   ];
-  return [...fields, date, item.threadTitle].filter(Boolean).join(" · ");
+  return [...fields, date, includeThread && item.kind !== "room-file" && item.threadTitle].filter(Boolean).join(" · ");
+}
+
+export function groupArtifacts<T>(items: readonly T[], createdAt: (item: T) => number, now: Date) {
+  const groups = new Map<string, T[]>();
+  for (const item of items) {
+    const { group } = artifactDate(createdAt(item), now);
+    const rows = groups.get(group) ?? [];
+    rows.push(item);
+    groups.set(group, rows);
+  }
+  return groups;
 }
