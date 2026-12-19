@@ -3063,16 +3063,70 @@ describe("ChatView abort handling", () => {
     }));
     const { container, dispose } = renderView();
     try {
-      await waitFor(() => getByRole(container, "button", { name: "Jobs, needs attention" }));
-      const jobs = getByRole(container, "button", { name: "Jobs, needs attention" });
+      const jobs = await within(container).findByRole("button", { name: /^Jobs/ });
       jobs.click();
       const panel = getByRole(container, "region", { name: "Jobs" });
+      await within(panel).findByText("Bank sync");
       expect(jobs.getAttribute("aria-pressed")).toBe("true");
       expect(getByText(panel, "1 job")).toBeTruthy();
       expect(getByText(panel, "Bank sync")).toBeTruthy();
       expect(getByText(panel, /Monday and Thursday at .* · next /)).toBeTruthy();
+      expect(getByRole(panel, "button", { name: "Run Bank sync now" })).toBeTruthy();
+      fireEvent.click(getByRole(panel, "button", { name: "New job" }));
+      fireEvent.input(within(panel).getByLabelText("Prompt"), { target: { value: "Prepare a brief" } });
+      fireEvent.click(getByRole(panel, "button", { name: "Close panel" }));
+      const discard = await within(document.body).findByRole("alertdialog", { name: "Discard unsaved changes?" });
+      fireEvent.click(getByRole(discard, "button", { name: "Keep editing" }));
+      expect(within(panel).getByLabelText<HTMLTextAreaElement>("Prompt").value).toBe("Prepare a brief");
+      fireEvent.click(getByRole(panel, "button", { name: "Cancel" }));
+      await waitFor(() => expect(document.activeElement).toBe(within(panel).getByRole("button", { name: "New job" })));
       jobs.click();
       expect(queryByRole(container, "region", { name: "Jobs" })).toBeNull();
+      expect(getByRole(container, "button", { name: "Jobs, needs attention" })).toBeTruthy();
+    } finally {
+      dispose();
+    }
+  });
+
+  it("creates and runs a job through the linked gateway from agent chat", async () => {
+    const agentId = "ledger@desk";
+    const prefix = "/api/relay/gateways/desk/api";
+    const job = { id: "brief", name: "Sample brief", schedule: { cron: "0 9 * * *" }, payload: {} };
+    routeState.agentId = agentId;
+    fetchAgentMock.mockResolvedValue({ id: agentId, name: "Ledger", gateway: "desk" });
+    let exists = false;
+    const fetchFixture = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === prefix + "/capabilities") {
+        return Response.json({ version: 2, agents: ["ledger"], multiUser: false, extensions: { scheduler: true } });
+      }
+      if (url === "/api/relay/device-links") return Response.json([]);
+      if (url === prefix + "/schedules" && init?.method === "POST") {
+        exists = true;
+        return Response.json(job, { status: 201 });
+      }
+      if (url === prefix + "/schedules/ledger%40desk/brief/run" && init?.method === "POST") {
+        return Response.json({ status: "accepted" }, { status: 202 });
+      }
+      if (url === prefix + "/schedules?agent=ledger%40desk") return Response.json(exists ? [job] : []);
+      return Response.json({});
+    });
+    vi.stubGlobal("fetch", fetchFixture);
+    const { container, dispose } = renderView();
+    try {
+      fireEvent.click(await within(container).findByRole("button", { name: "Jobs" }));
+      const panel = within(getByRole(container, "region", { name: "Jobs" }));
+      fireEvent.click(panel.getByRole("button", { name: "New job" }));
+      fireEvent.input(panel.getByLabelText("Name"), { target: { value: "Sample brief" } });
+      fireEvent.input(panel.getByLabelText("Prompt"), { target: { value: "Summarize updates" } });
+      fireEvent.click(panel.getByRole("button", { name: "Create job" }));
+      fireEvent.click(await panel.findByRole("button", { name: "Run Sample brief now" }));
+      await panel.findByText("Started Sample brief.");
+      const posts = fetchFixture.mock.calls.filter(([, init]) => init?.method === "POST");
+      expect(posts.map(([path]) => path)).toEqual([
+        prefix + "/schedules", prefix + "/schedules/ledger%40desk/brief/run",
+      ]);
+      expect(JSON.parse(String(posts[0]?.[1]?.body)).agentId).toBe(agentId);
     } finally {
       dispose();
     }

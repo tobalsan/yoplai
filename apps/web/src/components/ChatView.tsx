@@ -400,6 +400,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
     icon: () => <Icon name="calendar-clock" aria-hidden="true" />,
     detail: jobs.nextHint,
     attention: jobs.attention,
+    dirty: jobs.dirty,
     onOpen: jobs.refresh,
     content: () => <JobsPanel agentName={agent.latest?.name ?? "the agent"} state={jobs} />,
   };

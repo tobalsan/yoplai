@@ -73,12 +73,12 @@ export function Button(props: ButtonProps) {
 
         .ui-button--primary {
           border-color: transparent;
-          background: var(--primary);
+          background: var(--ink);
           color: var(--on-ink);
         }
 
         .ui-button--primary:hover:not(:disabled) {
-          background: color-mix(in srgb, var(--primary) 85%, var(--on-ink));
+          background: color-mix(in srgb, var(--ink) 85%, var(--on-ink));
         }
 
         .ui-button--danger {

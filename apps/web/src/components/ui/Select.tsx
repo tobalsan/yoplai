@@ -3,7 +3,7 @@ import { createMenuDismiss } from "./ActionMenu";
 import { Icon } from "./Icon";
 import "./Select.css";
 
-type Option = { value: string; label: string; detail?: string; icon?: JSX.Element };
+type Option = { value: string; label: string; detail?: string; icon?: JSX.Element; disabled?: boolean; title?: string };
 
 function OptionText(props: { option: Option }) {
   return <>
@@ -39,7 +39,7 @@ export function Select(props: {
   createMenuDismiss(open, () => root, close);
   createEffect(() => { if (props.disabled) close(false); });
 
-  function entries() { return Array.from(list.querySelectorAll<HTMLButtonElement>('[role="option"]')); }
+  function entries() { return Array.from(list.querySelectorAll<HTMLButtonElement>('[role="option"]:not(:disabled)')); }
   function show() {
     setOpen(true);
     const options = entries();
@@ -81,6 +81,7 @@ export function Select(props: {
         aria-labelledby={id + "-trigger"} onKeyDown={navigate}>
         <For each={props.options}>{(item) =>
           <button type="button" role="option" tabIndex={-1} aria-label={item.label} aria-description={item.detail} aria-selected={props.value === item.value}
+            disabled={item.disabled} aria-disabled={item.disabled} title={item.title}
             onClick={() => choose(item.value)} onKeyDown={(event) => {
               if (event.key !== "Enter" && event.key !== " ") return;
               event.preventDefault();
