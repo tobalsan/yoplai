@@ -442,6 +442,56 @@ it.each([100, 0])("lights a tab when its reply finishes and clears it on return 
   }
 });
 
+it("shows Nova before the label of the conversation that is working", async () => {
+  const agentId = "pottery";
+  let entry: {
+    running: boolean;
+    working?: { main: boolean; threads: string[] };
+    workingThread?: string;
+  } = { running: true, working: { main: true, threads: [] } };
+  vi.stubGlobal("fetch", vi.fn(async (path: string) => {
+    if (path === "/api/agents/pottery/threads") return Response.json([{ ...second, closed: false }]);
+    if (path === "/api/me/agent-activity") {
+      return Response.json({ agents: { pottery: { lastResponseAt: 0, excerpt: "", unread: false, ...entry } } });
+    }
+    return new Response(null, { status: 404 });
+  }));
+  const activity = startAgentActivity(() => {});
+  dispose = render(() => {
+    const [active, select] = createSignal<string>();
+    return <DurableThreadTabs agentId={agentId} threads={createDurableThreads(() => agentId, active, select)} />;
+  }, document.body);
+  const indicator = { name: "An agent is working" };
+  const working = (tab: HTMLElement) => queryByRole(tab, "img", indicator);
+  try {
+    const main = getByRole(document.body, "tab", { name: /Main/ });
+    await vi.waitFor(() => expect(working(main)?.nextElementSibling?.textContent).toBe("Main"));
+    const kiln = getByRole(document.body, "tab", { name: /Kiln schedule/ });
+    entry = { running: true, working: { main: false, threads: ["kiln"] }, workingThread: "Kiln schedule" };
+    await activity.refresh();
+    expect(working(main)).toBeNull();
+    expect(working(kiln)?.nextElementSibling?.textContent).toBe("Kiln schedule");
+    kiln.focus();
+    expect(document.activeElement).toBe(kiln);
+    expect(getByRole(document.body, "tab", { name: "Kiln schedule", description: indicator.name })).toBe(kiln);
+    expect(working(kiln)).toBeTruthy();
+
+    entry = { running: false, working: { main: false, threads: [] } };
+    await activity.refresh();
+    expect(queryByRole(document.body, "img", indicator)).toBeNull();
+
+    entry = { running: true };
+    await activity.refresh();
+    expect(working(main)).toBeTruthy();
+    expect(working(kiln)).toBeNull();
+    entry = { running: true, workingThread: "Kiln schedule" };
+    await activity.refresh();
+    expect(queryByRole(document.body, "img", indicator)).toBeNull();
+  } finally {
+    activity.stop();
+  }
+});
+
 it("filters titles only, trimming whitespace and ignoring case", () => {
   expect(filterThreads([first, second], "  LaZe ")).toEqual([first]);
   expect(filterThreads([first, second], "  ")).toEqual([first, second]);

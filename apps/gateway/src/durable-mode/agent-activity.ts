@@ -56,6 +56,7 @@ const activitySchema = z.object({
   replies: z.object({ main: timestamp, threads: z.record(z.string(), timestamp) }).optional(),
   excerpt: z.string(),
   workingThread: z.string().optional(),
+  working: z.object({ main: z.boolean(), threads: z.array(z.string()) }).optional(),
   threadReply: z.object({ thread: z.string(), text: z.string(), at: timestamp }).optional(),
   lastMessageAt: timestamp.optional(),
   ownExcerpt: z.literal(true).optional(),

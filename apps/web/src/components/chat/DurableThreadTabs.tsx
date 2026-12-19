@@ -66,10 +66,19 @@ export function createDurableThreads(
 
   // Finished-reply times come from the agent activity snapshot, refreshed whenever a run starts or ends.
   // They stay 0 while a run is going, so a tab lights up when its reply lands, not when the run starts.
-  const replies = () => {
+  const activity = () => {
     const id = agentId();
-    return id && api.unreadMarks ? agentActivity(id)?.replies : undefined;
+    return id ? agentActivity(id) : undefined;
   };
+  const working = (threadId?: string) => {
+    if (api.workingSource === "room") {
+      return threadId !== undefined && Boolean(items().find(({ id }) => id === threadId)?.working);
+    }
+    const entry = activity();
+    if (threadId !== undefined) return entry?.working?.threads.includes(threadId) ?? false;
+    return entry?.working?.main ?? Boolean(entry?.running && !entry.workingThread);
+  };
+  const replies = () => api.unreadMarks ? activity()?.replies : undefined;
   const replyAt = (threadId?: string) => {
     const known = replies();
     return threadId === undefined ? known?.main : known?.threads[threadId];
@@ -121,7 +130,7 @@ export function createDurableThreads(
 
   return {
     items, active, select, error, busy, openTabs, hasDraft, draftActive, openDraft,
-    unread,
+    unread, working,
     settled, known,
     rootLabel: api.rootLabel,
     tablistLabel: api.tablistLabel,
@@ -210,7 +219,7 @@ function ClosedThreadMenu(props: {
   all: Accessor<boolean>;
   current: Accessor<string | undefined>;
   canChange: Accessor<boolean>;
-  threads: Pick<ReturnType<typeof createDurableThreads>, "open" | "remove" | "openDraft" | "canRemove" | "canStart">;
+  threads: Pick<ReturnType<typeof createDurableThreads>, "open" | "remove" | "openDraft" | "canRemove" | "canStart" | "working">;
 }) {
   const menuId = createUniqueId();
   const [open, setOpen] = createSignal(false);
@@ -494,7 +503,7 @@ function ClosedThreadMenu(props: {
                         <span class="durable-thread-row-title">
                           <Show when={here()}><Icon name="check" class="durable-thread-here" role="img" aria-label="Open now" /></Show>
                           <span class="durable-thread-row-text">{highlight()}</span>
-                          <Show when={thread().working}><ThreadWorking /></Show>
+                          <Show when={props.threads.working(id)}><ThreadWorking /></Show>
                         </span>
                         <span class="durable-thread-age">
                           <Show when={opening() === id} fallback={<>
@@ -555,10 +564,10 @@ export function DurableThreadTabs(props: {
   agentId?: string;
   threads: Pick<ReturnType<typeof createDurableThreads>,
     "items" | "active" | "select" | "unread" | "error" | "busy" | "openTabs" | "move" | "hasDraft" | "draftActive" | "openDraft" | "closeDraft" | "close" | "open" | "remove" | "rename">
-    & Partial<Pick<ReturnType<typeof createDurableThreads>, "rootLabel" | "tablistLabel" | "allThreadsInMenu" | "canRename" | "canRemove" | "canReorder" | "canStart">>;
+    & Partial<Pick<ReturnType<typeof createDurableThreads>, "rootLabel" | "tablistLabel" | "allThreadsInMenu" | "canRename" | "canRemove" | "canReorder" | "canStart" | "working">>;
 }) {
   // A bar given no scope facts is the agent chat's: Main, rename, delete and reorder.
-  const threads = { rootLabel: "Main", tablistLabel: "Conversation and threads", allThreadsInMenu: false, canRename: true, canRemove: true, canReorder: true, canStart: () => true, ...props.threads };
+  const threads = { rootLabel: "Main", tablistLabel: "Conversation and threads", allThreadsInMenu: false, canRename: true, canRemove: true, canReorder: true, canStart: () => true, working: (_threadId?: string) => false, ...props.threads };
   const phone = createPhone();
   const menuAll = () => threads.allThreadsInMenu && phone();
   const mainId = createUniqueId();
@@ -566,8 +575,13 @@ export function DurableThreadTabs(props: {
   const canChange = () => !threads.busy() && !impersonationStatus()?.active;
   const open = threads.openTabs;
   const mainActive = () => !threads.draftActive() && !threads.active();
-  createEffect(on(() => threads.draftActive() ? draftId : threads.active(), (id) => {
-    if (id) document.getElementById(mainId + id)?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  const visibleTab = createMemo(() => {
+    if (threads.draftActive()) return draftId;
+    const id = threads.active();
+    return open().some((thread) => thread.id === id) ? id : undefined;
+  });
+  createEffect(on(visibleTab, (id) => {
+    if (id) document.getElementById(mainId + id)?.parentElement?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }));
   const menuItems = () => threads.items().filter((thread) => menuAll() || thread.closed)
     .sort((a, b) => Number(a.closed) - Number(b.closed) || b.lastActivityAt - a.lastActivityAt);
@@ -642,8 +656,10 @@ export function DurableThreadTabs(props: {
         <div class="durable-thread-item durable-thread-main" role="presentation" classList={{ selected: mainActive() }}
           onDragOver={() => setDropIndex(undefined)}>
           <button id={mainId} type="button" role="tab" class="durable-thread-tab" aria-selected={mainActive()}
+            aria-label={threads.rootLabel} aria-describedby={threads.working() ? mainId + "-working-main" : undefined}
             tabIndex={mainActive() ? 0 : -1} onClick={() => threads.select()} onKeyDown={navigateTabs}>
-            {threads.rootLabel}
+            <Show when={threads.working()}><ThreadWorking descriptionId={mainId + "-working-main"} /></Show>
+            <span class="durable-thread-label">{threads.rootLabel}</span>
           </button>
           <Show when={threads.unread()}>
             <span class="durable-thread-dot durable-thread-main-dot" role="img" aria-label="Unread messages" />
@@ -652,6 +668,7 @@ export function DurableThreadTabs(props: {
         <For each={open().map(({ id }) => id)}>{(id, index) => {
           const thread = () => open().find((item) => item.id === id)!;
           const active = () => !threads.draftActive() && threads.active() === id;
+          const working = () => threads.working(id);
           return <div class="durable-thread-item" role="presentation" classList={{
             selected: active(),
             "durable-thread-drop-before": dropIndex() === index(),
@@ -674,6 +691,7 @@ export function DurableThreadTabs(props: {
             }}>
             <Show when={renaming() === id} fallback={
               <button id={mainId + id} type="button" class="durable-thread-tab" role="tab"
+                aria-label={thread().title} aria-describedby={working() ? mainId + "-working-" + id : undefined}
                 aria-selected={active()} tabIndex={active() ? 0 : -1}
                 title={thread().title + (threads.canRename ? "\nDouble-click to rename" : thread().startedBy ? "\nStarted by " + thread().startedBy!.name : "")}
                 aria-keyshortcuts={threads.canReorder ? "Control+Shift+ArrowLeft Control+Shift+ArrowRight F2" : undefined}
@@ -687,6 +705,7 @@ export function DurableThreadTabs(props: {
                 onDragEnd={endDrag}
                 onClick={() => threads.select(id)} onDblClick={() => startRename(id)}
                 onKeyDown={(event) => navigateTabs(event, id)}>
+                <Show when={working()}><ThreadWorking descriptionId={mainId + "-working-" + id} /></Show>
                 <span class="durable-thread-label">{thread().title}</span>
               </button>
             }>
@@ -701,13 +720,12 @@ export function DurableThreadTabs(props: {
                 onBlur={(event) => finishRename(thread(), event.currentTarget, true, false)} />
             </Show>
             <span class="durable-thread-end">
-              <Show when={thread().working}><ThreadWorking /></Show>
               <Show when={threads.unread(id)}>
                 <span class="durable-thread-dot" role="img" aria-label="Unread messages" />
               </Show>
               <button type="button" class="durable-thread-close" title="Close thread" tabIndex={active() ? 0 : -1}
                 disabled={!canChange()} aria-label={`Close ${thread().title}`} onClick={(event) => void closeTab(thread(), event.currentTarget)}>
-                <Icon name="x" aria-hidden="true" />
+                <Icon name="x" size={13} aria-hidden="true" />
               </button>
             </span>
           </div>;
@@ -728,7 +746,7 @@ export function DurableThreadTabs(props: {
                   threads.closeDraft();
                   if (hadFocus) document.getElementById(mainId + (threads.active() ?? ""))?.focus();
                 }}>
-                <Icon name="x" aria-hidden="true" />
+                <Icon name="x" size={13} aria-hidden="true" />
               </button>
             </span>
           </div>

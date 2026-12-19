@@ -401,6 +401,7 @@ Feed events do not count toward the sidebar's message scan limit.
 Entries also include these optional fields when applicable:
 
 - `workingThread` names the most recently active running thread when Main is idle.
+- `working: { main, threads }` reports whether Main is running and the IDs of all running open threads. Older linked gateways may omit it.
 - `threadReply` is `{ thread, text, at }` for the newest reply in an open thread
   when it is newer than the last Main message. Inherited fork history is excluded.
 - `lastMessageAt` is the timestamp of the latest Main message or displayed thread reply.

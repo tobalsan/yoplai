@@ -350,7 +350,8 @@ it("marks a working thread's tab and keeps the room's own unread out of thread t
   const tabs = within(await page.findByRole("tablist", { name: "Room and threads" }));
   await tabs.findByRole("tab", { name: "Crate sizes" });
   expect(tabs.getAllByRole("img", { name: "An agent is working" })).toHaveLength(1);
-  expect(tabs.getByRole("tab", { name: "Crate sizes" }).closest(".durable-thread-item")!.querySelector('[role="img"]')).toBeTruthy();
+  const workingTab = tabs.getByRole("tab", { name: "Crate sizes", description: "An agent is working" });
+  expect(within(workingTab).getByRole("img", { name: "An agent is working" })).toBeTruthy();
   expect(tabs.queryByRole("img", { name: "Unread messages" })).toBeNull();
   expect(tabs.queryByRole("button", { name: /^Delete/ })).toBeNull();
 });
