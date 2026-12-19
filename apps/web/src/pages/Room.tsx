@@ -306,6 +306,7 @@ function RoomView(props: { room: RoomRef }) {
       {(context) => <div class="chat-view hero-sent room-view">
         <main class="chat-main" ref={setChatColumn}>
           <DurableThreadTabs threads={barThreads} />
+          <div class="room-conversation">
           <Show when={paneKey()} keyed
             fallback={<p role="status" class="room-thread-loading">Loading thread…</p>}>{(_generation) => {
             const threadId = untrack(() => { const current = pane(); return current === "room" || current === "draft" ? undefined : current; });
@@ -320,14 +321,12 @@ function RoomView(props: { room: RoomRef }) {
               refusal: () => draft.files.uploadingFiles() ? "Wait for the current upload to finish before attaching files." : "",
               onFiles: draft.files.attachFiles,
               onRefusal: draft.files.setUploadError,
-              composerSelector: ".room-comp-wrap",
             });
-            const historyDrop = () => drop.isFileDragActive() && drop.activeDropZone() === "history";
             if (paneName === "draft") {
               // An empty draft has no agents at work.
               setRoomStatus({});
               return <>
-              <div class="chat-body room-body"><div class="messages room-messages" classList={{ "drop-target": historyDrop() }} aria-label="New thread" /></div>
+              <div class="chat-body room-body"><div class="messages room-messages" aria-label="New thread" /></div>
               <Show when={!context().archived} fallback={archivedNotice(context())}>
               <RoomComposer agents={profiles()} hasAgents={context().hasAgents} roomName={context().name} files={draft.files} draft={draft.text} drop={drop}
                 placeholder={"Start a thread in " + context().name}
@@ -460,7 +459,7 @@ function RoomView(props: { room: RoomRef }) {
             const reveal = createScrollReveal();
             return <>
               <div class="chat-body room-body">
-                <div class="messages room-messages" classList={{ scrolling: reveal.scrolling(), "drop-target": historyDrop() }} ref={scroller} aria-label={threadId ? "Thread feed" : "Room feed"} onClick={(event) => void copyTranscriptCode(event)}
+                <div class="messages room-messages" classList={{ scrolling: reveal.scrolling() }} ref={scroller} aria-label={threadId ? "Thread feed" : "Room feed"} onClick={(event) => void copyTranscriptCode(event)}
                   onScroll={(event) => {
                     reveal.onScroll();
                     if (scrollFrame) return;
@@ -556,6 +555,7 @@ function RoomView(props: { room: RoomRef }) {
               </Show>
             </>;
           }}</Show>
+          </div>
         </main>
         <input ref={input} hidden type="file" multiple aria-label="Room files" disabled={uploading()} onChange={(event) => {
           const selected = Array.from(event.currentTarget.files ?? []);

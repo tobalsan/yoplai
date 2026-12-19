@@ -1,6 +1,4 @@
-import { createEffect, createMemo, createSignal, onCleanup } from "solid-js";
-
-type DropZone = "history" | "composer" | "attach";
+import { createEffect, createSignal, onCleanup } from "solid-js";
 
 export function createFileDrop(options: {
   root: () => HTMLElement | undefined;
@@ -8,34 +6,16 @@ export function createFileDrop(options: {
   onFiles: (files: FileList) => void;
   refusal: () => string;
   onRefusal: (message: string) => void;
-  composerSelector?: string;
 }) {
   const [isFileDragActive, setIsFileDragActive] = createSignal(false);
-  const [activeDropZone, setActiveDropZone] = createSignal<DropZone | null>(null);
   let fileDragDepth = 0;
 
   const isFileDragEvent = (event: DragEvent) =>
     Array.from(event.dataTransfer?.types ?? []).includes("Files");
 
-  const getDropZone = (target: EventTarget | null): DropZone | null => {
-    const element = target instanceof Element ? target : null;
-    if (!element) return null;
-    if (element.closest(".attach-btn")) return "attach";
-    if (element.closest(options.composerSelector ?? ".input-pill, .input-area")) {
-      return "composer";
-    }
-    if (element.closest(".messages")) return "history";
-    return null;
-  };
-
   const resetFileDragState = () => {
     fileDragDepth = 0;
     setIsFileDragActive(false);
-    setActiveDropZone(null);
-  };
-
-  const updateDropZoneFromEvent = (event: DragEvent) => {
-    setActiveDropZone(getDropZone(event.target));
   };
 
   createEffect(() => {
@@ -53,7 +33,6 @@ export function createFileDrop(options: {
       dragEvent.preventDefault();
       fileDragDepth += 1;
       setIsFileDragActive(true);
-      updateDropZoneFromEvent(dragEvent);
     };
 
     const handleRootDragOver = (event: Event) => {
@@ -63,7 +42,6 @@ export function createFileDrop(options: {
       dragEvent.preventDefault();
       if (dragEvent.dataTransfer) dragEvent.dataTransfer.dropEffect = "copy";
       setIsFileDragActive(true);
-      updateDropZoneFromEvent(dragEvent);
     };
 
     const handleRootDragLeave = (event: Event) => {
@@ -100,15 +78,5 @@ export function createFileDrop(options: {
     });
   });
 
-  const fileDropHint = createMemo(() => {
-    if (!isFileDragActive()) return "";
-    if (activeDropZone() === "history") return "Drop files into the chat.";
-    if (activeDropZone() === "composer") {
-      return "Drop files to attach them to your next message.";
-    }
-    if (activeDropZone() === "attach") return "Drop files on + to attach.";
-    return "Drop files to attach them.";
-  });
-
-  return { isFileDragActive, activeDropZone, fileDropHint };
+  return { isFileDragActive };
 }

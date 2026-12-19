@@ -1,4 +1,3 @@
-import { Icon } from "../ui/Icon";
 import { createEffect, createMemo, createSignal, createUniqueId, For, Index, onCleanup, Show } from "solid-js";
 import { roomMentionId, roomMentions, roomMentionTokens } from "@mage/shared/room-mentions";
 import { roomAgentMention } from "../../api/rooms";
@@ -7,7 +6,8 @@ import { Button } from "../ui/Button";
 import { RoomAgentAvatar } from "./RoomAgentAvatar";
 import { FILE_INPUT_ACCEPT } from "../../lib/attachments";
 import type { createChatAttachmentRuntime, PendingFile } from "../../lib/chat-runtime";
-import { PendingAttachments } from "../chat/PendingAttachments";
+import { ComposerAttachmentNotices } from "../chat/PendingAttachments";
+import { ComposerSend, ComposerSurface } from "../chat/ComposerSurface";
 import type { createFileDrop } from "../chat/file-drop";
 import "./RoomComposer.css";
 
@@ -64,6 +64,7 @@ export function RoomComposer(props: {
   const [picking, setPicking] = createSignal(false);
   const [highlighted, setHighlighted] = createSignal(0);
   const sending = () => attachments.uploadingFiles();
+  const uploading = () => sending() && attachments.pendingFiles().length > 0;
   const [error, setError] = createSignal("");
   const canSend = () => props.agents.length > 0 || props.hasAgents === true;
   const agentIds = createMemo(() => props.agents.map((agent) => agent.id));
@@ -85,7 +86,7 @@ export function RoomComposer(props: {
     return props.agents.map((agent) => ({ agent, rank: rank(agent, typed) })).filter((item) => item.rank >= 0)
       .sort((a, b) => a.rank - b.rank).map((item) => item.agent);
   });
-  const open = () => picking() && !!token() && props.agents.length > 0;
+  const open = () => !uploading() && picking() && !!token() && props.agents.length > 0;
   const active = () => options()[highlighted()];
   const optionId = (agent: RoomAgentProfile) => `${listId}-${agent.id}`;
   createEffect(() => { query(); setHighlighted(0); });
@@ -103,6 +104,7 @@ export function RoomComposer(props: {
   }
 
   function place(start: number, end: number, text: string, caret = start + text.length) {
+    if (uploading()) return;
     setMessage(message().slice(0, start) + text + message().slice(end));
     setCursor(caret);
     setPicking(false);
@@ -123,6 +125,7 @@ export function RoomComposer(props: {
   }
   props.registerInsert(insert);
   props.registerReply?.((agent) => {
+    if (uploading()) return;
     if (roomMentions(message(), agentIds()).includes(agent.id)) {
       textarea.focus();
       return;
@@ -203,16 +206,16 @@ export function RoomComposer(props: {
         <Button onClick={props.onAddAgent}>Add an agent to start</Button>
       </Show>
     }>
-      <PendingAttachments files={attachments} drop={props.drop} />
+      <ComposerAttachmentNotices drop={props.drop?.isFileDragActive()} error={error() || attachments.uploadError()} />
       <input type="file" ref={fileInput} hidden multiple accept={FILE_INPUT_ACCEPT} aria-label="Choose attachments"
         disabled={sending()} onChange={(event) => {
           if (!sending() && event.currentTarget.files?.length) attachments.attachFiles(event.currentTarget.files);
           event.currentTarget.value = "";
         }} />
-      <div class="room-comp" ref={pill} classList={{ "drop-target": props.drop?.activeDropZone() === "composer" }}>
-        <Show when={props.drop?.activeDropZone() === "composer"}>
-          <div class="input-drop-hint">Drop files to attach</div>
-        </Show>
+      <ComposerSurface ref={(element) => { pill = element; }} files={attachments}
+        attachDisabled={sending()} onAttach={() => fileInput.click()}
+        actions={<ComposerSend type="submit" label="Send" disabled={sending() || (!message().trim() && !attachments.pendingFiles().length)} />}
+      >
         <span class="room-comp-measure" ref={measure} aria-hidden="true" />
         <Show when={open()}>
           <div ref={list} id={listId} class="room-comp-menu" role="listbox" aria-label="Agents in this room"
@@ -233,10 +236,6 @@ export function RoomComposer(props: {
             }</For>
           </div>
         </Show>
-        <button type="button" class="room-comp-icon attach-btn" aria-label="Attach files" onClick={() => fileInput.click()}
-          classList={{ "drop-target": props.drop?.activeDropZone() === "attach" }} disabled={sending()}>
-          <Icon name="paperclip" aria-hidden="true" />
-        </button>
         <div class="room-comp-field" ref={field} classList={{ "room-comp-painted": paintingMentions() }}>
           <Show when={draft().mentions.length > 0}>
             <div class="room-comp-mirror" ref={mirror} aria-hidden="true">
@@ -249,7 +248,7 @@ export function RoomComposer(props: {
               </>}</Index>{draft().tail}
             </div>
           </Show>
-          <textarea ref={textarea} aria-label="Message" placeholder={props.placeholder ?? `Message ${props.roomName}`} rows={1} value={message()}
+          <textarea ref={textarea} class="input" readOnly={uploading()} aria-label="Message" placeholder={props.placeholder ?? `Message ${props.roomName}`} rows={1} value={message()}
             role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded={open()} aria-controls={open() ? listId : undefined}
             aria-activedescendant={open() && active() ? optionId(active()!) : undefined}
             onInput={(event) => {
@@ -257,6 +256,12 @@ export function RoomComposer(props: {
               if (!text.startsWith(freshMention() + " ")) setFreshMention("");
               setMessage(text);
               sync(event.currentTarget);
+            }}
+            onPaste={(event) => {
+              const files = event.clipboardData?.files;
+              if (!files?.length) return;
+              event.preventDefault();
+              if (!sending()) attachments.attachFiles(files);
             }}
             onScroll={syncMirror}
             onCompositionStart={() => setComposing(true)}
@@ -266,14 +271,10 @@ export function RoomComposer(props: {
             onBlur={() => setPicking(false)}
             onKeyDown={keydown} />
         </div>
-        <button type="submit" class="room-comp-icon" aria-label="Send" disabled={sending() || (!message().trim() && !attachments.pendingFiles().length)}>
-          <Icon name={sending() ? "loader" : "arrow-right"} aria-hidden="true" />
-        </button>
-      </div>
+      </ComposerSurface>
       <Show when={props.agents.length}>
         <p class="room-comp-hint">Agents only reply when you @mention them. Everything else is context they read.</p>
       </Show>
     </Show>
-    <Show when={error()}><p class="room-comp-note room-comp-error" role="alert">{error()}</p></Show>
   </form>;
 }

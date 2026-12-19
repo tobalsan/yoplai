@@ -35,6 +35,36 @@ function type(value: string, caret = value.length) {
 }
 const selected = () => root.querySelector('[role="option"][aria-selected="true"]')?.textContent ?? "";
 
+it("keeps Send available with a draft and leaves run controls out of the composer", () => {
+  type("@pom check the orchard");
+  const composer = within(root);
+  expect(composer.getByRole<HTMLButtonElement>("button", { name: "Send" }).disabled).toBe(false);
+  expect(composer.queryByRole("button", { name: /stop/i })).toBeNull();
+  expect(composer.queryByText(/reads this before|Sends when|Stops .* sends this/)).toBeNull();
+});
+
+it("previews only image attachments and lets the user remove a file", () => {
+  vi.stubGlobal("URL", class extends URL {
+    static createObjectURL() { return "blob:tile-preview"; }
+    static revokeObjectURL() {}
+  });
+  try {
+    const page = within(root);
+    fireEvent.change(page.getByLabelText("Choose attachments"), { target: { files: [
+      new File(["image"], "tile.png", { type: "image/png" }),
+      new File(["variety,count"], "orchard.csv", { type: "text/csv" }),
+    ] } });
+    expect(page.getByRole("button", { name: "Remove orchard.csv" })).toBeTruthy();
+    expect(root.querySelectorAll("img")).toHaveLength(1);
+    fireEvent.click(page.getByRole("button", { name: "Remove tile.png" }));
+    expect(page.queryByRole("button", { name: "Remove tile.png" })).toBeNull();
+    expect(root.querySelectorAll("img")).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Remove orchard.csv" })).toBeTruthy();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it("opens only while the caret is in an @token, not on plain click", () => {
   type("hello");
   fireEvent.click(box());

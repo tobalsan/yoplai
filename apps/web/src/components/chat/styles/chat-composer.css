@@ -1,94 +1,231 @@
 /* Composer (inline layer) */
 
-        .desktop-chat-repair {
-          flex: none;
-          padding: 8px 12px;
-        }
-
-        .desktop-chat-repair > button {
-          white-space: nowrap;
-        }
-
-        .composer-zone {
+        .composer-zone,
+        .room-comp-wrap {
           position: relative;
+          flex: none;
+          z-index: 1;
           width: min(100%, var(--transcript-width));
-          margin: 0 auto;
-          padding: 0 18px 22px;
+          margin-inline: auto;
+          padding: 0 32px 18px;
         }
 
-        .input-area {
+        .chat-view:not(.room-view) .chat-body > .messages {
+          padding-block-end: calc(var(--composer-height, 138px) + 12px);
+        }
+
+        .hero-sent .composer-zone::before,
+        .room-comp-wrap::before {
+          content: "";
+          position: absolute;
+          inset: auto 0 0;
+          height: 100px;
+          z-index: -1;
+          background: linear-gradient(to top, var(--surface) 30%, transparent);
+          pointer-events: none;
+        }
+
+        .room-conversation {
+          display: flex;
+          flex-direction: column;
+          position: relative;
+          flex: 1;
+          min-height: 0;
+        }
+
+        .room-conversation .room-comp-wrap { margin-block-start: -24px; }
+        .room-conversation .room-comp-wrap::before { height: calc(100% + 24px); }
+
+        :is(.chat-body, .room-conversation):has(.drop-banner)::after {
+          content: "";
+          position: absolute;
+          inset: 10px;
+          z-index: 6;
+          pointer-events: none;
+          border: 1.5px dashed color-mix(in oklch, var(--accent-ink) 55%, transparent);
+          border-radius: calc(var(--r-lg) + 4px);
+          background: linear-gradient(to bottom, color-mix(in oklch, var(--accent) 7%, transparent), transparent 35%);
+        }
+
+        .desktop-chat-repair {
+          display: flex;
+          align-items: center;
+          flex-wrap: wrap;
+          gap: 8px;
+          margin: 0 0 8px;
+          padding: 8px 10px;
+          border-radius: var(--r-lg);
+          background: var(--warning-wash);
+          color: var(--ink);
+          font-size: var(--type-sm);
+          line-height: var(--leading-sm);
+        }
+
+        .desktop-chat-repair > svg { flex: none; color: var(--warning); }
+        .desktop-chat-repair p { flex: 1; min-width: 12ch; margin: 0; overflow-wrap: anywhere; }
+        .desktop-chat-repair-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-inline-start: auto; }
+        .desktop-chat-repair-actions .ui-button { padding: 4px 8px; white-space: nowrap; }
+
+        .file-input { display: none; }
+
+        .input-pill {
+          position: relative;
+          padding: 12px 10px 8px 16px;
+          border-radius: 14px;
+          background: var(--glass);
+          -webkit-backdrop-filter: blur(18px) saturate(180%);
+          backdrop-filter: blur(18px) saturate(180%);
+          box-shadow: inset 0 1px 0 var(--glass-edge), 0 0 0 1px var(--glass-rim), var(--elev-2);
+        }
+
+        .input-pill:focus-within {
+          box-shadow: inset 0 1px 0 var(--glass-edge), 0 0 0 1px var(--glass-rim),
+            0 0 0 3px color-mix(in oklch, var(--accent) 35%, transparent), var(--elev-2);
+        }
+
+        .input-pill .input {
+          display: block;
           width: 100%;
+          min-height: var(--leading-xl);
+          max-height: 240px;
+          padding: 0;
+          margin: 0;
+          border: 0;
+          outline: 0;
+          box-shadow: none;
+          background: transparent;
+          color: var(--ink);
+          font: 400 var(--type-xl)/var(--leading-xl) var(--font);
+          resize: none;
+          overflow-y: auto;
         }
 
-        .input-area.drop-active {
-          background:
-            linear-gradient(180deg, var(--accent-wash), transparent 70%);
+        .input-pill .input::placeholder { color: var(--ink-faint); }
+        .input-pill .input:disabled { opacity: .5; }
+
+        .composer-tools, .composer-actions { display: flex; align-items: center; gap: 6px; }
+        .composer-tools { margin: 6px 0 0 -8px; }
+        .composer-actions { min-width: 0; margin-inline-start: auto; }
+
+        .composer-busy-hint, .uploading-label {
+          color: var(--ink-faint);
+          font-size: var(--type-xs);
+          line-height: var(--leading-xs);
         }
 
-        .file-input {
-          display: none;
+        .composer-busy-hint {
+          margin-inline-end: 2px;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
         }
+
+        .input-pill .pill-btn {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex: none;
+          width: 32px;
+          height: 32px;
+          padding: 0;
+          border: 0;
+          border-radius: var(--r-full);
+          cursor: pointer;
+        }
+
+        .input-pill .pill-btn:disabled { cursor: default; }
+        .input-pill .attach-btn { color: var(--ink-muted); background: transparent; }
+        .input-pill .attach-btn:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+        .input-pill .attach-btn:disabled { opacity: .5; }
+        .input-pill .send-btn { background: var(--accent); color: var(--on-accent); }
+        .input-pill .send-btn:disabled { background: var(--field); color: var(--ink-faint); opacity: 1; filter: none; }
+        .input-pill :is(.send-btn, .stop-btn):active:not(:disabled) { transform: scale(.94); }
+
+        .input-pill .stop-btn {
+          width: auto;
+          gap: 7px;
+          padding: 0 14px 0 12px;
+          background: var(--ink);
+          color: var(--surface);
+          font-size: var(--type-sm);
+          font-weight: 600;
+          line-height: var(--leading-sm);
+        }
+
+        .input-pill .stop-icon { width: 32px; padding: 0; }
+        .stop-square { width: 10px; height: 10px; border-radius: 2px; background: currentColor; }
+        .input-pill .stop-btn.stopping { opacity: .55; cursor: wait; }
+
+        .drop-banner, .upload-error {
+          margin: 0 0 8px;
+          padding-inline-start: 4px;
+          font-size: var(--type-sm);
+          line-height: var(--leading-sm);
+        }
+
+        .drop-banner {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          color: var(--accent-ink);
+          font-weight: 500;
+          pointer-events: none;
+        }
+
+        .upload-error { color: var(--danger); }
 
         .pending-attachments {
           display: flex;
           align-items: center;
           flex-wrap: wrap;
-          gap: 8px;
-          width: 100%;
-          padding: 0 0 10px;
-        }
-
-        .drop-banner {
-          width: 100%;
-          padding: 0 0 10px;
-          color: var(--accent-ink);
-          font-size: 12px;
-          font-weight: 600;
-          letter-spacing: 0.01em;
+          gap: 6px;
+          margin: -4px 0 10px -6px;
         }
 
         .attachment-pill {
           display: inline-flex;
           align-items: center;
           gap: 8px;
-          max-width: 240px;
-          padding: 6px 8px;
-          border-radius: var(--radius-sm);
-          background: var(--tool-bg);
-          border: 1px solid var(--tool-border);
-        }
-
-        .attachment-thumb {
-          width: 24px;
-          height: 24px;
-          object-fit: cover;
-          border-radius: 4px;
-          flex-shrink: 0;
-        }
-
-        .attachment-name {
           min-width: 0;
-          overflow: hidden;
-          text-overflow: ellipsis;
-          white-space: nowrap;
-          font-size: 12px;
-          color: var(--ink-muted);
+          max-width: min(240px, 100%);
+          height: 36px;
+          padding: 0 4px 0 6px;
+          border-radius: var(--r-md);
+          background: var(--sunken);
+          color: var(--ink);
+          font-size: var(--type-sm);
+          font-weight: 500;
+          line-height: var(--leading-sm);
         }
 
-        .attachment-remove {
-          width: 18px;
-          height: 18px;
-          border: none;
-          border-radius: 4px;
+        .attachment-thumb, .attachment-file-icon { width: 24px; height: 24px; flex: none; }
+        .attachment-thumb { object-fit: cover; border-radius: var(--r-xs); }
+        .attachment-file-icon { display: grid; place-items: center; color: var(--ink-muted); }
+        .attachment-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+        .input-pill .attachment-remove {
+          flex: none;
+          display: grid;
+          place-items: center;
+          width: 26px;
+          height: 26px;
+          padding: 0;
+          border: 0;
+          border-radius: var(--r-md);
           background: transparent;
           color: var(--ink-faint);
           cursor: pointer;
-          line-height: 1;
         }
 
-        .attachment-remove:hover:not(:disabled) {
-          background: color-mix(in srgb, var(--ink) 6%, transparent);
-          color: var(--ink);
+        .input-pill .attachment-remove:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+        .input-pill .attachment-remove:disabled { opacity: .4; cursor: default; }
+        .uploading-label { display: inline-flex; align-items: center; gap: 6px; margin-inline-start: 4px; }
+
+        @media (max-width: 760px) {
+          .composer-zone, .room-comp-wrap { padding: 0 10px 10px; }
+          .composer-busy-hint { display: none; }
+          .input-pill .pill-btn { width: 38px; height: 38px; }
+          .input-pill .stop-btn:not(.stop-icon) { width: auto; }
         }
 
         .annotation-notes {
@@ -107,9 +244,9 @@
           gap: 6px;
           max-width: 320px;
           padding: 4px 4px 4px 6px;
-          border-radius: var(--radius-sm);
-          background: var(--tool-bg);
-          border: 1px solid var(--tool-border);
+          border-radius: var(--r-lg);
+          background: var(--sunken);
+          border: 1px solid var(--line);
           font-size: 12px;
         }
 
@@ -120,8 +257,8 @@
           padding: 0 5px;
           box-sizing: border-box;
           border-radius: 9px;
-          background: var(--primary);
-          color: var(--on-ink);
+          background: var(--ink);
+          color: var(--surface);
           font-weight: 600;
           line-height: 18px;
           text-align: center;
@@ -176,187 +313,6 @@
           outline-offset: 2px;
         }
 
-        .uploading-label,
-        .upload-error {
-          color: var(--ink-faint);
-          font-size: 12px;
-        }
-
-        .upload-error {
-          width: 100%;
-          padding: 0 0 8px;
-          color: var(--danger);
-        }
-
-        .pill-btn {
-          width: 34px;
-          height: 34px;
-          border-radius: 50%;
-          border: 1px solid transparent;
-          background: transparent;
-          color: var(--ink-muted);
-          cursor: pointer;
-          flex-shrink: 0;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.18s ease, box-shadow 0.18s ease;
-        }
-
-        .pill-btn:hover:not(:disabled) {
-          background: color-mix(in srgb, var(--ink) 7%, transparent);
-          color: var(--ink);
-        }
-
-        .attach-btn.drop-target {
-          background: var(--accent);
-          color: var(--on-accent);
-          border-color: var(--accent);
-          box-shadow: 0 0 0 4px var(--accent-wash);
-          transform: translateY(-1px);
-        }
-
-        .attach-btn:disabled {
-          opacity: 0.5;
-          cursor: not-allowed;
-        }
-
-        .input-pill {
-          display: flex;
-          align-items: flex-end;
-          gap: 6px;
-          padding: 7px 7px 7px 6px;
-          background: var(--surface-1);
-          border: 1px solid color-mix(in srgb, var(--surface-2) 82%, transparent);
-          border-radius: 24px;
-          box-shadow: 0 12px 38px color-mix(in srgb, var(--scrim) 50%, transparent);
-          transition: border-color 0.2s ease, box-shadow 0.2s ease;
-        }
-
-        .input-pill.drop-target,
-        .room-comp.drop-target {
-          border-color: var(--accent);
-          box-shadow: 0 0 0 4px var(--accent-wash);
-          background:
-            linear-gradient(180deg, var(--accent-wash), transparent 70%),
-            var(--surface-1);
-        }
-
-        .input-drop-hint {
-          position: absolute;
-          top: 8px;
-          right: 14px;
-          z-index: 1;
-          pointer-events: none;
-          color: var(--accent-ink);
-          font-size: 11px;
-          font-weight: 700;
-          letter-spacing: 0.04em;
-          text-transform: uppercase;
-        }
-
-        .input-pill:focus-within {
-          border-color: color-mix(in srgb, var(--primary) 44%, var(--surface-2));
-          box-shadow:
-            0 0 0 3px var(--primary-glow),
-            0 14px 42px color-mix(in srgb, var(--scrim) 25%, transparent);
-        }
-
-        .input {
-          flex: 1;
-          min-width: 0;
-          padding: 8px 6px;
-          background: transparent;
-          border: none;
-          color: var(--ink);
-          font-size: 15px;
-          line-height: 18px;
-          resize: none;
-          outline: none;
-          font-family: inherit;
-          overflow-y: auto;
-        }
-
-        .input::placeholder {
-          color: var(--ink-faint);
-        }
-
-        .input:disabled {
-          opacity: 0.5;
-        }
-
-        .send-btn,
-        .stop-btn {
-          border-radius: 50%;
-          cursor: pointer;
-        }
-
-        .send-btn {
-          color: var(--ink-faint);
-        }
-
-        .send-btn:not(:disabled) {
-          background: var(--accent);
-          color: var(--on-accent);
-          border-color: var(--accent);
-          box-shadow: 0 6px 16px color-mix(in srgb, var(--accent) 18%, transparent);
-        }
-
-        .send-btn:not(:disabled):hover,
-        .stop-btn:hover:not(:disabled) {
-          transform: translateY(-1px);
-        }
-
-        .send-btn:not(:disabled):active,
-        .stop-btn:active:not(:disabled) {
-          transform: translateY(0);
-        }
-
-        .send-btn:disabled {
-          background: var(--field);
-          cursor: not-allowed;
-        }
-
-        .send-icon {
-          width: 17px;
-          height: 17px;
-          stroke-width: 2.25;
-          transition: transform 0.2s ease;
-        }
-
-        .send-btn:not(:disabled):hover .send-icon {
-          transform: translateY(-2px);
-        }
-
-        .stop-btn {
-          width: auto;
-          height: 32px;
-          gap: 7px;
-          padding: 0 14px 0 12px;
-          border-radius: var(--r-full);
-          background: var(--ink);
-          color: var(--on-ink);
-          font-family: inherit;
-          font-size: 13px;
-          font-weight: 600;
-          line-height: 18px;
-        }
-
-        .stop-btn svg {
-          width: 10px;
-          height: 10px;
-        }
-
-        .stop-btn:hover:not(:disabled) {
-          background: color-mix(in srgb, var(--ink) 86%, var(--on-ink));
-          color: var(--on-ink);
-        }
-
-        .stop-btn.stopping {
-          opacity: 0.65;
-          cursor: not-allowed;
-        }
-
         .context-ring-wrap { position: relative; flex: none; }
 
         .context-ring {
@@ -375,7 +331,7 @@
 
         .context-ring:hover { background: var(--hover); }
         .context-ring:focus-visible { outline: 2px solid var(--focus-ring); }
-        .context-ring.warning { color: var(--quota-warn); }
+        .context-ring.warning { color: var(--warning); }
         .context-ring.danger { color: var(--danger); }
         .context-ring-track { stroke: var(--line-control); }
         .context-ring-fill { stroke: currentColor; transform: rotate(-90deg); transform-origin: center; }
@@ -424,32 +380,6 @@
           color: var(--danger);
           font-size: 12px;
           line-height: 1.4;
-        }
-
-        @media (max-width: 720px) {
-          .input-area {
-            padding: 0;
-          }
-
-          .composer-zone {
-            padding: 0 12px 14px;
-          }
-
-          .attach-btn,
-          .send-btn {
-            width: 38px;
-            height: 38px;
-          }
-        }
-
-        @media (prefers-reduced-motion: reduce) {
-          .send-btn,
-          .stop-btn,
-          .attach-btn,
-          .back-btn,
-          .send-icon {
-            transition: none;
-          }
         }
 
         .feed-jump {
@@ -514,7 +444,7 @@
   text-align: start;
   cursor: pointer;
 }
-.subagent-strip-run:hover { background: var(--tool-bg); }
+.subagent-strip-run:hover { background: var(--hover); }
 .subagent-strip-run:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .subagent-strip-gist { color: var(--ink-faint); }
 

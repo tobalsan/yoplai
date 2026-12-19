@@ -3350,6 +3350,44 @@ describe("ChatView abort handling", () => {
     else expect(queryByText(container, "Queued")).toBeNull();
   });
 
+  it("sends a draft through the thread while the agent is running", async () => {
+    const live = { runId: "firing", text: "Checking the kiln.", reasoning: [], toolCalls: [] };
+    const { container, post, composer } = await renderAttachmentThread(() => Response.json({ ...feedWindow([]), live }));
+    await waitFor(() => expect(getByRole(container, "button", { name: "Stop agent" })).toBeTruthy());
+    expect(queryByRole(container, "button", { name: "Send message" })).toBeNull();
+
+    fireEvent.input(composer, { target: { value: "Try a second coat." } });
+    expect(getByRole(container, "button", { name: "Stop agent" })).toBeTruthy();
+    expect(getByText(container, "Orchard reads this before its next step")).toBeTruthy();
+    fireEvent.click(getByRole(container, "button", { name: "Send message" }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ sessionId: "thread:glaze", message: "Try a second coat." }),
+    ));
+  });
+
+  it.each([
+    { mode: "steer", durable: true, hint: "Agent reads this before its next step", placeholder: "Add to what Agent is doing…" },
+    { mode: "queue", durable: true, hint: "Sends when Agent is done", placeholder: "Message Agent…" },
+    { mode: "interrupt", durable: false, hint: "Stops Agent and sends this", placeholder: "Message Agent…" },
+    { mode: undefined, durable: false, hint: "Sends when Agent is done", placeholder: "Message Agent…" },
+  ] as const)("shows the busy Send hint for $mode (Durable: $durable)", async ({ mode, durable, hint, placeholder }) => {
+    fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Agent", durable, queueMode: mode });
+    const view = await startFullStream();
+    try {
+      const field = getByRole(view.container, "textbox") as HTMLTextAreaElement;
+      await waitFor(() => expect(getByRole(view.container, "button", { name: "Stop agent" })).toBeTruthy());
+      expect(field.placeholder).toBe(placeholder);
+      expect(queryByText(view.container, hint)).toBeNull();
+      expect(getByRole(view.container, "button", { name: "Attach files" }).hasAttribute("disabled")).toBe(true);
+      fireEvent.input(field, { target: { value: "Try a second coat." } });
+      expect(getByText(view.container, hint)).toBeTruthy();
+      view.onDone();
+      await waitFor(() => expect(queryByRole(view.container, "button", { name: "Stop agent" })).toBeNull());
+      expect(queryByText(view.container, hint)).toBeNull();
+    } finally { view.dispose(); }
+  });
+
   async function renderAttachmentThread(
     readFeed: () => Response | Promise<Response> = () => Response.json(feedWindow([])),
     threadListError?: () => boolean,
@@ -3576,7 +3614,7 @@ describe("ChatView abort handling", () => {
     button("New thread").click();
     pasteFiles(composer, [new File(["tile"], "tile.png", { type: "image/png" })]);
     button("Send message").click();
-    await waitFor(() => expect(queryByText(container, "Uploading...")).not.toBeNull());
+    await waitFor(() => expect(queryByText(container, "Uploading…")).not.toBeNull());
     button("Close draft").click();
     button("New thread").click();
     expect(button("Attach files").hasAttribute("disabled")).toBe(false);
@@ -3702,7 +3740,7 @@ describe("ChatView abort handling", () => {
     pasteFiles(composer, [new File(["tile"], "tile.png", { type: "image/png" })]);
     fireEvent.input(composer, { target: { value: "Check this tile." } });
     fireEvent.click(getByRole(container, "button", { name: "Send message" }));
-    await waitFor(() => expect(queryByText(container, "Uploading...")).not.toBeNull());
+    await waitFor(() => expect(queryByText(container, "Uploading…")).not.toBeNull());
 
     fireEvent.click(getByRole(container, "tab", { name: /^Kiln/ }));
     expect(getByRole(container, "tab", { name: "Kiln" }).getAttribute("aria-selected")).toBe("true");
@@ -6295,26 +6333,14 @@ describe("ChatView abort handling", () => {
     await tick();
 
     const textarea = container.querySelector("textarea");
-    const chatView = container.querySelector(".chat-view");
-    const inputWrapper = container.querySelector(".input-pill");
-    if (
-      !(textarea instanceof HTMLTextAreaElement) ||
-      !(chatView instanceof HTMLDivElement) ||
-      !(inputWrapper instanceof HTMLDivElement)
-    ) {
-      throw new Error("Expected chat composer elements");
-    }
+    if (!(textarea instanceof HTMLTextAreaElement)) throw new Error("Expected chat composer");
 
     const file = new File(["image"], "composer.png", { type: "image/png" });
     textarea.dispatchEvent(createFileDragEvent("dragenter", [file]));
     textarea.dispatchEvent(createFileDragEvent("dragover", [file]));
     await tick();
 
-    expect(chatView.classList.contains("drop-active")).toBe(true);
-    expect(inputWrapper.classList.contains("drop-target")).toBe(true);
-    expect(container.textContent).toContain(
-      "Drop files to attach them to your next message."
-    );
+    expect(getByText(container, "Drop files into the chat.")).toBeTruthy();
 
     dispose();
   });

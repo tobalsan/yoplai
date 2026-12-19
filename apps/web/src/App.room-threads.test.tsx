@@ -572,7 +572,7 @@ it("keeps a failed draft and retries only the failed upload before creating its 
     new File(["notes"], "notes.txt", { type: "text/plain" }),
   ] } });
   fireEvent.click(page.getByRole("button", { name: "Send" }));
-  expect(await page.findByText("Could not upload notes.txt.", { selector: ".room-comp-error" })).toBeTruthy();
+  expect(await page.findByText("Could not upload notes.txt.", { selector: "[role=alert].upload-error" })).toBeTruthy();
   expect(started).toBe(0);
   expect(posts).toEqual([]);
 
@@ -611,7 +611,9 @@ it("does not start a discarded draft after its upload finishes", async () => {
     new File(["discarded"], "discarded.txt", { type: "text/plain" }),
   ] } });
   fireEvent.click(page.getByRole("button", { name: "Send" }));
-  await page.findByText("Uploading...", { exact: true });
+  await page.findByText("Uploading…", { exact: true });
+  expect(page.getByRole<HTMLButtonElement>("button", { name: "Send" }).disabled).toBe(true);
+  expect(page.getByRole<HTMLButtonElement>("button", { name: "Remove discarded.txt" }).disabled).toBe(true);
   fireEvent.click(page.getByRole("button", { name: "Close draft" }));
   fireEvent.click(page.getByRole("button", { name: "New thread" }));
   expect(page.queryByRole("button", { name: "Remove discarded.txt" })).toBeNull();
