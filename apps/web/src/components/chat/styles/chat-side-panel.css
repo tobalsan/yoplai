@@ -52,7 +52,7 @@
         /* The tabs clear the window buttons (17-31 pt) down to about 65% zoom. */
         .desktop-window .chat-side-panel-overlay { padding-top: var(--desktop-titlebar-height); }
 
-        .chat-side-panel-overlay .chat-panel-resizer { display: none; }
+        :is(.chat-side-panel-overlay, .chat-side-panel-compact-split) .chat-panel-resizer { display: none; }
 
         .chat-panel-tabs {
           display: flex;

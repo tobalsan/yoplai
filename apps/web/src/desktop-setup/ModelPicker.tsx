@@ -56,15 +56,17 @@ function accountType(model: Model) {
   return `${model.provider === "anthropic" ? "Claude" : providerBrand(model.provider)} subscription`;
 }
 
-function ModelSummary(props: { name: string; detail?: string; tab?: string; icon?: string; model?: Model }) {
+function ModelSummary(props: { name: string; detail?: string; tab?: string; icon?: string; model?: Model; fieldTrigger?: boolean }) {
   return <>
-    <Show when={props.tab}>{(tab) => <ModelSourceIcon source={tab()} image={props.icon} />}</Show>
+    <Show when={props.fieldTrigger} fallback={<Show when={props.tab}>{(tab) => <ModelSourceIcon source={tab()} image={props.icon} />}</Show>}>
+      <Icon name="cpu" aria-hidden="true" />
+    </Show>
     <span class="model-picker-name" title={props.name}>
       <strong>{props.name}</strong>
       <Show when={props.detail}><small>{props.detail}</small></Show>
     </span>
-    <Show when={props.model?.free}><span class="model-picker-tag">Free</span></Show>
-    <Show when={props.model?.ready}><span class="model-picker-ready" role="img" aria-label="Ready" title="Ready" /></Show>
+    <Show when={!props.fieldTrigger && props.model?.free}><span class="model-picker-tag">Free</span></Show>
+    <Show when={!props.fieldTrigger && props.model?.ready}><span class="model-picker-ready" role="img" aria-label="Ready" title="Ready" /></Show>
   </>;
 }
 
@@ -86,6 +88,7 @@ export function ModelPicker(props: {
   /** The model list is still being read. Until then, a saved model cannot be named. */
   loading?: boolean;
   fallback?: boolean;
+  fieldTrigger?: boolean;
   access?: AccessActions;
   onSelect: (value: string) => void;
 }) {
@@ -221,7 +224,7 @@ export function ModelPicker(props: {
     selected={props.selected && modelKey(props.selected)}
     selectionLabel={waiting() ? "Loading models" : name() ? `${name()}, ${selectedDetail()}` : undefined}
     summary={waiting() ? <Loading class="model-picker-loading" label="Loading models" announce={false} />
-      : name() ? <ModelSummary name={name()!} detail={selectedDetail()} tab={summaryTab()} icon={icon(summaryTab())} model={props.selected} /> : undefined}
+      : name() ? <ModelSummary name={name()!} detail={selectedDetail()} tab={summaryTab()} icon={icon(summaryTab())} model={props.selected} fieldTrigger={props.fieldTrigger} /> : undefined}
     onOpen={openTab} onSelect={props.onSelect} panel={{ minWidth: props.preferBelow ? 0 : 380, preferBelow: props.preferBelow, class: "model-picker-panel", layout: renderPanel }}
     groups={(query) => {
       const tokens = normalize(query).split(" ").filter(Boolean);

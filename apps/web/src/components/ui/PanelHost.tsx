@@ -13,6 +13,7 @@ export type PanelDefinition = {
   detail?: () => string | undefined;
   attention?: () => string | undefined;
   dirty?: () => boolean;
+  busy?: () => boolean;
   onOpen?: () => void;
   /** Keep this panel alongside view tabs in the desktop chat stage. */
   homeTab?: boolean;
@@ -27,11 +28,12 @@ export function createPanelHost(panels: Accessor<readonly PanelDefinition[]>, se
   let lastId = sessionKey ? lastUsedPanels.get(sessionKey) : undefined;
   const active = createMemo(() => panels().find((panel) => panel.id === activeId()));
   const dirty = () => !!active()?.dirty?.();
+  const busy = () => !!active()?.busy?.();
   const discard = createDiscardPrompt(dirty, "Discard unsaved changes?");
   createEffect(() => { if (!active()) setActiveId(undefined); });
 
   function open(id: string, trigger?: HTMLElement) {
-    if (activeId() === id || !panels().some((panel) => panel.id === id)) return;
+    if (busy() || activeId() === id || !panels().some((panel) => panel.id === id)) return;
     discard.request(() => {
       const panel = panels().find((entry) => entry.id === id);
       if (!panel) return;
@@ -43,6 +45,7 @@ export function createPanelHost(panels: Accessor<readonly PanelDefinition[]>, se
     });
   }
   function close(then?: () => void) {
+    if (busy()) return;
     discard.request(() => batch(() => { setActiveId(undefined); then?.(); }));
   }
   function dismissOverlayAt(event: MouseEvent, dismiss: () => void) {
@@ -68,6 +71,7 @@ export function createPanelHost(panels: Accessor<readonly PanelDefinition[]>, se
     const keydown = (event: KeyboardEvent) => {
       if (!panels().length || event.defaultPrevented || event.isComposing || event.repeat ||
           event.altKey || event.shiftKey || !(event.metaKey || event.ctrlKey) || event.key !== ".") return;
+      if (event.target instanceof Element && event.target.closest('dialog[open], [role="alertdialog"]')) return;
       event.preventDefault();
       if (!discard.pending()) toggleLast(document.activeElement instanceof HTMLElement ? document.activeElement : undefined);
     };
@@ -76,7 +80,7 @@ export function createPanelHost(panels: Accessor<readonly PanelDefinition[]>, se
   });
 
   return {
-    panels, active, dirty, open, close, toggleLast, dismissOverlayAt, Dialog: discard.Dialog,
+    panels, active, dirty, busy, open, close, toggleLast, dismissOverlayAt, Dialog: discard.Dialog,
     isOpen: (id: string) => active()?.id === id,
     toggle: (id: string, trigger?: HTMLElement) => active()?.id === id ? close() : open(id, trigger),
     closeFromSurface: () => close(() => { if (opener?.isConnected) opener.focus(); }),

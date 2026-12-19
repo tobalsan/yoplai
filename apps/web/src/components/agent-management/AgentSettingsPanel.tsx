@@ -1,51 +1,41 @@
 import { Icon } from "../ui/Icon";
 import { configuredPlatformName } from "../../lib/capabilities";
-import { For, Show, createEffect, createMemo, createResource, createSignal, createUniqueId, onCleanup, onMount } from "solid-js";
-import type { ThinkLevel } from "@mage/shared/types";
+import { For, Show, batch, createEffect, createMemo, createResource, createSignal, onCleanup } from "solid-js";
 import {
   avatarForGateway, fetchAgentModels, fetchAgentSettings, saveAgentSettings, savePersonalSkills, saveWorkspaceSkills,
   type AgentSettings, type AgentSettingsPatch, type ModelChoice,
 } from "../../api/agent-management";
 import type { Agent } from "../../api/types";
 import { decodeRibbonAvatar, encodeRibbonAvatar } from "@mage/shared/ribbon-avatar";
+import { createDiscardPrompt } from "./discard";
 import { Button } from "../ui/Button";
 import { AvatarField, AvatarPreview, preventFileNavigation, type AvatarDraft } from "./AvatarField";
 import { useOptionalSetup } from "../../desktop-setup/SetupGate";
-import { ModelField, ReasoningField } from "./ModelField";
+import { ModelField, reasoningOptions } from "./ModelField";
+import { Switch } from "../ui/Switch";
+import { Select } from "../ui/Select";
 
-type SidebarProps = {
+const reasoningChoices = reasoningOptions.map(([value, label]) => ({ value, label }));
+
+type PanelProps = {
   agent: Agent;
-  onClose: () => void;
   onDirty: (dirty: boolean) => void;
   onSaving: (saving: boolean) => void;
   onAgentChanged: () => void;
-  onSaved: () => void;
 };
 
-export function AgentSettingsSidebar(props: SidebarProps) {
+export function AgentSettingsPanel(props: PanelProps) {
   const [settings, { refetch }] = createResource(() => fetchAgentSettings(props.agent.id, props.agent.gateway));
-  const titleId = createUniqueId();
-  let close: HTMLButtonElement | undefined;
-  onMount(() => close?.focus());
   preventFileNavigation();
-  return <div class="agent-settings-overlay">
-    <button class="agent-settings-backdrop" type="button" tabIndex={-1} aria-label="Close settings backdrop" onClick={props.onClose} />
-    <aside class="agent-settings-drawer" role="dialog" aria-labelledby={titleId}>
-      <header class="agent-settings-header">
-        <h2 id={titleId}>Agent settings</h2>
-        <button class="agent-settings-close" type="button" aria-label="Close agent settings" ref={close} onClick={props.onClose}>
-          <Icon aria-hidden="true" name="x" />
-        </button>
-      </header>
-      <Show when={settings.error}><div class="agent-settings-content">
-        <p class="agent-form-error" role="alert">Could not load agent settings. <button type="button" onClick={() => void refetch()}>Retry</button></p>
-      </div></Show>
-      <Show when={settings.loading}><p class="agent-settings-content" role="status">Loading agent settings…</p></Show>
-      <Show when={settings.state === "ready" ? settings() : undefined} keyed>
-        {(initial) => <SettingsForm {...props} initial={initial} />}
-      </Show>
-    </aside>
-  </div>;
+  return <>
+    <Show when={settings.error}><div class="agent-settings-content">
+      <p class="agent-form-error" role="alert">Could not load agent settings. <button type="button" onClick={() => void refetch()}>Retry</button></p>
+    </div></Show>
+    <Show when={settings.loading}><p class="agent-settings-content" role="status">Loading agent settings…</p></Show>
+    <Show when={settings.state === "ready" ? settings() : undefined} keyed>
+      {(initial) => <SettingsForm {...props} initial={initial} />}
+    </Show>
+  </>;
 }
 
 type Fields = Pick<AgentSettingsPatch, "name" | "role" | "description" | "reasoning" | "instructions" | "public">;
@@ -62,7 +52,7 @@ function piOnlyNote(settings: string[] | undefined) {
   return `${list} only ${labels.length > 1 ? "apply" : "applies"} on ${name}'s built-in runtime. ${labels.length > 1 ? "They're" : "It's"} kept and come back when you pick a ${name} model.`;
 }
 
-function SettingsForm(props: SidebarProps & { initial: AgentSettings }) {
+function SettingsForm(props: PanelProps & { initial: AgentSettings }) {
   const initial = props.initial;
   const [answered, setAnswered] = createSignal(false);
   const [models, { refetch: retryModels }] = createResource(
@@ -150,6 +140,20 @@ function SettingsForm(props: SidebarProps & { initial: AgentSettings }) {
   const saveDisabled = () => !dirty() || saving() || !fields().name?.trim() || (fallbackOn() && !fallback());
   createEffect(() => props.onDirty(dirty()));
 
+  const discard = createDiscardPrompt(dirty, "Discard unsaved changes?");
+  function reset() {
+    batch(() => {
+      setFields(savedFields());
+      setModel(savedModel());
+      setFallback(savedFallback());
+      setFallbackOn(!!savedFallback());
+      setAvatar(savedAvatar());
+      setDisabled(savedDisabled());
+      setSelected(savedSelected());
+      setError("");
+    });
+  }
+
   const save = async (event: SubmitEvent) => {
     event.preventDefault();
     if (saveDisabled()) return;
@@ -164,10 +168,18 @@ function SettingsForm(props: SidebarProps & { initial: AgentSettings }) {
         const payload = patch.avatar === undefined ? patch : { ...patch, avatar: avatarForGateway(patch.avatar, initial.ribbonAvatars, file) };
         await saveAgentSettings(agentId, payload, gateway, file);
         if (disposed) return;
-        setSavedFields(fields());
-        setSavedModel(model());
-        setSavedFallback(fallbackOn() ? fallback() : undefined);
-        setSavedAvatar(avatar());
+        const saved = { ...fields() };
+        // The gateway trims these fields when it writes them.
+        for (const key of ["name", "role", "description"] as const) {
+          if (patch[key] !== undefined) saved[key] = patch[key].trim();
+        }
+        batch(() => {
+          setFields(saved);
+          setSavedFields(saved);
+          setSavedModel(model());
+          setSavedFallback(fallbackOn() ? fallback() : undefined);
+          setSavedAvatar(avatar());
+        });
         identitySaved = true;
       }
       if (workspaceChanged()) {
@@ -180,7 +192,6 @@ function SettingsForm(props: SidebarProps & { initial: AgentSettings }) {
         if (disposed) return;
         setSavedSelected(selected());
       }
-      props.onSaved();
     } catch (cause) {
       if (!disposed) setError(cause instanceof Error ? cause.message : "Could not save settings.");
     } finally {
@@ -195,7 +206,6 @@ function SettingsForm(props: SidebarProps & { initial: AgentSettings }) {
   return <form class="agent-settings-form" onSubmit={save}>
     <div class="agent-settings-content">
       <section>
-        <h3>Identity</h3>
         <Show when={initial.canEditAgent} fallback={<div class="agent-identity-readonly">
           <AvatarPreview image={props.agent.avatar} agentId={agentId} />
           <div><h4>{initial.name}</h4>
@@ -204,90 +214,91 @@ function SettingsForm(props: SidebarProps & { initial: AgentSettings }) {
           </div>
         </div>}>
           <div class="agent-edit-fields">
-            <AvatarField value={avatar()} agentId={agentId} onChange={setAvatar} disabled={saving()} />
+            <AvatarField inlineEditor value={avatar()} agentId={agentId} onChange={setAvatar} disabled={saving()} />
             <label class="agent-form-field">Name<input required maxLength={60} placeholder="Name your agent"
               value={fields().name} disabled={saving()} onInput={(event) => edit("name", event.currentTarget.value)} /></label>
             <label class="agent-form-field">Role<input placeholder="Research assistant"
               value={fields().role} disabled={saving()} onInput={(event) => edit("role", event.currentTarget.value)} /></label>
-            <label class="agent-form-field">Description<textarea placeholder="Describe the agent"
+            <label class="agent-form-field agent-settings-description">Description<textarea rows={2} placeholder="Describe the agent"
               value={fields().description} disabled={saving()} onInput={(event) => edit("description", event.currentTarget.value)} /></label>
           </div>
         </Show>
       </section>
-      <Show when={initial.canSetPublic}>
-        <section>
-          <h3>Sharing</h3>
-          <div class="agent-skill-row">
-            <span>Everyone in the company can chat with this agent</span>
-            <SkillSwitch label="Everyone in the company can chat with this agent" checked={fields().public === true} disabled={saving()}
-              onChange={() => edit("public", !fields().public)} />
-          </div>
-        </section>
-      </Show>
       <Show when={initial.canEditAgent}>
         <section class="agent-edit-fields">
-          <h3>Model and reasoning</h3>
-          <ModelField models={knownModels()} value={model()} authMode={props.agent.authMode}
+          <ModelField fieldTrigger models={knownModels()} value={model()} authMode={props.agent.authMode}
             disabled={modelsLocked()} loading={modelsLoading()} local={!props.agent.gateway} onAccessChanged={retryModels} onChange={setModel} />
           <Show when={models.error}><p role="alert" class="agent-form-error">Could not load models. <button type="button" onClick={() => void retryModels()}>Retry</button></p></Show>
           <Show when={model()?.runtime && piOnlyNote(initial.piOnlySettings)}>
             {(note) => <p class="agent-pi-only-note">{note()}</p>}
           </Show>
-          <ReasoningField value={fields().reasoning ?? null} disabled={saving()} onChange={(value: ThinkLevel | null) => edit("reasoning", value)} />
-          <label class="agent-fallback-toggle">
-            <input type="checkbox" checked={fallbackOn()} disabled={saving() || (!!model()?.runtime && !fallbackOn())} onChange={(event) => setFallbackOn(event.currentTarget.checked)} />
-            Use a fallback model
-          </label>
+          <div class="agent-form-field">
+            <span>Reasoning</span>
+            <Select label="Reasoning" value={fields().reasoning ?? ""} options={reasoningChoices}
+              disabled={saving()} onChange={(value) => edit("reasoning", reasoningOptions.find(([key]) => key === value)?.[0] || null)} />
+          </div>
+          <div class="agent-skill-row">
+            <Switch label="Use a fallback model" checked={fallbackOn()}
+              disabled={saving() || (!!model()?.runtime && !fallbackOn())} onChange={setFallbackOn} />
+            <span>Use a fallback model</span>
+          </div>
           <Show when={fallbackOn() && !model()?.runtime}>
             <div>
-              <ModelField fallback label="Fallback model" models={knownModels()} value={fallback()} authMode={props.agent.authMode}
+              <ModelField fieldTrigger fallback label="Fallback model" models={knownModels()} value={fallback()} authMode={props.agent.authMode}
                 disabled={modelsLocked()} loading={modelsLoading()} local={!props.agent.gateway} onAccessChanged={retryModels}
                 onChange={setFallback} />
               <p>Used when the main model fails, for example during an outage or a rate limit.</p>
             </div>
           </Show>
-        </section>
-        <section>
-          <h3>Instructions</h3>
-          <label class="agent-form-field">System prompt<textarea class="agent-system-prompt" placeholder="Give the agent instructions."
+          <label class="agent-form-field">Instructions<textarea rows={5} class="agent-system-prompt" placeholder="Give the agent instructions."
             value={fields().instructions} disabled={saving()} onInput={(event) => edit("instructions", event.currentTarget.value)} /></label>
         </section>
       </Show>
-      <section class="agent-skill-groups">
-        <h3>Skills</h3>
-        <div>
-          <h4>Global skills</h4><p>Always on for every agent.</p>
-          <For each={initial.skills.global}>{(skill) => <div class="agent-skill-row"><span title={skill.description}>{skill.name}</span>
-            <span class="agent-skill-status"><Icon name="lock" aria-hidden="true" /> Always on</span>
-          </div>}</For>
-        </div>
-        <div>
-          <h4>Agent skills</h4><p>These skills start on for this agent.</p>
-          <For each={initial.skills.agent}>{(skill) => <div class="agent-skill-row"><span title={skill.description}>{skill.name}</span>
-            <Show when={initial.canEditAgent} fallback={<span class="agent-skill-status">{skill.enabled ? "On" : "Off"}</span>}>
-              <SkillSwitch label={skill.name} checked={!disabled().includes(skill.name)} disabled={saving()} onChange={() => setDisabled((ids) => toggleSkill(ids, skill.name))} />
-            </Show>
-          </div>}</For>
-        </div>
-        <div>
-          <h4>User skills</h4><p>Your own and shared skills start off for this agent.</p>
-          <For each={initial.skills.user}>{(skill) => <div class="agent-skill-row"><span title={skill.description}>{skill.name}</span>
-            <SkillSwitch label={skill.name} checked={selected().includes(skill.id)} disabled={saving()} onChange={() => setSelected((ids) => toggleSkill(ids, skill.id))} />
-          </div>}</For>
-        </div>
-      </section>
+      <div class="agent-settings-extras">
+        <Show when={initial.canSetPublic}>
+          <section>
+            <h3>Sharing</h3>
+            <div class="agent-skill-row">
+              <Switch label="Everyone in the company can chat with this agent" checked={fields().public === true} disabled={saving()}
+                onChange={(value) => edit("public", value)} />
+              <span>Everyone in the company can chat with this agent</span>
+            </div>
+          </section>
+        </Show>
+        <section class="agent-skill-groups">
+          <h3>Skills</h3>
+          <div>
+            <h4>Global skills</h4><p>Always on for every agent.</p>
+            <For each={initial.skills.global}>{(skill) => <div class="agent-skill-row"><span title={skill.description}>{skill.name}</span>
+              <span class="agent-skill-status"><Icon name="lock" aria-hidden="true" /> Always on</span>
+            </div>}</For>
+          </div>
+          <div>
+            <h4>Agent skills</h4><p>These skills start on for this agent.</p>
+            <For each={initial.skills.agent}>{(skill) => <div class="agent-skill-row">
+              <Show when={initial.canEditAgent} fallback={<span class="agent-skill-status">{skill.enabled ? "On" : "Off"}</span>}>
+                <Switch label={skill.name} checked={!disabled().includes(skill.name)} disabled={saving()} onChange={() => setDisabled((ids) => toggleSkill(ids, skill.name))} />
+              </Show>
+              <span title={skill.description}>{skill.name}</span>
+            </div>}</For>
+          </div>
+          <div>
+            <h4>User skills</h4><p>Your own and shared skills start off for this agent.</p>
+            <For each={initial.skills.user}>{(skill) => <div class="agent-skill-row">
+              <Switch label={skill.name} checked={selected().includes(skill.id)} disabled={saving()} onChange={() => setSelected((ids) => toggleSkill(ids, skill.id))} />
+              <span title={skill.description}>{skill.name}</span>
+            </div>}</For>
+          </div>
+        </section>
+      </div>
     </div>
     <footer class="agent-settings-footer">
       <Show when={error()}><p class="agent-form-error" role="alert">{error()}</p></Show>
       <div class="agent-form-actions">
-        <Button onClick={props.onClose} disabled={!dirty() || saving()}>Discard</Button>
+        <Button onClick={() => discard.request(reset)} disabled={!dirty() || saving()}>Discard</Button>
         <Button type="submit" variant="primary" disabled={saveDisabled()} loading={saving()} loadingLabel="Saving…">Save</Button>
       </div>
     </footer>
+    <discard.Dialog />
   </form>;
-}
-
-function SkillSwitch(props: { label: string; checked: boolean; disabled: boolean; onChange: () => void }) {
-  return <button type="button" role="switch" class="agent-skill-switch" aria-label={props.label}
-    aria-checked={props.checked} disabled={props.disabled} onClick={props.onChange}><span /></button>;
 }
