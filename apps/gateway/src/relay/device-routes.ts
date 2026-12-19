@@ -4,6 +4,7 @@ import type { MiddlewareHandler } from "hono";
 import { addGatewaySuffix } from "./agent-id.js";
 import { getDeviceLinkStates } from "./device-links.js";
 import { resolveDeviceMode } from "./device-gate.js";
+import { defaultDeviceLabel } from "./link.js";
 import { deviceAgentKey, deviceChatKey, getDeviceSettingsStore, type DeviceSettingsStore } from "./device-settings.js";
 import { getLinkedGateways, isRelayEnabled, isTrustedRequest, resolveRemoteAgent } from "./state.js";
 import type { DeviceLinkState } from "./device-link-client.js";
@@ -60,7 +61,7 @@ export function relayDeviceApi(overrides: Partial<DeviceRoutesDeps> = {}): Middl
     }
     const method = c.req.method;
     if (route === "/api/relay/device-links") {
-      return method === "GET" ? c.json(deps.getLinkStates()) : next();
+      return method === "GET" ? c.json(deps.getLinkStates().map((link) => ({ ...link, deviceName: defaultDeviceLabel() }))) : next();
     }
     if (method !== "GET" && method !== "PUT") return next();
 

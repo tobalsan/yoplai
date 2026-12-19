@@ -146,21 +146,21 @@ describe("remote dashboard in a chat", () => {
       : Object.assign(new EventTarget(), { matches: false }));
     mountChat();
     const more = await waitFor(() => getByRole(root, "button", { name: "More", expanded: false }));
-    expect(queryByRole(root, "button", { name: /^Device:/ })).toBeNull();
+    expect(queryByRole(root, "button", { name: "Access to this Mac" })).toBeNull();
     more.click();
-    const device = getByRole(getByRole(root, "menu"), "button", { name: /^Device:/ });
+    const device = getByRole(getByRole(root, "menu"), "menuitemcheckbox", { name: "Access to this Mac" });
     device.click();
-    expect(getByRole(root, "group", { name: "Device access" })).toBeTruthy();
-    device.focus();
-    fireEvent.keyDown(device, { key: "Escape" });
+    expect(getByRole(root, "radiogroup", { name: "Access to this Mac" })).toBeTruthy();
+    expect(getByRole(root, "tab", { name: "Access to this Mac", selected: true })).toBeTruthy();
+    fireEvent.keyDown(getByRole(root, "region", { name: "Access to this Mac" }), { key: "Escape" });
     expect(document.activeElement).toBe(more);
-    expect(queryByRole(root, "button", { name: /^Device:/ })).toBeNull();
+    expect(queryByRole(root, "button", { name: "Access to this Mac" })).toBeNull();
     more.click();
-    expect(queryByRole(root, "group", { name: "Device access" })).toBeNull();
+    expect(queryByRole(root, "radiogroup", { name: "Access to this Mac" })).toBeNull();
     more.click();
     phone.matches = false;
     phone.dispatchEvent(new Event("change"));
-    expect(getByRole(root, "button", { name: /^Device:/ })).toBeTruthy();
+    expect(getByRole(root, "button", { name: "Access to this Mac" })).toBeTruthy();
   });
 
   it("opens the dashboard of a remote agent through the trusted host, with the gateway of the loaded agent", async () => {

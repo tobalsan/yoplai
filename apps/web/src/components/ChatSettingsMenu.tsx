@@ -1,7 +1,7 @@
 import { Tooltip } from "./ui/Tooltip";
 import { Icon } from "./ui/Icon";
 import { A, useLocation } from "@solidjs/router";
-import { Show, createEffect, createResource, createSignal, on, onCleanup, type Accessor, type JSX } from "solid-js";
+import { Show, createEffect, createResource, createSignal, onCleanup, type JSX } from "solid-js";
 import { Portal } from "solid-js/web";
 import { fetchMainAgentOptions, fetchMainAgentPreference } from "../api/main-agent";
 import { chatShare } from "../api/chat-shares";
@@ -20,8 +20,6 @@ export function ChatSettingsMenu(props: {
   projectName?: string;
   onNewChat?: () => void;
   phoneTools?: (close: () => void) => JSX.Element;
-  phoneDevice?: (open: Accessor<boolean>) => JSX.Element;
-  deviceOpenRequest?: number;
   triggerRef?: (element: HTMLButtonElement) => void;
   beforePick?: (proceed: () => void) => void;
   onPick: (agentId: string) => void;
@@ -72,11 +70,8 @@ export function ChatSettingsMenu(props: {
   };
   const close = () => { setOpen(false); button?.focus(); };
   const enabledItems = () => [...(menu?.querySelectorAll<HTMLElement>(
-    '[role^="menuitem"]:not(:disabled), .device-control-button:not(:disabled)'
+    '[role^="menuitem"]:not(:disabled)'
   ) ?? [])];
-  createEffect(on(() => props.deviceOpenRequest, () => {
-    if (props.phoneTools) setOpen(true);
-  }, { defer: true }));
   const openPicker = async () => {
     if (loading()) return;
     setLoading(true);
@@ -95,7 +90,7 @@ export function ChatSettingsMenu(props: {
     const outside = (event: MouseEvent) => { if (!root?.contains(event.target as Node)) setOpen(false); };
     const keydown = (event: KeyboardEvent) => {
       if (event.key === "Escape") { event.preventDefault(); event.stopImmediatePropagation(); close(); }
-      if (event.key === "Tab" && !menu?.querySelector(".device-control")) setOpen(false);
+      if (event.key === "Tab") setOpen(false);
     };
     const focusOutside = (event: FocusEvent) => { if (!root?.contains(event.target as Node)) setOpen(false); };
     document.addEventListener("focusin", focusOutside);
@@ -132,7 +127,6 @@ export function ChatSettingsMenu(props: {
           {(tools) => <>
             {tools()(close)}
             <hr role="separator" />
-            {props.phoneDevice?.(open)}
           </>}
         </Show>
         <Show when={props.onNewChat}>
@@ -231,8 +225,6 @@ export function ChatSettingsMenu(props: {
         margin-block: 4px;
         box-shadow: none;
       }
-      .chat-settings-menu > .device-control { padding-inline: 5px; }
-      .chat-settings-menu > .device-control > button { width: 100%; text-align: start; }
       .chat-settings-menu svg { flex: 0 0 16px; width: 16px; color: var(--ink-muted); }
       .chat-settings-menu > :disabled { opacity: .5; cursor: wait; }
       .chat-settings-menu .chat-settings-check { margin-inline-start: auto; }

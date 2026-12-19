@@ -49,7 +49,7 @@ vi.mock("electron", () => ({
     loadFile = desktop.loadFile;
     loadURL = desktop.loadURL;
     webContents = {
-      on: desktop.onNavigation, executeJavaScript: desktop.execute, ipc: { on: desktop.themeMessage },
+      on: desktop.onNavigation, executeJavaScript: desktop.execute, ipc: { on: desktop.themeMessage, handle: vi.fn() },
       mainFrame: uiFrame, getURL: () => uiUrl,
     };
   },

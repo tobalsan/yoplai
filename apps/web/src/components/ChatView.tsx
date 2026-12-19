@@ -43,7 +43,8 @@ import { LegacyChatViewer } from "./chat/LegacyChatViewer";
 import { RunViewer } from "./chat/RunViewer";
 import { ChatTranscript } from "./chat/ChatTranscript";
 import { DeviceApprovalCards } from "./chat/DeviceApprovalCards";
-import { DeviceSettingsControl } from "./chat/DeviceSettingsControl";
+import { DeviceAccessPanel, DEVICE_ACCESS_LABEL, deviceLinkMessage, deviceLinkStatus } from "./chat/DeviceAccessPanel";
+import { createDeviceAccess } from "./chat/deviceAccess";
 import { createAppViews, chatAppViewCalls, appViewKey } from "./chat/appViews";
 import { load as loadPanelTabs } from "./chat/appViewStorage";
 import { ChatSidePanel, canSplitPanel } from "./chat/ChatSidePanel";
@@ -287,7 +288,6 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
   const location = useLocation<{ mainAgentHome?: boolean; draftMessage?: string; feedSearch?: number }>();
   const modeEnabled = useDurableMode();
   const isPhone = useIsPhone();
-  const [deviceAccessRequest, setDeviceAccessRequest] = createSignal(0);
   const [settingsOpen, setSettingsOpen] = createSignal(false);
   const [settingsDirty, setSettingsDirty] = createSignal(false);
   const [settingsSaving, setSettingsSaving] = createSignal(false);
@@ -455,7 +455,28 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
       onListChange={webhooks.replaceList} onDirtyChange={setWebhooksDirty}
       onRefreshNeeded={refreshChangedWebhooks} onFormBackdropClick={panels.dismissOverlayAt} />,
   };
+  const devicePanel: PanelDefinition = {
+    id: "device",
+    label: DEVICE_ACCESS_LABEL,
+    title: () => DEVICE_ACCESS_LABEL,
+    icon: () => <Icon name="laptop" aria-hidden="true" />,
+    leading: true,
+    warningLabel: () => !threads.draftActive() && device.link()?.connected && device.settings()?.mode === "full"
+      ? "Full access" : undefined,
+    attention: () => deviceAttention(),
+    detail: () => {
+      const current = device.settings();
+      if (!current || threads.draftActive() || deviceAttention()) return;
+      const mode = current.mode === "full" ? "Nothing asks first, commands too"
+        : current.mode === "workspace" ? "Trusts " + current.workspaceFolder : "Ask every time";
+      return mode + (threadId() ? " · this thread" : " · this chat");
+    },
+    onOpen: () => device.read(),
+    content: () => <DeviceAccessPanel device={device} agentName={agentName()} gateway={extensionsGateway() ?? ""}
+      scope={deviceScope()} draft={threads.draftActive()} />,
+  };
   const panels = createPanelHost(() => [
+    ...(extensionsGateway() ? [devicePanel] : []),
     extensionsPanel,
     ...(jobsAgentId() ? [jobsPanel] : []),
     ...(webhooksAgentId() ? [webhooksPanel] : []),
@@ -707,6 +728,21 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
       });
     },
   });
+  const device = createDeviceAccess({
+    agentId: () => params.agentId,
+    gateway: extensionsGateway,
+    chat: session.deviceChatName,
+    draft: threads.draftActive,
+    refreshKey: () => session.deviceApprovals().length,
+  });
+  const deviceAttention = () => deviceLinkMessage(deviceLinkStatus(device.link()), agentName())
+    ?? (device.readFailed() ? "Access settings did not load" : undefined);
+  const deviceScope = () => {
+    if (!shell()) return "Applies to this chat only. New chats start at Ask every time.";
+    if (!threadId()) return "Applies to this chat: Main. Threads start at Ask every time.";
+    const title = threads.items().find((thread) => thread.id === threadId())?.title;
+    return "Applies to this thread" + (title ? ": " + title : "") + ". Main and other threads keep their own access.";
+  };
   const {
     simpleMessages, fullMessages, streamingBlocks, streamingText, streamingFiles,
     activeTools, isStreaming: sessionStreaming, loading: sessionLoading, stopping, pendingQueuedMessages,
@@ -1541,12 +1577,6 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
     activeKey: () => viewsCovered() || (homePanel() && artifactsHomeSelected()) ? undefined : appViews.activeKey(),
     beforeUserOpen: showArtifact,
   };
-  const deviceControl = (visible?: () => boolean) => (
-    <Show when={agent()?.gateway}>
-      {(gateway) => <DeviceSettingsControl agentId={params.agentId} gateway={gateway()}
-        chat={session.deviceChatName()} refreshKey={session.deviceApprovals().length} openRequest={deviceAccessRequest()} visible={visible} />}
-    </Show>
-  );
   const backLabel = () => projectId() ? "Back to project" : "Go back";
   let toolbarRef!: HTMLDivElement;
   const toolbar = () => (
@@ -1584,7 +1614,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
       </div>
       <Show when={!isPhone()}>
         <div class="chat-toolbar-tools">
-          {deviceControl()}
+          <PanelButtons host={panels} leading />
           <Tooltip label="Settings" placement="bottom">
             <button type="button" class="chat-toolbar-button" aria-label="Agent settings"
               aria-expanded={settingsOpen()} ref={settingsButton} onClick={toggleSettings}>
@@ -1605,9 +1635,13 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
         onPick={startFreshChat}
         onNewChat={shell() ? undefined : () => afterSettings(() => startFreshChat(params.agentId))}
         triggerRef={(element) => { moreButton = element; }}
-        deviceOpenRequest={deviceAccessRequest()}
-        phoneDevice={isPhone() ? deviceControl : undefined}
         phoneTools={isPhone() ? (close) => <>
+          <Show when={extensionsGateway()}>
+            <button type="button" role="menuitemcheckbox" aria-checked={panels.isOpen("device")}
+              onClick={() => { close(); panels.open("device", moreButton); }}>
+              <Icon name="laptop" aria-hidden="true" />{DEVICE_ACCESS_LABEL}
+            </button>
+          </Show>
           <Show when={shell()}>
             <button type="button" role="menuitemcheckbox" aria-checked={panels.isOpen("memory")} onClick={() => { close(); panels.toggle("memory", moreButton); }}>
               {memoryRing()}Memory
@@ -1703,7 +1737,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
               items={session.deviceApprovals().filter(session.isDeviceApprovalShown)}
               connectionLost={session.deviceConnectionLost()}
               onAnswer={session.answerDeviceApproval}
-              onChangeAccess={() => setDeviceAccessRequest((count) => count + 1)}
+              onChangeAccess={() => panels.open("device", document.activeElement instanceof HTMLElement ? document.activeElement : undefined)}
             />
           </Show>
         </div>

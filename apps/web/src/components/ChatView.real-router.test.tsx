@@ -122,7 +122,10 @@ describe("ChatView remote reset with the installed router", () => {
     window.history.replaceState(state, "", `${path}?session=history-ask${extra}${hash}`);
     const historyLength = window.history.length;
     const first = mountChat();
-    await waitFor(() => expect(queryByRole(first.container, "button", { name: /Device: Ask/ })).not.toBeNull());
+    await waitFor(() => expect(queryByRole(first.container, "button", { name: "Access to this Mac" })).not.toBeNull());
+    getByRole(first.container, "button", { name: "Access to this Mac" }).click();
+    await waitFor(() => expect(getByRole(first.container, "radio", { name: "Ask every time", checked: true })).toBeTruthy());
+    getByRole(first.container, "button", { name: "Close panel" }).click();
     expect(settingsRequests.some(url => url.searchParams.get("chat") === "session:history-ask")).toBe(true);
     let pathAtSend: string | undefined;
     let searchAtSend: string | undefined;
@@ -168,7 +171,9 @@ describe("ChatView remote reset with the installed router", () => {
     first.dispose();
 
     const second = mountChat();
-    await waitFor(() => expect(queryByRole(second.container, "button", { name: /Device: Ask/ })).not.toBeNull());
+    await waitFor(() => expect(queryByRole(second.container, "button", { name: "Access to this Mac" })).not.toBeNull());
+    getByRole(second.container, "button", { name: "Access to this Mac" }).click();
+    await waitFor(() => expect(getByRole(second.container, "radio", { name: "Ask every time", checked: true })).toBeTruthy());
     assertRoute();
     expect(api.getSessionKey()).toBe(freshKey);
     expect(api.subscribeToSession.mock.calls.at(-1)?.slice(0, 2)).toEqual([agentId, freshKey]);
@@ -190,6 +195,23 @@ describe("ChatView remote reset with the installed router", () => {
   });
 });
 
+it("loads independent permissions when the router opens a different chat", async () => {
+  window.history.replaceState({}, "", "/chat/pom%40ams");
+  const { container } = mountChat();
+  await waitFor(() => expect(getByRole(container, "button", { name: "Access to this Mac, Full access" })).toBeTruthy());
+  getByRole(container, "button", { name: "Access to this Mac, Full access" }).click();
+  expect(getByRole(container, "radio", { name: "Full access", checked: true })).toBeTruthy();
+
+  window.history.pushState({}, "", "/chat/pom%40ams?session=history-ask");
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  await waitFor(() => expect(getByRole(container, "button", { name: "Access to this Mac" })).toBeTruthy());
+  if (!queryByRole(container, "radiogroup", { name: "Access to this Mac" })) {
+    getByRole(container, "button", { name: "Access to this Mac" }).click();
+  }
+  await waitFor(() => expect(getByRole(container, "radio", { name: "Ask every time", checked: true })).toBeTruthy());
+  expect(settingsRequests.at(-1)?.searchParams.get("chat")).toBe("session:history-ask");
+});
+
 it("opens an old Full link in the saved mode and reloads chat history when another tab changes it", async () => {
   const path = "/chat/pom%40ams/full?session=history-ask#keep-hash";
   window.history.replaceState({}, "", path);
@@ -200,7 +222,7 @@ it("opens an old Full link in the saved mode and reloads chat history when anoth
   });
   const { container } = mountChat();
   await waitFor(() => expect(api.fetchFullHistory).toHaveBeenCalled());
-  await waitFor(() => expect(queryByRole(container, "button", { name: /Device: Ask/ })).toBeTruthy());
+  await waitFor(() => expect(queryByRole(container, "button", { name: "Access to this Mac" })).toBeTruthy());
   expect(container.textContent).not.toContain("NO_REPLY");
   expect(queryByRole(container, "button", { name: /^(Simple|Full)$/ })).toBeNull();
   expect(localStorage.getItem("mage:detail-level")).toBeNull();

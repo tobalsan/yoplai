@@ -1,6 +1,9 @@
 import { contextBridge, ipcRenderer, webFrame } from "electron";
 
 if (process.isMainFrame && location.protocol === "http:") {
+  contextBridge.exposeInMainWorld("mageDesktopFolder", {
+    choose: () => ipcRenderer.invoke("desktop-folder"),
+  });
   contextBridge.exposeInMainWorld("mageDesktopTheme", {
     load: (choice: unknown) => ipcRenderer.sendSync("desktop-theme", "load", choice),
     takeWaitFirstScreen: () => ipcRenderer.sendSync("desktop-theme", "wait-first-screen") === true,

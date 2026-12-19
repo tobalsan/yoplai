@@ -8,6 +8,8 @@ export type PanelDefinition = {
   label: string;
   title: () => JSX.Element;
   icon: () => JSX.Element;
+  leading?: boolean;
+  warningLabel?: () => string | undefined;
   detail?: () => string | undefined;
   attention?: () => string | undefined;
   dirty?: () => boolean;
@@ -85,13 +87,15 @@ export function createPanelHost(panels: Accessor<readonly PanelDefinition[]>, se
 type PanelHost = ReturnType<typeof createPanelHost>;
 const attentionLabel = (label: string, attention: boolean) => attention ? label + ", needs attention" : label;
 
-export function PanelButtons(props: { host: PanelHost; phone?: boolean }) {
+export function PanelButtons(props: { host: PanelHost; phone?: boolean; leading?: boolean }) {
   return <Show when={props.phone} fallback={
-    <For each={props.host.panels()}>{(panel) => <Tooltip label={panel.label} detail={panel.detail?.()} warning={panel.attention?.()} placement="bottom">
+    <For each={props.host.panels().filter((panel) => !!panel.leading === !!props.leading)}>{(panel) => <Tooltip label={panel.label} detail={panel.detail?.()} warning={panel.attention?.()} placement="bottom">
       <button type="button" class="chat-toolbar-button panel-tool-button"
-        aria-label={attentionLabel(panel.label, !!panel.attention?.())} aria-pressed={props.host.isOpen(panel.id)}
+        classList={{ "panel-tool-leading": panel.leading, "panel-tool-warning": !!panel.warningLabel?.() }}
+        aria-label={attentionLabel([panel.label, panel.warningLabel?.()].filter(Boolean).join(", "), !!panel.attention?.())} aria-pressed={props.host.isOpen(panel.id)}
         onClick={(event) => props.host.toggle(panel.id, event.currentTarget)}>
         {panel.icon()}
+        <Show when={panel.warningLabel?.()}>{(label) => <span>{label()}</span>}</Show>
         <Show when={panel.attention?.()}><span class="panel-attention" aria-hidden="true" /></Show>
       </button>
     </Tooltip>}</For>

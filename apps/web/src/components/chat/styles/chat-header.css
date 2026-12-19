@@ -9,10 +9,6 @@
   font-family: var(--font);
 }
 
-.desktop-window .chat-toolbar .device-panel {
-  -webkit-app-region: no-drag;
-}
-
 .chat-toolbar-button {
   display: grid;
   place-items: center;
@@ -52,6 +48,24 @@
 .chat-toolbar-tools .chat-toolbar-button {
   width: 32px;
   height: 32px;
+}
+
+.chat-toolbar-tools .panel-tool-leading { margin-inline-end: 10px; }
+
+.chat-toolbar-tools .panel-tool-warning {
+  display: inline-flex;
+  width: auto;
+  gap: 6px;
+  padding: 0 10px 0 8px;
+  color: var(--warning);
+  font: 500 13px/18px var(--font);
+  white-space: nowrap;
+}
+
+.chat-toolbar-tools .panel-tool-warning:hover,
+.chat-toolbar-tools .panel-tool-warning[aria-pressed="true"] {
+  background: var(--warning-wash);
+  color: var(--warning);
 }
 
 .chat-toolbar-tools .chat-toolbar-button svg {
@@ -173,165 +187,3 @@
 @media (max-width: 768px) {
   .agent-description-inline, .chat-toolbar-tools { display: none; }
 }
-
-        .device-control {
-          position: relative;
-        }
-
-        .device-button {
-          padding: 6px 12px;
-          border-radius: var(--r-lg);
-          border: 1px solid color-mix(in srgb, var(--line-control) 70%, transparent);
-          background: color-mix(in srgb, color-mix(in srgb, var(--surface) 88%, var(--canvas)) 78%, transparent);
-          color: var(--ink-muted);
-          font-size: 12px;
-          font-weight: 500;
-          cursor: pointer;
-          transition: background 0.16s ease, color 0.16s ease;
-        }
-
-        .device-button:hover:not(:disabled) {
-          background: color-mix(in srgb, var(--hover) 72%, var(--canvas));
-          color: var(--ink);
-        }
-
-        .device-control-button {
-          height: 32px;
-          padding: 0 10px;
-          border: 0;
-          border-radius: var(--r-md);
-          background: transparent;
-          color: var(--ink-muted);
-          font: 500 13px/18px var(--font);
-          white-space: nowrap;
-          cursor: pointer;
-        }
-
-        .device-control-button:hover {
-          background: var(--hover);
-          color: var(--ink);
-        }
-
-        .device-control-button[aria-expanded="true"] {
-          background: var(--selected);
-          color: var(--ink);
-        }
-
-        .device-control-button.warning,
-        .device-help.warning {
-          color: var(--warning);
-        }
-
-        .device-button.primary:not(:disabled) {
-          background: var(--primary);
-          border-color: var(--primary);
-          color: var(--on-ink);
-        }
-
-        .device-button:disabled {
-          opacity: 0.5;
-          cursor: not-allowed;
-        }
-
-        .device-control-button:focus-visible,
-        .device-button:focus-visible,
-        .device-field input:focus-visible,
-        .device-switch:focus-visible {
-          outline: 2px solid var(--focus-ring);
-          outline-offset: 2px;
-        }
-
-        .device-panel {
-          position: absolute;
-          right: 0;
-          top: calc(100% + 6px);
-          z-index: 20;
-          width: min(320px, 90vw);
-          padding: 14px;
-          display: flex;
-          flex-direction: column;
-          gap: 10px;
-          background: var(--surface);
-          color: var(--ink);
-          border: 1px solid var(--line-control);
-          border-radius: var(--r-lg);
-          box-shadow: var(--elev-3);
-          font-size: 13px;
-        }
-
-        .device-panel p {
-          margin: 0;
-        }
-
-        .device-field {
-          display: flex;
-          flex-direction: column;
-          gap: 4px;
-        }
-
-        .device-field input {
-          padding: 7px 10px;
-          border-radius: var(--r-md);
-          border: 1px solid var(--line-control);
-          background: color-mix(in srgb, var(--surface) 88%, var(--canvas));
-          color: var(--ink);
-          font: inherit;
-        }
-
-        .device-field input:disabled {
-          opacity: 0.5;
-        }
-
-        .device-help {
-          font-size: 12px;
-          color: var(--ink-faint);
-        }
-
-        .device-error {
-          color: var(--danger);
-        }
-
-        .device-switch-row {
-          display: flex;
-          align-items: center;
-          gap: 10px;
-        }
-
-        .device-switch {
-          appearance: none;
-          flex: 0 0 auto;
-          position: relative;
-          width: 36px;
-          height: 20px;
-          margin: 0;
-          border-radius: 999px;
-          background: color-mix(in srgb, var(--ink-muted) 30%, transparent);
-          cursor: pointer;
-          transition: background 0.2s ease;
-        }
-
-        .device-switch::after {
-          content: "";
-          position: absolute;
-          top: 2px;
-          left: 2px;
-          width: 16px;
-          height: 16px;
-          border-radius: 50%;
-          background: var(--surface);
-          transition: transform 0.2s ease;
-        }
-
-        .device-switch:checked {
-          background: var(--primary);
-        }
-
-        .device-switch:checked::after {
-          background: var(--on-ink);
-          transform: translateX(16px);
-        }
-
-        .device-switch:disabled {
-          opacity: 0.5;
-          cursor: not-allowed;
-        }

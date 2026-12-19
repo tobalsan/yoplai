@@ -8,7 +8,7 @@ export function startupColor(choice: ThemeChoice | undefined, systemDark: boolea
   return dark ? "#000000" : "#ffffff";
 }
 
-function isCurrentFrame(contents: WebContents, frame: WebFrameMain | null, origin: string | undefined): boolean {
+export function isCurrentFrame(contents: WebContents, frame: WebFrameMain | null, origin: string | undefined): boolean {
   if (!origin || !frame || frame.detached || frame !== contents.mainFrame || frame.origin !== origin) return false;
   return URL.parse(frame.url)?.origin === origin && URL.parse(contents.getURL())?.origin === origin;
 }
