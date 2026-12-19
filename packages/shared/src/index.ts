@@ -34,3 +34,4 @@ export * from "./channel-reply.js";
 export * from "./room-mentions.js";
 export * from "./subagent-report-target.js";
 export * from "./local-profile.js";
+export * from "./activity-text.js";

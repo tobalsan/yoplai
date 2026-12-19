@@ -10,6 +10,8 @@ Breaking changes are marked **⚠ BREAKING**.
 ## [Unreleased]
 
 ### Added
+- Durable feeds include agent-written tool activity labels and live extension progress. ([ALG-1062](https://linear.app/algodyn/issue/ALG-1062))
+
 - Browse and preview shared files, app views, and room files across linked computers in the Artifacts section. ([ALG-1061](https://linear.app/algodyn/issue/ALG-1061))
 
 - See and manage a linked agent’s Mac access in the right panel, including its connection state and permissions for the current chat. ([ALG-1036](https://linear.app/algodyn/issue/ALG-1036))

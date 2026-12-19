@@ -34,21 +34,21 @@ import { appendAttachmentContext, buildDocumentAttachmentContext, getAttachmentF
 import { createDurableModels, type DurableModelsFactory } from "./models.js";
 import { IMAGE_DIMENSIONS_REJECTION } from "../provider-bad-request.js";
 import { runtimeFailureMessage } from "./runtime-failure.js";
-import { preventRuntimeReplay } from "./runtime.js";
+import { preventRuntimeReplay, type RuntimeLiveTools } from "./runtime.js";
 import { COMPACTION_MEMORY_CHARS, compactionInputCeiling, INPUT_CEILING_TOKENS, createMainCompactionSettings, keptLoadedTools, summarizeCompaction } from "./compaction.js";
 
 import { DurableAttachmentError, ThreadError, type DurableWebInput, type WebSender } from "./contract.js";
 import type { GatewayExtensionContext } from "../extensions/context.js";
 import { isExtensionLoaded } from "../extensions/registry.js";
 import { requireActorExecution, userMayReadTeamRuns, type ExtensionRuntime } from "../extensions/runtime.js";
-import { closeKey, feedDetail, feedItems, feedSearch, isFeedMessage, subagentReportAsUser } from "./feed-projection.js";
+import { closeKey, feedDetail, feedItems, feedSearch, isFeedMessage, settledActivityText, subagentReportAsUser } from "./feed-projection.js";
 import { getMcpAppView } from "../mcp-apps/capture.js";
 import { continueStoppedRun, DurableFeed, emptyFeedWindow, entryId, observeFeed, runIdFor, type FeedSelector } from "./feed.js";
 import { createReplyReview, draftDigest, WITHHELD_REPLY } from "./review.js";
 import { abortWithoutFallback, durableFailureKind, fallbackOriginalInputs, getModelPolicy, originalFallbackInput, readFallbackStatus, reserveFallback, setModelPolicy, settleFallback } from "./fallback.js";
 import { durableExecutionEnv, durableReportEnv } from "./env.js";
 import { DurableSandboxPool } from "./sandbox/pool.js";
-import { durableInstructions, durablePromptContributions } from "./prompt.js";
+import { activityInstructions, durableInstructions, durablePromptContributions } from "./prompt.js";
 import { ensureWorkspaceFiles } from "../agents/workspace.js";
 import { buildRuntimeSystemPrompt } from "../sdk/system-prompt.js";
 import { turnPlanTools } from "./turn-plan.js";
@@ -218,6 +218,7 @@ export class DurableHost {
   private readonly conversationMutations = new Map<ConversationId, Promise<void>>();
   private readonly roomReportAdmissions = new Map<string, Promise<void>>();
   private readonly listeners = new Map<string, Set<(event: WsServerMessage) => void>>();
+  private readonly liveRuntimeTools = new Map<ConversationId, RuntimeLiveTools>();
   private readonly feedListeners = new Map<ConversationId, Set<(revokedCloseKey?: string) => void>>();
   private threadSweepTimer?: ReturnType<typeof setInterval>;
   private threadSweep?: Promise<void>;
@@ -256,9 +257,7 @@ export class DurableHost {
     }, async (conversation, id) => {
       const answer = await this.publicAnswer(conversation, id);
       if (answer?.text) return { text: answer.text, plan: await this.feed.answerPlan(conversation, id) };
-    }, (conversation, id) => this.feed.answerFiles(conversation, id), (id) => {
-      for (const changed of this.feedListeners.get(id) ?? []) changed();
-    }, options.deliveryFixture, roomStore, options.receipts, options.maintenance);
+    }, (conversation, id) => this.feed.answerFiles(conversation, id), (id) => this.refreshFeed(id), options.deliveryFixture, roomStore, options.receipts, options.maintenance);
     this.feed = new DurableFeed(harness, agent, (selected) => {
       const names = tools.invisibleNames(selected);
       for (const name of options.fixture?.invisibleTools ?? []) names.add(name);
@@ -267,7 +266,7 @@ export class DurableHost {
       const owner = this.rooms?.sessionRef(conversation.id) ? undefined : this.owners.get(conversation.id);
       if (owner === undefined) return;
       return getMcpAppView({ agentId: agent.id, sessionId: this.sessionRef(conversation.id), userId: owner === "local" ? undefined : owner }, callId);
-    }, this.deliveries, storage);
+    }, this.deliveries, storage, ({ id }) => this.liveRuntimeTools.get(id));
     this.keeper = new MemoryKeeper(harness, this.feed, models, agent.id, options.keeper ?? {}, (key, id) =>
       this.threadIds.has(id) && this.rooms?.sessionRef(id) === key && this.rooms.mayRun(id) === true,
       (owner, since, maxBytes) => this.readTeamOutcomes(owner, since, maxBytes));
@@ -358,6 +357,19 @@ export class DurableHost {
       const seam = !host.rooms?.opens(id);
       return {
         agent, config, principal, conversation, harness, forkedAt, renewable, seam, captureToolViews, tools: host.tools, env,
+        registerLiveTools(state: RuntimeLiveTools) {
+          opened.liveRuntimeTools.set(id, state);
+          return {
+            refresh: () => {
+              if (opened.liveRuntimeTools.get(id) === state) opened.refreshFeed(id);
+            },
+            close: () => {
+              if (opened.liveRuntimeTools.get(id) !== state) return;
+              opened.liveRuntimeTools.delete(id);
+              if (state.progress.size) opened.refreshFeed(id);
+            },
+          };
+        },
         handoff: (before: EntryId) => opened.cliSessionSeed(conversation, id, before),
       };
     });
@@ -1742,7 +1754,7 @@ export class DurableHost {
         model: primary,
         thinkingLevel: agent.reasoning ?? agent.thinkLevel ?? null,
         extensions: [this.review.extension, this.tools.gate, this.boundary],
-        instructions: prompt.text + "\n\nUser messages carry a [from <name> via web] header.",
+        instructions: prompt.text + "\n\nUser messages carry a [from <name> via web] header.\n\n" + activityInstructions,
       };
       return { change, primary, fallback: undefined };
     }
@@ -2109,7 +2121,7 @@ export class DurableHost {
     const assistant = answer?.model?.find((item) => item.role === "assistant");
     if (!assistant || (decision?.state !== "stream" &&
         !(decision?.state === "approved" && decision.digest === draftDigest(assistant.content)))) return;
-    const text = assistant.content.flatMap((block) => block.type === "text" ? [block.text] : []).join("\n");
+    const text = assistant.content.flatMap((block) => block.type === "text" && block.text ? [settledActivityText(block.text)] : []).join("\n");
     return { task: answer?.byTaskId, text, timestamp: decision.answeredAt ?? assistant.timestamp };
   }
 
@@ -2636,6 +2648,10 @@ export class DurableHost {
       // Subscribe before reading again so a concurrent first send cannot be missed.
       void this.mainId(owner).then((id) => { if (id !== undefined) opened(id); }, fail);
     });
+  }
+
+  private refreshFeed(id: ConversationId) {
+    for (const changed of this.feedListeners.get(id) ?? []) changed();
   }
 
   async watchFeed(
