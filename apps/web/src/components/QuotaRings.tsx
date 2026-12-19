@@ -175,17 +175,18 @@ export function QuotaRings() {
   const show = (key: string, pinned: boolean) => setOpen({ key, pinned });
   onCleanup(() => clearTimeout(hoverTimer));
 
-  // Keep the card inside the rail, near its ring (the rail is the positioned ancestor).
+  // Align the card with the ring's bottom unless the card would extend past the rail.
   createEffect(() => {
     const current = open();
     if (!current || !card) return;
     const button = buttons.get(current.key);
     const rail = button?.closest(".nav-rail");
     if (!button || !rail) return;
-    const b = button.getBoundingClientRect();
-    const r = rail.getBoundingClientRect();
+    const buttonBounds = button.getBoundingClientRect();
+    const railBounds = rail.getBoundingClientRect();
     const height = card.offsetHeight;
-    setTop(Math.max(8, Math.min(r.height - height - 8, b.top + b.height / 2 - r.top - height + 28)));
+    const alignedTop = buttonBounds.bottom - railBounds.top - height;
+    setTop(Math.max(8, Math.min(railBounds.height - height - 8, alignedTop)));
   });
   createEffect(() => { if (open()?.pinned) queueMicrotask(() => link?.focus({ preventScroll: true })); });
 
