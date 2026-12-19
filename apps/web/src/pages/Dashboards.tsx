@@ -1,3 +1,4 @@
+import { Icon } from "../components/ui/Icon";
 import { useGatewayModes } from "../lib/account-teams";
 import { useLocation } from "@solidjs/router";
 import { For, Show, createComputed, createMemo, createSignal, on } from "solid-js";
@@ -87,7 +88,7 @@ export function Dashboards() {
       </Show>
       <Show when={list().complete && !rows().size}>
         <div class="page-empty">
-          <i class="fa-solid fa-chart-line" aria-hidden="true" />
+          <Icon name="chart-line" aria-hidden="true" />
           <strong>{shared() ? "No dashboards have been shared with you" : "You don’t own any dashboards yet"}</strong>
           <span>{shared()
             ? `When someone shares a dashboard on ${scope().kind === "all" ? "any gateway" : dashboardGatewayLabel(list().hosts[0]?.gateway)}, it shows up here.`

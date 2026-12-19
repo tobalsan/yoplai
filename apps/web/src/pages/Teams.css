@@ -86,8 +86,8 @@
   color: var(--text-secondary);
 }
 
-.team-agent-visibility i {
-  font-size: 10px;
+.team-agent-visibility .lucide {
+  width: 10px; height: 10px;
 }
 
 .team-card__actions {
@@ -471,7 +471,7 @@
   color: var(--text-secondary);
 }
 
-.team-detail__note i {
+.team-detail__note .lucide {
   margin-top: 2px;
 }
 

@@ -1,3 +1,4 @@
+import { Icon } from "../components/ui/Icon";
 import { Navigate, useNavigate, useParams, useSearchParams } from "@solidjs/router";
 import { createEffect, createMemo, createResource, createSignal, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import type { FeedItem, FeedWindow } from "@mage/shared/types";
@@ -124,7 +125,7 @@ function RoomView(props: { room: RoomRef }) {
   });
   const archivedNotice = (context: NonNullable<ReturnType<typeof detail>>) =>
     <div class="room-archived" role="status">
-      <span><i class="fa-solid fa-box-archive" aria-hidden="true" /> This room is archived.</span>
+      <span><Icon name="archive" aria-hidden="true" /> This room is archived.</span>
       <Show when={context.role === "owner"}>
         <Button onClick={() => void restore()} disabled={restoring()}>Restore</Button>
       </Show>
@@ -293,7 +294,7 @@ function RoomView(props: { room: RoomRef }) {
         </button>
         <Show when={showShare()}>
           <button type="button" class="room-pill room-share-pill" onClick={openShare}>
-            <i class="fa-solid fa-user-plus" aria-hidden="true" /> Share
+            <Icon name="user-plus" aria-hidden="true" /> Share
           </button>
         </Show>
       </div>
@@ -472,7 +473,7 @@ function RoomView(props: { room: RoomRef }) {
                   <FeedTranscript agentId="" feed={feed} details={details} sending={false}
                     mode={detailLevel()} appViews={appViews} onUserMessage={async () => {}} showAssistantSender showUserActions
                     onStartThread={threadId || context().archived || impersonationStatus()?.active ? undefined : (id) => void threads.start(id)}
-                    threadLabel="Reply in thread" threadIcon="fa-regular fa-message" canStartThread={canReply}
+                    threadLabel="Reply in thread" threadIcon="message-square" canStartThread={canReply}
                     threadActionBusy={threads.busy()} threadLink={threadId ? undefined : sourceLink}
                     userAvatar={(item) => <RoomPersonAvatar name={item.sender} local={item.senderId === "local"} size={32} class="room-feed-avatar"
                       image={context().people.find((person) => person.id === item.senderId)?.image} />}
@@ -482,14 +483,14 @@ function RoomView(props: { room: RoomRef }) {
                       const label = () => `Reply to ${agent().name}`;
                       return <button type="button" class="copy-button icon-tip" aria-label={label()} data-tip={label()}
                         onClick={() => replyToAgent?.(agent())}>
-                        <i class="fa-solid fa-reply" aria-hidden="true" />
+                        <Icon name="reply" aria-hidden="true" />
                       </button>;
                     }}</Show>}
                     assistantActions={(item) => <Show when={requests().get(item.id)}>{(request) =>
                       <button type="button" class="copy-button icon-tip" data-tip="View run" aria-label="View run"
                         onClick={() => setPanel({ agentId: request().agentId, messageId: request().messageId, replyId: item.id,
                           name: profiles().find((agent) => agent.id === request().agentId)?.name ?? request().agentId })}>
-                        <i class="fa-solid fa-list-ul" aria-hidden="true" />
+                        <Icon name="list" aria-hidden="true" />
                       </button>}</Show>}
                     resolveUserAttachmentUrl={(file) => roomFileHref(room, file.fileId!)}
                     userContent={(item, images) => <>
@@ -526,14 +527,14 @@ function RoomView(props: { room: RoomRef }) {
                       <div class="room-empty-actions">
                         <Show when={context().role !== "read"}>
                           <button type="button" class="room-empty-action" onClick={() => setPanel("instructions")}>
-                            <i class="fa-solid fa-pen" aria-hidden="true" />Write instructions</button>
+                            <Icon name="pen" aria-hidden="true" />Write instructions</button>
                         </Show>
                         <Show when={showShare()}>
                           <button type="button" class="room-empty-action" onClick={openShare}>
-                            <i class="fa-solid fa-user-plus" aria-hidden="true" />Share</button>
+                            <Icon name="user-plus" aria-hidden="true" />Share</button>
                         </Show>
                         <button type="button" class="room-empty-action" onClick={() => { setPanel("files"); input.click(); }}>
-                          <i class="fa-solid fa-arrow-up-from-bracket" aria-hidden="true" />Add files</button>
+                          <Icon name="upload" aria-hidden="true" />Add files</button>
                       </div>
                     </div>
                   </Show>

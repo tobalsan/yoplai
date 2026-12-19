@@ -40,9 +40,9 @@
   cursor: pointer;
 }
 
-.room-run-stop i { color: var(--text-secondary); font-size: 9px; }
+.room-run-stop .lucide { color: var(--ink-muted, var(--text-secondary)); width: 9px; height: 9px; }
 .room-run-stop:hover { background: var(--bg-raised); }
-.room-run-stop:hover, .room-run-stop:hover i { color: var(--danger); }
+.room-run-stop:hover, .room-run-stop:hover .lucide { color: var(--danger); }
 .room-run-stop:disabled { opacity: .6; cursor: default; }
 
 .room-run-close, .room-run-retry {

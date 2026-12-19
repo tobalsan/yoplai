@@ -1,3 +1,4 @@
+import { Icon } from "./ui/Icon";
 import { A, useLocation } from "@solidjs/router";
 import { For, Show, createEffect, createSignal, on, onCleanup, type JSX } from "solid-js";
 import { setThemeChoice, themeChoice, type ThemeChoice } from "../theme";
@@ -124,25 +125,25 @@ export function SidebarAccountMenu(props: {
           (event.key === "ArrowDown" ? choices[0] : choices.at(-1))?.focus();
         }}
       >
-        <i class="fa-solid fa-gear" aria-hidden="true" />
+        <Icon name="settings" aria-hidden="true" />
       </button>
       <Show when={open()}>
         <div ref={menu} class="account-menu" role="menu" onKeyDown={moveFocus} onClick={(event) => {
           if (event.target instanceof Element && event.target.closest('[role="menuitem"]')) setOpen(false);
         }}>
           <A href="/settings" class="account-menu-item" role="menuitem">
-            <i class="fa-solid fa-gear" aria-hidden="true" />
+            <Icon name="settings" aria-hidden="true" />
             Settings
           </A>
           <Show when={!props.hideArchive}>
             <A href="/archive" class="account-menu-item" role="menuitem">
-              <i class="fa-solid fa-box-archive" aria-hidden="true" />
+              <Icon name="archive" aria-hidden="true" />
               Archive
             </A>
           </Show>
           <hr class="account-menu-separator" />
           <div class="account-theme-row">
-            <span><i class="fa-solid fa-circle-half-stroke" aria-hidden="true" />Theme</span>
+            <span><Icon name="contrast" aria-hidden="true" />Theme</span>
             <div class="account-theme-switch" role="radiogroup" aria-label="Theme">
               <For each={themes}>{({ choice, label: themeLabel }, index) => (
                 <button
@@ -165,7 +166,7 @@ export function SidebarAccountMenu(props: {
           <Show when={props.identityHref} fallback={<div class="account-menu-identity">{identity()}</div>}>
             {(href) => <A href={href()} class="account-menu-identity account-menu-identity-link" role="menuitem">
               {identity()}
-              <i class="fa-solid fa-chevron-right account-menu-identity-chevron" aria-hidden="true" />
+              <Icon name="chevron-right" class="account-menu-identity-chevron" aria-hidden="true" />
             </A>}
           </Show>
           {props.logout}

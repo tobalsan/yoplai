@@ -1,3 +1,4 @@
+import { Icon } from "./ui/Icon";
 import { A } from "@solidjs/router";
 import { Show, createSignal, onCleanup, onMount } from "solid-js";
 import { dashboardGatewayLabel, type LocatedDashboard } from "../lib/dashboard-list";
@@ -33,11 +34,11 @@ export function DashboardPageRow(props: {
   const title = () => (
     <>
       <strong>{dashboard().title}</strong>
-      <Show when={dashboard().pinned}><i class="fa-solid fa-thumbtack dashboard-page-pin" aria-label="Pinned" role="img" /></Show>
+      <Show when={dashboard().pinned}><Icon name="pin" class="dashboard-page-pin" aria-label="Pinned" role="img" /></Show>
       <span class="dashboard-page-meta">
         {meta()}
         <Show when={props.showGateway}>
-          {" · "}<span class="dashboard-page-gateway"><i class={`fa-solid ${gateway() ? "fa-server" : "fa-desktop"}`} aria-hidden="true" />{dashboardGatewayLabel(gateway())}</span>
+          {" · "}<span class="dashboard-page-gateway"><Icon name={gateway() ? "server" : "monitor"} aria-hidden="true" />{dashboardGatewayLabel(gateway())}</span>
         </Show>
         <Show when={dashboard().params.length}>{` · Needs ${dashboard().params.join(", ")}`}</Show>
       </span>
@@ -54,7 +55,7 @@ export function DashboardPageRow(props: {
       <div class="dashboard-page-access">
         <Show when={accessOf(dashboard())}>{(access) =>
           <span class="dashboard-page-badge" classList={{ "dashboard-page-badge-shared": access().shared }} title={access().title}>
-            <i class={`fa-solid ${access().icon}`} aria-hidden="true" />{access().label}
+            <Icon name={access().icon} aria-hidden="true" />{access().label}
           </span>
         }</Show>
       </div>
@@ -62,12 +63,12 @@ export function DashboardPageRow(props: {
     <div class="dashboard-page-actions">
       <Show when={open()}>{(href) =>
         <A class="dashboard-page-action" href={href()}>
-          <i class="fa-solid fa-arrow-right" aria-hidden="true" />Open
+          <Icon name="arrow-right" aria-hidden="true" />Open
         </A>
       }</Show>
       <Show when={targets().chat}>{(href) =>
         <a class="dashboard-page-action" href={href()}>
-          <i class="fa-solid fa-comment" aria-hidden="true" />Chat
+          <Icon name="message-circle" aria-hidden="true" />Chat
         </a>
       }</Show>
       <button ref={trigger} type="button" class="dashboard-page-action dashboard-page-more"
@@ -78,7 +79,7 @@ export function DashboardPageRow(props: {
             setMenu(event.key === "ArrowUp" ? "last" : "first");
           }
         }}>
-        <i class="fa-solid fa-ellipsis" aria-hidden="true" />
+        <Icon name="ellipsis" aria-hidden="true" />
       </button>
       <Show when={menu()}>{(initial) => <DashboardRowMenu trigger={trigger} initial={initial()} close={closeMenu}
         title={dashboard().title} pinned={!!dashboard().pinned} pinPending={props.pinPending} openHref={targets().open}
@@ -167,20 +168,20 @@ function DashboardRowMenu(props: {
       } else if (event.key === "Tab") props.close();
     }}>
     <button type="button" role="menuitem" tabIndex={-1} disabled={props.pinPending} onClick={() => run(props.onPin)}>
-      <i class="fa-solid fa-thumbtack" aria-hidden="true" />{props.pinned ? "Unpin" : "Pin"}
+      <Icon name="pin" aria-hidden="true" />{props.pinned ? "Unpin" : "Pin"}
     </button>
     <button type="button" role="menuitem" tabIndex={-1} disabled={!props.openHref} onClick={() => void copy()}>
-      <i class={copied() ? "fa-solid fa-check" : "fa-solid fa-link"} aria-hidden="true" />{copied() ? "Copied" : "Copy link"}
+      <Icon name={copied() ? "check" : "link"} aria-hidden="true" />{copied() ? "Copied" : "Copy link"}
     </button>
     <Show when={props.owner}>
       <hr role="separator" />
       <Show when={!props.singleUser}>
         <button type="button" role="menuitem" tabIndex={-1} onClick={() => run(props.onManage)}>
-          <i class="fa-solid fa-user-lock" aria-hidden="true" />Manage access
+          <Icon name="user-lock" aria-hidden="true" />Manage access
         </button>
       </Show>
       <button type="button" role="menuitem" tabIndex={-1} class="dashboard-row-menu-delete" onClick={() => run(props.onDelete)}>
-        <i class="fa-solid fa-trash" aria-hidden="true" />Delete
+        <Icon name="trash" aria-hidden="true" />Delete
       </button>
     </Show>
   </div>;

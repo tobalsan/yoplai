@@ -327,20 +327,30 @@
         }
 
         .stop-btn {
-          background: var(--primary);
-          border-color: var(--primary);
-          color: var(--on-ink);
-          box-shadow: 0 10px 24px var(--primary-glow);
+          width: auto;
+          height: 32px;
+          gap: 7px;
+          padding: 0 14px 0 12px;
+          border-radius: var(--r-full, 999px);
+          background: var(--ink, var(--text-primary));
+          color: var(--on-ink, var(--bg-surface));
+          font-family: inherit;
+          font-size: 13px;
+          font-weight: 600;
+          line-height: 18px;
+        }
+
+        .stop-btn svg {
+          width: 10px;
+          height: 10px;
         }
 
         .stop-btn:hover:not(:disabled) {
-          background: color-mix(in srgb, var(--primary) 85%, var(--surface));
+          background: color-mix(in srgb, var(--ink, var(--text-primary)) 86%, var(--on-ink, var(--bg-surface)));
         }
 
         .stop-btn.stopping {
-          background: var(--accent);
-          border-color: var(--accent);
-          color: var(--on-accent);
+          opacity: 0.65;
           cursor: not-allowed;
         }
 
@@ -428,6 +438,9 @@
             width: 38px;
             height: 38px;
           }
+
+          .stop-btn { padding: 0; }
+          .stop-btn-label { display: none; }
         }
 
         @media (prefers-reduced-motion: reduce) {

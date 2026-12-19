@@ -62,7 +62,7 @@ export function SkillsSidebar(props: SectionSidebarProps) {
   }, props.collapsed);
   return <SidebarNav label="Skills">
     <SidebarHeader title="Skills" action={{
-      label: "Add skill", icon: "fa-plus", disabled: addMenu.disabled(), busy: addMenu.busy(),
+      label: "Add skill", icon: "plus", disabled: addMenu.disabled(), busy: addMenu.busy(),
       expanded: !!addMenu.anchor(), onClick: addMenu.toggle,
     }}>{addMenu.menu()}</SidebarHeader>
     <SidebarPickerSlot>

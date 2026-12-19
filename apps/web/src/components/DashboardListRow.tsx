@@ -1,3 +1,4 @@
+import { Icon, type IconName } from "./ui/Icon";
 import { Show, createSignal, onCleanup } from "solid-js";
 import type { DashboardRow } from "../api/dashboards";
 import { remoteDashboardPath, remoteRowTargets } from "../lib/remote-dashboard";
@@ -31,20 +32,20 @@ export function ownershipLabel(dashboard: Pick<RowDashboard, "legacy" | "isOwner
 
 export const dashboardDateFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
-type Access = { label: string; title?: string; icon: string; shared: boolean };
+type Access = { label: string; title?: string; icon: IconName; shared: boolean };
 
 function sharingSummary(shares: NonNullable<RowDashboard["shares"]>): Access {
-  if (shares.some((share) => share.kind === "all")) return { label: "Everyone", title: "Everyone on the platform", icon: "fa-globe", shared: true };
-  if (shares.length === 0) return { label: "Private", icon: "fa-lock", shared: false };
-  return { label: shares.length === 1 ? "1 person" : `${shares.length} people`, icon: "fa-user-group", shared: true };
+  if (shares.some((share) => share.kind === "all")) return { label: "Everyone", title: "Everyone on the platform", icon: "globe", shared: true };
+  if (shares.length === 0) return { label: "Private", icon: "lock", shared: false };
+  return { label: shares.length === 1 ? "1 person" : `${shares.length} people`, icon: "users-round", shared: true };
 }
 
 export function accessOf(dashboard: RowDashboard): Access | undefined {
   if (dashboard.isOwner) return sharingSummary(dashboard.shares ?? []);
   if (dashboard.legacy) return undefined;
   return dashboard.mode === "write"
-    ? { label: "Can edit", icon: "fa-pen", shared: true }
-    : { label: "Can view", icon: "fa-eye", shared: false };
+    ? { label: "Can edit", icon: "pen", shared: true }
+    : { label: "Can view", icon: "eye", shared: false };
 }
 
 export function DashboardListActions(props: {
@@ -87,39 +88,39 @@ export function DashboardListActions(props: {
             aria-label={props.dashboard.pinned ? "Unpin" : "Pin"}
             title={props.dashboard.pinned ? "Unpin" : "Pin"}
             aria-pressed={!!props.dashboard.pinned} disabled={props.pinPending} onClick={props.onPin}>
-            <i class="fa-solid fa-thumbtack" aria-hidden="true" />
+            <Icon name="pin" aria-hidden="true" />
           </button>
         </span>
       </Show>
       <span class="dashboard-slot dashboard-slot--open" classList={{ "dashboard-slot--empty": props.dashboard.params.length > 0 || !targets().open }}>
         <Show when={props.dashboard.params.length === 0 && targets().open}>
           <a class="dashboard-action" href={targets().open!} target="_blank" rel="noopener noreferrer">
-            <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true" />Open
+            <Icon name="external-link" aria-hidden="true" />Open
           </a>
         </Show>
       </span>
       <span class="dashboard-slot dashboard-slot--chat" classList={{ "dashboard-slot--empty": !targets().chat }}>
         <Show when={targets().chat}>
           <a class="dashboard-action" href={targets().chat!}>
-            <i class="fa-solid fa-comment" aria-hidden="true" />Chat
+            <Icon name="message-circle" aria-hidden="true" />Chat
           </a>
         </Show>
       </span>
       <span class="dashboard-slot dashboard-slot--copy">
         <button type="button" class="dashboard-action" onClick={() => void copy()}>
-          <i class={copied() ? "fa-solid fa-check" : "fa-solid fa-link"} aria-hidden="true" />
+          <Icon name={copied() ? "check" : "link"} aria-hidden="true" />
           {copied() ? "Copied" : "Copy link"}
         </button>
       </span>
       <span class="dashboard-slot dashboard-slot--manage" classList={{ "dashboard-slot--empty": !canManage() && !canClaim() }}>
         <Show when={canClaim()}>
           <button type="button" class="dashboard-action" onClick={props.onClaim}>
-            <i class="fa-solid fa-hand" aria-hidden="true" />Claim
+            <Icon name="hand" aria-hidden="true" />Claim
           </button>
         </Show>
         <Show when={canManage()}>
           <button type="button" class="dashboard-action" onClick={props.onManage}>
-            <i class="fa-solid fa-user-lock" aria-hidden="true" />Manage access
+            <Icon name="user-lock" aria-hidden="true" />Manage access
           </button>
         </Show>
       </span>
@@ -127,7 +128,7 @@ export function DashboardListActions(props: {
         <span class="dashboard-slot dashboard-slot--delete" classList={{ "dashboard-slot--empty": !canDelete() }}>
           <Show when={canDelete()}>
             <button type="button" class="dashboard-action dashboard-action--danger" onClick={props.onDelete}>
-              <i class="fa-solid fa-trash" aria-hidden="true" />Delete
+              <Icon name="trash" aria-hidden="true" />Delete
             </button>
           </Show>
         </span>
@@ -141,7 +142,7 @@ export function DashboardListActions(props: {
         .dashboard-list-row__meta { display: block; margin-top: 2px; font-size: 12px; color: var(--text-secondary); }
         .dashboard-list-row__access { display: flex; }
         .dashboard-access-pill { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border: 1px solid var(--border-default); border-radius: 999px; background: var(--bg-raised); color: var(--text-secondary); font-size: 11px; font-weight: 550; line-height: 1; white-space: nowrap; }
-        .dashboard-access-pill i { font-size: 10px; }
+        .dashboard-access-pill .lucide { width: 10px; height: 10px; }
         .dashboard-access-pill--shared { border-color: color-mix(in srgb, var(--primary) 35%, transparent); background: color-mix(in srgb, var(--primary) 12%, transparent); color: color-mix(in srgb, var(--primary) 75%, var(--text-primary)); }
         .dashboard-list-row__actions { display: flex; align-items: center; gap: 4px; }
         .dashboard-slot { display: flex; }
@@ -150,7 +151,7 @@ export function DashboardListActions(props: {
         .dashboard-slot--manage { width: 140px; }
         .dashboard-slot--delete { width: 80px; }
         .dashboard-action { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--text-secondary); font: inherit; font-size: 13px; text-decoration: none; white-space: nowrap; cursor: pointer; }
-        .dashboard-action i { font-size: 12px; }
+        .dashboard-action .lucide { width: 12px; height: 12px; }
         .dashboard-action:hover { background: var(--bg-raised); color: var(--text-primary); }
         .dashboard-action:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
         .dashboard-action--danger { color: var(--color-danger, #dc2626); }
@@ -202,7 +203,7 @@ export function DashboardListRow(props: {
           <div class="dashboard-list-row__access">
             <Show when={accessOf(props.dashboard)}>{(access) => (
               <span class="dashboard-access-pill" classList={{ "dashboard-access-pill--shared": access().shared }} title={access().title}>
-                <i class={`fa-solid ${access().icon}`} aria-hidden="true" />{access().label}
+                <Icon name={access().icon} aria-hidden="true" />{access().label}
               </span>
             )}</Show>
           </div>

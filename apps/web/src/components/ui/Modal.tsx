@@ -1,3 +1,4 @@
+import { Icon } from "./Icon";
 import { JSX, Show, createEffect, onCleanup, createUniqueId } from "solid-js";
 
 type ModalProps = {
@@ -113,7 +114,7 @@ export function Modal(props: ModalProps) {
           <h2 id={titleId}>{props.title}</h2>
           <Show when={props.closeButton}>
             <button type="button" class="ui-modal__close" aria-label="Close" onClick={props.onClose} disabled={!dismissible()}>
-              <i class="fa-solid fa-xmark" aria-hidden="true" />
+              <Icon name="x" aria-hidden="true" />
             </button>
           </Show>
         </header>

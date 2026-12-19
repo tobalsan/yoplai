@@ -1,3 +1,4 @@
+import { Icon } from "./ui/Icon";
 import {
   batch,
   createEffect,
@@ -209,7 +210,7 @@ function SearchPalette(props: { onClose: () => void }) {
     <div class="session-search">
       <Modal title="Search chats" titleHidden onClose={props.onClose} size="lg">
         <div class="session-search-field">
-          <i class="fa-solid fa-magnifying-glass" aria-hidden="true" />
+          <Icon name="search" aria-hidden="true" />
           <input
             role="combobox"
             aria-label="Search chats"

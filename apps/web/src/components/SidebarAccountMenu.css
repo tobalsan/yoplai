@@ -65,11 +65,11 @@
   cursor: default;
 }
 
-.account-menu-item > i,
-.account-theme-row > span i {
+.account-menu-item > .lucide,
+.account-theme-row > span .lucide {
   width: 16px;
-  color: var(--text-secondary);
-  font-size: 13px;
+  color: var(--ink-muted, var(--text-secondary));
+  height: 13px;
   text-align: center;
 }
 

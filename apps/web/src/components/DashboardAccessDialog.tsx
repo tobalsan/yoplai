@@ -1,3 +1,4 @@
+import { Icon } from "./ui/Icon";
 import { For, Show, createMemo, createResource, createSignal, onCleanup } from "solid-js";
 import { fetchDashboardRecipients, saveDashboardShares, type DashboardRow, type DashboardShare } from "../api/dashboards";
 import { Modal } from "./ui/Modal";
@@ -123,7 +124,7 @@ export function DashboardAccessDialog(props: {
               </select>
               <button type="button" class="share-remove" aria-label={`Remove ${name()}`} disabled={busy()}
                 onClick={() => setUserShares(userShares().filter((_, i) => i !== index()))}>
-                <i class="fa-solid fa-xmark" aria-hidden="true" />
+                <Icon name="x" aria-hidden="true" />
               </button>
             </li>
           );
@@ -131,7 +132,7 @@ export function DashboardAccessDialog(props: {
       </ul>
       <h3 class="share-heading">General access</h3>
       <div class="share-general">
-        <span class="share-avatar" aria-hidden="true"><i class={everyoneMode() ? "fa-solid fa-globe" : "fa-solid fa-lock"} /></span>
+        <span class="share-avatar" aria-hidden="true"><Icon name={everyoneMode() ? "globe" : "lock"} /></span>
         <select class="share-select" aria-label="General access" disabled={busy()} value={everyoneMode() ? "all" : "restricted"}
           onChange={(event) => setEveryoneMode(event.currentTarget.value === "all" ? everyoneMode() ?? "read" : null)}>
           <option value="restricted">Only people with access</option>
@@ -144,7 +145,7 @@ export function DashboardAccessDialog(props: {
           </select>
         </Show>
       </div>
-      <p class="share-note"><i class="fa-solid fa-circle-info" aria-hidden="true" />{props.note ?? "People see this page and its live data. Editors see drafts. Publishing also needs access to the agent."}</p>
+      <p class="share-note"><Icon name="info" aria-hidden="true" />{props.note ?? "People see this page and its live data. Editors see drafts. Publishing also needs access to the agent."}</p>
       <style>{`
         .share-add, .share-person, .share-general { display: flex; align-items: center; gap: 10px; }
         .share-add .share-select { flex: 1; min-width: 0; }
@@ -163,7 +164,7 @@ export function DashboardAccessDialog(props: {
         .share-remove:hover:not(:disabled) { background: var(--bg-raised); color: var(--text-primary); }
         .share-remove:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
         .share-note { display: flex; gap: 8px; margin: 20px 0 0; font-size: 12px; color: var(--text-secondary); }
-        .share-note i { margin-top: 2px; }
+        .share-note .lucide { margin-top: 2px; }
       `}</style>
     </Modal>
   );

@@ -97,7 +97,7 @@ it("shows the icon a CLI without a built-in mark has: the catalog's before insta
     await waitFor(() => expect(imageOf(getByRole(root, "region", { name: "Grok" }))).toBe(catalogIcon));
     // No catalog icon and no built-in mark: the terminal glyph.
     const antigravity = getByRole(root, "region", { name: "Antigravity" });
-    expect(antigravity.querySelector(".fa-terminal")).toBeTruthy();
+    expect(antigravity.querySelector(".lucide-terminal")).toBeTruthy();
     fireEvent.click(grok().getByRole("switch", { name: "Grok" }));
     await waitFor(() => expect(imageOf(getByRole(root, "region", { name: "Grok" }))).toBe(extensionIcon));
     expect(grok().getByText("Ready")).toBeTruthy();

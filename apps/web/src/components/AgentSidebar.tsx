@@ -1,3 +1,4 @@
+import { Icon } from "./ui/Icon";
 import {
   Accessor,
   For,
@@ -359,7 +360,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
               }
             }}
           >
-            <i class="fa-solid fa-thumbtack" aria-hidden="true" />
+            <Icon name="pin" aria-hidden="true" />
             {session.pinned == null ? "Pin" : "Unpin"}
           </button>
           <button type="button" class="session-action" onClick={() => {
@@ -367,7 +368,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
             setMoveChatError("");
             setMovingSession(session);
           }}>
-            <i class="fa-solid fa-folder" aria-hidden="true" />
+            <Icon name="folder" aria-hidden="true" />
             Move to project…
           </button>
           <Show when={session.projectId}>
@@ -376,7 +377,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
               try { await moveChatToProject(session.agentId, session.sessionId, null); await refreshSessions(); window.dispatchEvent(new Event("chat-projects-changed")); setSessionError(""); }
               catch { setSessionError("Unable to remove chat from project. Try again."); }
             }}>
-              <i class="fa-solid fa-folder-minus" aria-hidden="true" />
+              <Icon name="folder-minus" aria-hidden="true" />
               Remove from project
             </button>
           </Show>
@@ -391,7 +392,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
               setRenamingSession(session);
             }}
           >
-            <i class="fa-solid fa-pen" aria-hidden="true" />
+            <Icon name="pen" aria-hidden="true" />
             Rename
           </button>
           <Show when={!session.isMain}>
@@ -415,7 +416,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
                 }
               }}
             >
-              <i class="fa-solid fa-box-archive" aria-hidden="true" />
+              <Icon name="archive" aria-hidden="true" />
               Archive
             </button>
           </Show>
@@ -429,7 +430,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
               setDeletingSession(session);
             }}
           >
-            <i class="fa-solid fa-trash" aria-hidden="true" />
+            <Icon name="trash" aria-hidden="true" />
             Delete
           </button>
         </SidebarMenu>
@@ -473,7 +474,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
                     aria-label="New project"
                     onClick={() => setShowCreateProject(true)}
                   >
-                    <i class="fa-solid fa-plus" aria-hidden="true" />
+                    <Icon name="plus" aria-hidden="true" />
                   </button>
                 </div>
                 <For each={projects()}>{(project) => {
@@ -486,7 +487,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
                           setCollapsedProjects(next);
                           localStorage.setItem("mage:collapsed-chat-projects", JSON.stringify(next));
                         }}>
-                        <i class="fa-solid fa-folder project-icon" aria-hidden="true" />
+                        <Icon name="folder" class="project-icon" aria-hidden="true" />
                         <Show when={collapsedProjects().includes(project.id) && sessions().some((session) => session.projectId === project.id && isChatUnread(session))}>
                           <span class="session-unread-dot" role="img" aria-label="Unread messages" />
                         </Show>
@@ -743,7 +744,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
                     }
                   }}
                 >
-                  <i class="fa-solid fa-folder" aria-hidden="true" />
+                  <Icon name="folder" aria-hidden="true" />
                   <span>{project.name}</span>
                 </button>
               )}</For>
@@ -847,9 +848,9 @@ export function AgentSidebar(props: AgentSidebarProps) {
         .project-move-row:hover {
           background: var(--bg-raised);
         }
-        .project-move-row i {
-          color: var(--text-tertiary);
-          font-size: 12px;
+        .project-move-row .lucide {
+          color: var(--ink-faint, var(--text-tertiary));
+          width: 12px; height: 12px;
         }
         .project-move-row--remove {
           margin-top: 8px;
@@ -1187,7 +1188,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
           font-size: 12px;
         }
 
-        .session-action i {
+        .session-action .lucide {
           width: 16px;
           text-align: center;
         }

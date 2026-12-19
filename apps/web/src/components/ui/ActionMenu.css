@@ -3,8 +3,8 @@
 .action-menu { min-width: 170px; padding: 4px; display: grid; }
 .action-menu button { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--text-primary); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
 .action-menu button:hover, .action-menu button:focus-visible { background: var(--bg-raised); outline: none; }
-.action-menu button i { width: 14px; font-size: 12px; color: var(--text-tertiary); }
-.action-menu button.action-menu-danger-item, .action-menu button.action-menu-danger-item i { color: var(--danger); }
+.action-menu button .lucide { width: 14px; height: 12px; color: var(--ink-faint, var(--text-tertiary)); }
+.action-menu button.action-menu-danger-item, .action-menu button.action-menu-danger-item .lucide { color: var(--danger); }
 .action-menu .action-menu-check { margin-left: auto; color: var(--text-secondary); }
 .action-menu button span { flex: 1; }
 

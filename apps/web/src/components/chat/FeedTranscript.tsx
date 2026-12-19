@@ -1,3 +1,4 @@
+import { Icon, type IconName } from "../ui/Icon";
 import { UserImageThumbnails, createUserImages, type UserAttachmentUrl } from "./UserImageThumbnails";
 import { createEffect, createMemo, createSignal, For, Index, onCleanup, Show, type Accessor, type JSX } from "solid-js";
 import { A } from "@solidjs/router";
@@ -379,10 +380,10 @@ function FeedTime(props: { timestamp: number }) {
 }
 
 const submissionLabels = {
-  steer: { icon: "fa-solid fa-arrow-turn-down", live: "Steering", history: "Steered" },
-  queue: { icon: "fa-regular fa-clock", live: "Queued", history: "" },
-  interrupt: { icon: "fa-solid fa-hand", live: "Interrupting", history: "Interrupted" },
-};
+  steer: { icon: "corner-down-right", live: "Steering", history: "Steered" },
+  queue: { icon: "clock", live: "Queued", history: "" },
+  interrupt: { icon: "hand", live: "Interrupting", history: "Interrupted" },
+} as const;
 
 function SubmissionLabel(props: { mode?: InTurnMode; live: boolean; agentName?: string }) {
   const agent = () => props.agentName || "the agent";
@@ -397,7 +398,7 @@ function SubmissionLabel(props: { mode?: InTurnMode; live: boolean; agentName?: 
 
   return <Show when={props.mode}>{(mode) => <>
     {" · "}<span class="feed-submission-mode" classList={{ "is-live": props.live }} title={tooltip(mode())}>
-      <i class={submissionLabels[mode()].icon} aria-hidden="true" />
+      <Icon name={submissionLabels[mode()].icon} aria-hidden="true" />
       {props.live ? submissionLabels[mode()].live
         : mode() === "interrupt" ? `Interrupted ${agent()}` : submissionLabels[mode()].history}
     </span>
@@ -465,16 +466,16 @@ function MemoryRefreshed(props: { seam: Extract<FeedItem, { role: "seam" }> }) {
       onFocus={() => { if (!pointer) show(); }}
       // A mouse already opened it on hover; taps and keyboard toggle it.
       onClick={() => { if (pointer !== "mouse" && open()) setOpen(false); else show(); pointer = ""; }}>
-      <i class="fa-solid fa-rotate" aria-hidden="true" /><span>Memory refreshed · <FeedTime timestamp={props.seam.timestamp} /></span>
+      <Icon name="refresh-cw" aria-hidden="true" /><span>Memory refreshed · <FeedTime timestamp={props.seam.timestamp} /></span>
     </button>
     <div class="feed-refresh-tip" id={tip()} role="tooltip" classList={{ below: below() }}>
       <b>Working memory tidied up</b>
       Carried over:
       <ul role="list">
-        <li><i class="fa-solid fa-check" aria-hidden="true" />Notes: open loops, decisions and the plan</li>
-        <li><i class="fa-solid fa-check" aria-hidden="true" />Recent messages, word for word</li>
+        <li><Icon name="check" aria-hidden="true" />Notes: open loops, decisions and the plan</li>
+        <li><Icon name="check" aria-hidden="true" />Recent messages, word for word</li>
         <Show when={indexed() > 0}>
-          <li><i class="fa-solid fa-check" aria-hidden="true" />{indexed()} older request{indexed() === 1 ? "" : "s"} indexed to look up</li>
+          <li><Icon name="check" aria-hidden="true" />{indexed()} older request{indexed() === 1 ? "" : "s"} indexed to look up</li>
         </Show>
       </ul>
       Nothing was deleted. Everything above is still here and can be looked up.
@@ -487,7 +488,7 @@ type FeedEvent = Extract<FeedItem, { role: "event" }>;
 const surfaceNames = { slack: "Slack", mattermost: "Mattermost", discord: "Discord" } as const;
 
 function threadIcon(item: Extract<FeedEvent, { kind: "thread-closed" }>) {
-  return item.surface === "slack" ? "fa-brands fa-slack" : item.surface === "discord" ? "fa-brands fa-discord" : "fa-regular fa-comments";
+  return item.surface === "slack" ? "hash" : item.surface === "discord" ? "gamepad-2" : "messages-square";
 }
 
 function SubagentReportRow(props: { item: Extract<FeedEvent, { kind: "subagent" }> }) {
@@ -500,8 +501,8 @@ function SubagentReportRow(props: { item: Extract<FeedEvent, { kind: "subagent" 
   });
   return <div class="feed-subagent" data-status={props.item.status}>
     <button class="feed-subagent-toggle" type="button" aria-expanded={expanded()} onClick={() => setExpanded(!expanded())}>
-      <i class="feed-subagent-chevron fa-solid fa-chevron-right" aria-hidden="true" />
-      <i class={`feed-subagent-status fa-solid ${status().icon}`} role="img" aria-label={status().label} />
+      <Icon name="chevron-right" class="feed-subagent-chevron" aria-hidden="true" />
+      <Icon name={status().icon} class="feed-subagent-status" role="img" aria-label={status().label} />
       <span class="feed-subagent-summary">
         Subagent <b>{props.item.label}</b> {status().verb}
         <Show when={!expanded() && gist()}><span class="feed-subagent-gist"> · {gist()}</span></Show>
@@ -537,7 +538,7 @@ function FeedEventRow(props: {
     const appearance = subagentStatuses[status];
     return <div class="feed-subagent" data-status={status}>
       <div class="feed-subagent-completion">
-        <i class={`feed-subagent-status fa-solid ${appearance.icon}`} role="img" aria-label={appearance.label} />
+        <Icon name={appearance.icon} class="feed-subagent-status" role="img" aria-label={appearance.label} />
         <span class="feed-subagent-summary">Subagent <b>{label}</b> {appearance.verb}</span>
         <span class="feed-subagent-gist">{subagentElapsed(0, durationMs)}</span>
         <FeedTime timestamp={timestamp} />
@@ -550,7 +551,7 @@ function FeedEventRow(props: {
   return <div class="feed-event" data-kind={props.item.kind}
     classList={{ warn: run()?.status === "unanswered" }}>
     <Show when={thread()}>{(item) => <>
-      <i class={threadIcon(item())} aria-hidden="true" />
+      <Icon name={threadIcon(item())} aria-hidden="true" />
       <span class="feed-event-text">
         {item().group ? "Group DM thread " : item().surface && item().surface !== "web" ? `${surfaceNames[item().surface as keyof typeof surfaceNames]} thread ` : "Thread "}
         <b>{item().title}</b> closed{outcome() ? ": " + outcome() : ""}
@@ -563,7 +564,7 @@ function FeedEventRow(props: {
       </Show>
     </>}</Show>
     <Show when={run()}>{(item) => <>
-      <i class={item().surface === "webhook" ? "fa-solid fa-bolt" : "fa-regular fa-clock"}
+      <Icon name={item().surface === "webhook" ? "zap" : "clock"}
         role="img" aria-label={item().surface === "webhook" ? "Webhook" : "Scheduled job"} />
       <span class="feed-event-text">
         <b>{item().name}</b>
@@ -594,8 +595,8 @@ function TurnChecklist(props: { plan: TurnPlan; settled: boolean }) {
     <ul role="list" aria-label="Turn plan">
       <Index each={props.plan.steps}>{(step) => <li data-status={status(step())}>
         <span class="feed-plan-box" role="img" aria-label={stepLabels[status(step())]} data-status={status(step())}>
-          <Show when={step().status === "completed"}><i class="fa-solid fa-check" aria-hidden="true" /></Show>
-          <Show when={step().status === "attention"}><i class="fa-solid fa-exclamation" aria-hidden="true" /></Show>
+          <Show when={step().status === "completed"}><Icon name="check" aria-hidden="true" /></Show>
+          <Show when={step().status === "attention"}><Icon name="exclamation-mark" aria-hidden="true" /></Show>
         </span>
         <div>
           <span>{step().text}</span>
@@ -615,8 +616,8 @@ export function FeedTranscript(props: TranscriptProps & {
   onStartThread?: (messageId: string) => void;
   /** Label and tooltip of the thread button. Agent chat: "Start a thread from here". */
   threadLabel?: string;
-  /** Font Awesome classes of the thread button icon. Agent chat: the code-branch icon. */
-  threadIcon?: string;
+  /** Icon for the thread button. Agent chat uses the Git branch icon. */
+  threadIcon?: IconName;
   /** Per-row eligibility for the thread button. A message that already has a thread offers none. */
   canStartThread?: (messageId: string) => boolean;
   /** Rendered under a message, after its actions: the room's link to the thread that started there. */
@@ -716,7 +717,7 @@ export function FeedTranscript(props: TranscriptProps & {
       <button type="button" class="copy-button feed-branch-button icon-tip" disabled={props.threadActionBusy}
         data-tip={threadLabel()} aria-label={threadLabel()}
         onClick={() => props.onStartThread?.(button.id)}>
-        <i class={props.threadIcon ?? "fa-solid fa-code-branch"} aria-hidden="true" />
+        <Icon name={props.threadIcon ?? "git-branch"} aria-hidden="true" />
       </button>
     </Show>
   );

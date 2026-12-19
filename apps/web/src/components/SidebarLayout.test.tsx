@@ -20,7 +20,7 @@ it("is a navigation landmark named after its section, with a titled header and a
   const onAction = vi.fn();
   const dispose = mount(() => (
     <SidebarNav label="Skills">
-      <SidebarHeader title="Skills" action={{ label: "New skill", icon: "fa-plus", onClick: onAction }} />
+      <SidebarHeader title="Skills" action={{ label: "New skill", icon: "plus", onClick: onAction }} />
     </SidebarNav>
   ));
   const nav = getByRole(document.body, "navigation", { name: "Skills" });
@@ -52,7 +52,7 @@ it("lists items as links, marks only the current one, and labels counts for scre
   const dispose = mount(() => (
     <SidebarNav label="Dashboards">
       <SidebarGroup label="People">
-        <SidebarItem href="/dashboards/all" icon="fa-table" current count={12}>All dashboards</SidebarItem>
+        <SidebarItem href="/dashboards/all" icon="table" current count={12}>All dashboards</SidebarItem>
         <SidebarItem href="/dashboards/mine" count={1}>Mine</SidebarItem>
         <SidebarItem href="/dashboards/new">New</SidebarItem>
       </SidebarGroup>
@@ -63,7 +63,7 @@ it("lists items as links, marks only the current one, and labels counts for scre
   const all = nav.getByRole("link", { name: /^All dashboards/ });
   expect(all.getAttribute("href")).toBe("/dashboards/all");
   expect(all.getAttribute("aria-current")).toBe("page");
-  expect(all.querySelector(".fa-table")?.getAttribute("aria-hidden")).toBe("true");
+  expect(all.querySelector(".lucide-table")?.getAttribute("aria-hidden")).toBe("true");
   expect(within(all).getByRole("img", { name: "12 items" }).textContent).toBe("12");
   const mine = nav.getByRole("link", { name: /^Mine/ });
   expect(mine.getAttribute("aria-current")).toBeNull();

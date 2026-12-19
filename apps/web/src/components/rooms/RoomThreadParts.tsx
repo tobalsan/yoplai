@@ -1,3 +1,4 @@
+import { Icon } from "../ui/Icon";
 import { For, Show, type JSX } from "solid-js";
 import type { RoomPerson, RoomThread } from "../../api/rooms";
 import type { RoomAgentProfile } from "../../lib/room-agents";
@@ -39,7 +40,7 @@ export function RoomThreadLink(props: { thread: RoomThread; agents: RoomAgentPro
       <span class="room-thread-link-meta live"><ThreadWorking />
         <span>{names().length ? namesSentence(names()) + (names().length === 1 ? " is working" : " are working") : "Working"}</span></span>
     </Show>
-    <span class="room-thread-link-go" aria-hidden="true">{props.thread.closed ? "Reopen thread" : "View thread"}<i class="fa-solid fa-chevron-right" /></span>
+    <span class="room-thread-link-go" aria-hidden="true">{props.thread.closed ? "Reopen thread" : "View thread"}<Icon name="chevron-right" /></span>
   </button>;
 }
 

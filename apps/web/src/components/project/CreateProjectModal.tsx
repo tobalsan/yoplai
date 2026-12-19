@@ -1,3 +1,4 @@
+import { Icon } from "../ui/Icon";
 import { createSignal, For, Show } from "solid-js";
 import { useNavigate } from "@solidjs/router";
 import { Modal } from "../ui/Modal";
@@ -142,7 +143,7 @@ export function CreateProjectModal(props: CreateProjectModalProps) {
               if (!creating()) addFiles(Array.from(e.dataTransfer?.files ?? []));
             }}
           >
-            <i class="fa-solid fa-arrow-up-from-bracket" aria-hidden="true" />
+            <Icon name="upload" aria-hidden="true" />
             <span>Add files (optional) — drop or click to browse</span>
           </button>
           <input
@@ -171,7 +172,7 @@ export function CreateProjectModal(props: CreateProjectModalProps) {
                       disabled={creating()}
                       onClick={() => setFiles((current) => current.filter((item) => item !== file))}
                     >
-                      <i class="fa-solid fa-xmark" aria-hidden="true" />
+                      <Icon name="x" aria-hidden="true" />
                     </button>
                   </li>
                 )}

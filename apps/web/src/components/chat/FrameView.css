@@ -29,8 +29,8 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.frame-view-header > i {
-  color: var(--text-secondary);
+.frame-view-header > .lucide {
+  color: var(--ink-muted, var(--text-secondary));
 }
 .frame-view-open,
 .frame-view-header > .ui-button {

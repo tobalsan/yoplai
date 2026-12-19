@@ -1,3 +1,4 @@
+import { Icon, type IconName } from "../components/ui/Icon";
 import { A, useNavigate, useParams } from "@solidjs/router";
 import { RemoteAgentMark } from "../components/RemoteAgentMark";
 import { For, Show, createEffect, createResource, createSignal, onCleanup } from "solid-js";
@@ -41,12 +42,12 @@ function relativeTime(timestamp: number): string {
   return new Date(timestamp).toLocaleDateString();
 }
 
-function getFileIcon(mimeType?: string): string {
-  if (!mimeType) return "fa-file";
-  if (mimeType.startsWith("image/")) return "fa-file-image";
-  if (mimeType === "application/pdf") return "fa-file-pdf";
-  if (mimeType.startsWith("text/") || mimeType.includes("json") || mimeType.includes("xml")) return "fa-file-lines";
-  return "fa-file";
+function getFileIcon(mimeType?: string): IconName {
+  if (!mimeType) return "file";
+  if (mimeType.startsWith("image/")) return "file-image";
+  if (mimeType === "application/pdf") return "file-type";
+  if (mimeType.startsWith("text/") || mimeType.includes("json") || mimeType.includes("xml")) return "file-text";
+  return "file";
 }
 
 const IS_MAC =
@@ -314,7 +315,7 @@ export function ChatProject() {
         <>
           <header class="project-header">
             <div class="project-title-row">
-              <i class="fa-solid fa-folder project-title-icon" aria-hidden="true" />
+              <Icon name="folder" class="project-title-icon" aria-hidden="true" />
               <Show when={!editingTitle()} fallback={
                 <input
                   ref={focusTitleInput}
@@ -339,7 +340,7 @@ export function ChatProject() {
                     title="Click to rename"
                   >
                     {item().name}
-                    <i class="fa-solid fa-pencil project-title-pencil" aria-hidden="true" />
+                    <Icon name="pencil" class="project-title-pencil" aria-hidden="true" />
                   </button>
                 </h1>
               </Show>
@@ -354,7 +355,7 @@ export function ChatProject() {
               </Show>
             </div>
             <div class="project-header-actions">
-              <Button variant="primary" icon="fa-solid fa-plus" onClick={() => setChoosingAgent(true)}>
+              <Button variant="primary" icon="plus" onClick={() => setChoosingAgent(true)}>
                 New chat
               </Button>
               <div class="project-menu-wrap">
@@ -366,7 +367,7 @@ export function ChatProject() {
                   aria-expanded={menuOpen()}
                   aria-haspopup="menu"
                 >
-                  <i class="fa-solid fa-ellipsis-vertical" aria-hidden="true" />
+                  <Icon name="ellipsis-vertical" aria-hidden="true" />
                 </Button>
                 <Show when={menuOpen()}>
                   <div class="project-menu" role="menu">
@@ -417,10 +418,10 @@ export function ChatProject() {
                 fallback={
                   <Show when={!sessions.loading && !sessions.error}>
                     <div class="project-empty-state">
-                    <i class="fa-solid fa-folder-open" aria-hidden="true" />
+                    <Icon name="folder-open" aria-hidden="true" />
                     <p>No chats yet</p>
                     <p>Start one with New chat, or move chats here from their ⋯ menu in the sidebar.</p>
-                    <Button variant="primary" icon="fa-solid fa-plus" onClick={() => setChoosingAgent(true)}>
+                    <Button variant="primary" icon="plus" onClick={() => setChoosingAgent(true)}>
                       New chat
                     </Button>
                     </div>
@@ -441,7 +442,7 @@ export function ChatProject() {
                             <div class="project-chat-meta">
                               {agent()?.name || session.agentId} · {relativeTime(session.lastActivity)}
                               <Show when={session.pinned != null}>
-                                {" "}· <i class="fa-solid fa-thumbtack" aria-hidden="true" /> Pinned
+                                {" "}· <Icon name="pin" aria-hidden="true" /> Pinned
                               </Show>
                             </div>
                           </div>
@@ -458,7 +459,7 @@ export function ChatProject() {
                 <div class="project-card-header">
                   <h2 id="instructions-heading" class="project-card-label">Instructions</h2>
                   <span class="project-card-edit">
-                    <Button variant="ghost" icon="fa-solid fa-pen" onClick={() => openEditor("instructions")}>
+                    <Button variant="ghost" icon="pen" onClick={() => openEditor("instructions")}>
                       {projectData()?.instructions?.trim() ? "Edit" : "Add"}
                     </Button>
                   </span>
@@ -478,7 +479,7 @@ export function ChatProject() {
                   <h2 id="files-heading" class="project-card-label">Files</h2>
                   <Button
                     variant="ghost"
-                    icon="fa-solid fa-arrow-up-from-bracket"
+                    icon="upload"
                     disabled={uploading()}
                     onClick={() => fileInputRef?.click()}
                   >
@@ -517,7 +518,7 @@ export function ChatProject() {
                     <ul class="project-file-list">
                       <For each={fileItems()}>{(file) => (
                         <li class="project-file-row">
-                          <i class={`fa-solid ${getFileIcon(file.mimeType)} project-file-icon`} aria-hidden="true" />
+                          <Icon name={getFileIcon(file.mimeType)} class="project-file-icon" aria-hidden="true" />
                           <div class="project-file-main">
                             <div class="project-file-name" title={file.name}>{file.name}</div>
                             <div class="project-file-meta">
@@ -536,7 +537,7 @@ export function ChatProject() {
                             onClick={() => setDeletingFile(file.id)}
                             aria-label={`Delete ${file.name}`}
                           >
-                            <i class="fa-solid fa-xmark" aria-hidden="true" />
+                            <Icon name="x" aria-hidden="true" />
                           </button>
                         </li>
                       )}</For>
@@ -573,7 +574,7 @@ export function ChatProject() {
                             onClick={() => setDeletingReference(reference.id)}
                             aria-label={`Remove reference ${reference.title}`}
                           >
-                            <i class="fa-solid fa-xmark" aria-hidden="true" />
+                            <Icon name="x" aria-hidden="true" />
                           </button>
                         </li>
                       )}</For>
@@ -590,7 +591,7 @@ export function ChatProject() {
                   </div>
                   <Show when={!notes.error}>
                     <span class="project-card-edit">
-                      <Button variant="ghost" icon="fa-solid fa-pen" disabled={notes.loading} onClick={() => openEditor("notes")}>
+                      <Button variant="ghost" icon="pen" disabled={notes.loading} onClick={() => openEditor("notes")}>
                         {notesData()?.text?.trim() ? "Edit" : "Add"}
                       </Button>
                     </span>
@@ -973,9 +974,9 @@ export function ChatProject() {
           margin-top: 2px;
         }
 
-        .project-chat-meta i {
-          font-size: 11px;
-          color: var(--text-tertiary);
+        .project-chat-meta .lucide {
+          width: 11px; height: 11px;
+          color: var(--ink-faint, var(--text-tertiary));
         }
 
         .project-empty-state {
@@ -986,9 +987,9 @@ export function ChatProject() {
           background: var(--bg-surface);
         }
 
-        .project-empty-state > i {
-          font-size: 32px;
-          color: var(--text-tertiary);
+        .project-empty-state > .lucide {
+          width: 32px; height: 32px;
+          color: var(--ink-faint, var(--text-tertiary));
           margin-bottom: 12px;
         }
 

@@ -1,3 +1,4 @@
+import { Icon } from "../components/ui/Icon";
 import { Show, createSignal, createUniqueId, onCleanup } from "solid-js";
 import { isProfileEmail, profileFieldErrors, profilePhotoError, profilePhotoLimit, profilePhotoTypes } from "@mage/shared/local-profile";
 import { loadLocalProfile, profileLoadFailed, saveLocalPhoto, saveLocalProfile, useLocalProfile } from "../api/local-profile";
@@ -77,7 +78,7 @@ function ProfileField(props: {
         }} />
       <div id={`${id}-status`} role="status" class="profile-status"
         classList={{ "profile-status-saved": savedNotice(), "profile-status-error": !!error() }}>
-        <Show when={savedNotice()}><i class="fa-solid fa-check" aria-hidden="true" /> Saved</Show>
+        <Show when={savedNotice()}><Icon name="check" aria-hidden="true" /> Saved</Show>
         {error()}
       </div>
     </div>

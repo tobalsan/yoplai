@@ -1,3 +1,4 @@
+import { Icon } from "../components/ui/Icon";
 import { fetchCreationGateways } from "../api/agent-management";
 import { isDesktopWindow } from "../lib/desktop-window";
 import "../components/agent-management/agent-management.css";
@@ -146,7 +147,7 @@ export function AgentCatalog(props: { hideHeading?: boolean }) {
 
       <Show when={isDesktopWindow() || !!creationGateways()?.length}>
         <button type="button" class="agent-create-fab" aria-label="New agent" title="New agent" onClick={() => navigate("/agents/new")}>
-          <i class="fa-solid fa-plus" aria-hidden="true" />
+          <Icon name="plus" aria-hidden="true" />
         </button>
       </Show>
       <style>{`

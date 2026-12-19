@@ -29,7 +29,7 @@
   font-weight: 600;
 }
 .account-teams-gateway a { text-decoration: none; }
-.account-teams-gateway i { color: var(--text-tertiary); font-size: 11px; }
+.account-teams-gateway .lucide { color: var(--ink-faint, var(--text-tertiary)); width: 11px; height: 11px; }
 .account-teams-failure { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 
 .account-team {

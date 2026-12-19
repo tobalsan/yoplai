@@ -31,7 +31,7 @@ describe("dashboard frame", () => {
     expect(open.getAttribute("href")).toBe("/d/garden");
     expect(open.getAttribute("target")).toBe("_blank");
     expect(open.getAttribute("rel")).toBe("noopener noreferrer");
-    expect(container.querySelector(".fa-table-columns")).not.toBeNull();
+    expect(container.querySelector(".lucide-columns-2")).not.toBeNull();
     expect(container.querySelector(".frame-view-toolbar")).toBeNull();
     expect(getByRole(container, "button", { name: "Collapse" })).toBeTruthy();
   });

@@ -1,3 +1,4 @@
+import { Icon } from "./ui/Icon";
 import { createFileDrop } from "./chat/file-drop";
 import { PendingAttachments } from "./chat/PendingAttachments";
 import { DURABLE_MAIN_SESSION_ID, isDurableChatId, targetsDurableMain } from "@mage/shared/types";
@@ -1416,7 +1417,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
             <Show when={project()}>
               {(proj) => (
                 <A href={`/p/${projectId()}`} class="chat-project-chip">
-                  <i class="fa-solid fa-folder" />
+                  <Icon name="folder" />
                   <span>{proj().name}</span>
                 </A>
               )}
@@ -1470,7 +1471,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
         <button type="button" class="agent-settings-btn" classList={{ "agent-settings-active": settingsOpen() }}
           aria-label="Agent settings" title="Agent settings" aria-expanded={settingsOpen()} ref={settingsButton}
           onClick={() => settingsOpen() ? requestSettingsClose() : setSettingsOpen(true)}>
-          <i class="fa-solid fa-sliders" aria-hidden="true" />
+          <Icon name="sliders-horizontal" aria-hidden="true" />
         </button>
         <ChatSettingsMenu beforePick={afterSettings} agentId={params.agentId} settingsAgentId={params.agentId} sessionId={session.appSessionId()} projectId={projectId()} onPick={startFreshChat} />
       </div>
@@ -1601,7 +1602,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
                   aria-label={`Remove note ${index() + 1}`}
                   onClick={() => annotations.remove(note.id)}
                 >
-                  <i class="fa-solid fa-xmark" aria-hidden="true" />
+                  <Icon name="x" aria-hidden="true" />
                 </button>
               </li>
             )}
@@ -1718,9 +1719,10 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
             onClick={() => void handleStop()}
             aria-label="Stop agent"
           >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-              <rect x="6" y="6" width="12" height="12" rx="2" />
+            <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor">
+              <rect width="10" height="10" rx="2" />
             </svg>
+            <span class="stop-btn-label">Stop</span>
           </button>
         </Show>
         </div>

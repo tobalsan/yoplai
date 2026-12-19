@@ -247,7 +247,7 @@ button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secon
 .durable-pinned-tile > .session-actions { display: none; }
 
 .session-action.durable-agent-delete-action,
-.session-action.durable-agent-delete-action i { color: var(--danger); }
+.session-action.durable-agent-delete-action .lucide { color: var(--danger); }
 .session-action.durable-agent-delete-action:enabled:is(:hover, :focus-visible) {
   background: color-mix(in oklch, var(--danger-solid) 12%, transparent);
 }
@@ -871,7 +871,7 @@ html.durable-agent-grabbing * {
   cursor: pointer;
 }
 
-.durable-room-empty button i { font-size: 10px; }
+.durable-room-empty button .lucide { width: 10px; height: 10px; }
 .durable-room-empty button:hover { text-decoration: underline; }
 
 .new-room-form,

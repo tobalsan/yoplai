@@ -7095,7 +7095,7 @@ describe("ChatView abort handling", () => {
       await waitFor(() => expect(queryByTitle(panel, "Garden overview dashboard")).not.toBeNull());
       const card = queryByRole(container, "button", { name: "Dashboard · shown in the side panel" });
       expect(card).not.toBeNull();
-      expect(card!.querySelector(".fa-table-columns")).not.toBeNull();
+      expect(card!.querySelector(".lucide-columns-2")).not.toBeNull();
       card!.click();
       expect(document.activeElement).toBe(panel);
       queryByRole(panel, "button", { name: "Collapse" })!.click();

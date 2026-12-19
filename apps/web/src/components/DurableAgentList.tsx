@@ -1,3 +1,4 @@
+import { Icon } from "./ui/Icon";
 import { A, useBeforeLeave, useNavigate } from "@solidjs/router";
 import { createEffect, createMemo, createResource, createSignal, createUniqueId, For, on, onCleanup, Show, type JSX } from "solid-js";
 import { fetchAgents } from "../api";
@@ -149,7 +150,7 @@ export function DurableAgentList(props: {
               showToast("Room pin could not be updated.", "error");
             }
           }}>
-            <i class={room().pinned ? "fa-solid fa-thumbtack-slash" : "fa-solid fa-thumbtack"} aria-hidden="true" />
+            <Icon name={room().pinned ? "pin-off" : "pin"} aria-hidden="true" />
             {room().pinned ? "Unpin" : "Pin to top"}
           </button>
           <Show when={room().role === "owner"}>
@@ -166,14 +167,14 @@ export function DurableAgentList(props: {
                 showToast("Room could not be archived.", "error");
               }
             }}>
-              <i class="fa-solid fa-box-archive" aria-hidden="true" />Archive
+              <Icon name="archive" aria-hidden="true" />Archive
             </button>
             <button type="button" class="session-action durable-agent-delete-action" onClick={() => {
               setDeleteRoomError("");
               setDeletingRoom(room());
               props.dismissMenu();
             }}>
-              <i class="fa-solid fa-trash-can" aria-hidden="true" />Delete room…
+              <Icon name="trash" aria-hidden="true" />Delete room…
             </button>
           </Show>
         </props.Menu>
@@ -456,7 +457,7 @@ export function DurableAgentList(props: {
   function renderDeleteError(id: string) {
     return (
       <div class="durable-agent-delete-error" role="alert">
-        <i class="fa-solid fa-circle-exclamation" aria-hidden="true" />
+        <Icon name="circle-exclamation-point" aria-hidden="true" />
         <span>Couldn't delete.{deletion()?.message ? ` ${deletion()?.message}` : ""}</span>
         <button type="button" onClick={() => startDelete(id)}
           ref={(button) => queueMicrotask(() => { if (button.isConnected) button.focus(); })}>Try again</button>
@@ -1012,7 +1013,7 @@ export function DurableAgentList(props: {
         <props.Menu label={`${name()} menu`} anchor={tile ? () => link : undefined}
           openWith={tile ? (open) => { openTileMenu = open; } : undefined}>
           <button type="button" class="session-action" disabled={!ready()} onClick={() => togglePin(id)}>
-            <i class={tile ? "fa-solid fa-thumbtack-slash" : "fa-solid fa-thumbtack"} aria-hidden="true" />
+            <Icon name={tile ? "pin-off" : "pin"} aria-hidden="true" />
             {tile ? "Unpin" : "Pin to top"}
           </button>
           <hr class="session-menu-separator" />
@@ -1021,10 +1022,10 @@ export function DurableAgentList(props: {
               <div class="durable-group-menu-label">Move to group</div>
               <For each={groups()}>{(group) => (
                 <button class="session-action" type="button" disabled={!ready()} onClick={() => moveToGroup(id, group)}>
-                  <i class="fa-solid fa-folder" aria-hidden="true" />
+                  <Icon name="folder" aria-hidden="true" />
                   {group.name}
                   <Show when={groupFor().get(id)?.id === group.id}>
-                    <i class="fa-solid fa-check durable-group-check" aria-hidden="true" />
+                    <Icon name="check" class="durable-group-check" aria-hidden="true" />
                     <span class="durable-agent-sr-only"> (current group)</span>
                   </Show>
                 </button>
@@ -1032,12 +1033,12 @@ export function DurableAgentList(props: {
             </Show>
             <Show when={groupFor().has(id)}>
               <button class="session-action" type="button" disabled={!ready()} onClick={() => moveToGroup(id)}>
-                <i class="fa-solid fa-folder-minus" aria-hidden="true" />
+                <Icon name="folder-minus" aria-hidden="true" />
                 Remove from group
               </button>
             </Show>
             <button class="session-action" type="button" disabled={!ready()} onClick={() => addGroup(id)}>
-              <i class="fa-solid fa-folder-plus" aria-hidden="true" />
+              <Icon name="folder-plus" aria-hidden="true" />
               New group…
             </button>
             <hr class="session-menu-separator" />
@@ -1050,7 +1051,7 @@ export function DurableAgentList(props: {
             <hr class="session-menu-separator" />
             <button class="session-action durable-agent-delete-action" type="button"
               disabled={protectedMain() || deletionBusy() || pendingSaves() > 0} onClick={() => startDelete(id)}>
-              <i class="fa-solid fa-trash-can" aria-hidden="true" />Delete agent…
+              <Icon name="trash" aria-hidden="true" />Delete agent…
             </button>
             <Show when={protectedMain()}>
               <p class="durable-agent-delete-note">{name()} is your main agent. Choose another main agent first.</p>
@@ -1079,7 +1080,7 @@ export function DurableAgentList(props: {
       return member !== props.readingId && activity?.unread && !activity.running;
     }).length;
     const bodyId = createUniqueId();
-    const chevron = () => <i class="fa-solid fa-chevron-down durable-group-chevron" aria-hidden="true" />;
+    const chevron = () => <Icon name="chevron-down" class="durable-group-chevron" aria-hidden="true" />;
     const rename = () => setEditing({ id });
     return (
       <section class="durable-agent-group" aria-label={group().name} classList={{ collapsed: collapsed() }}>
@@ -1155,7 +1156,7 @@ export function DurableAgentList(props: {
       <span class="durable-agent-sr-only" role="status" aria-live="polite">{announcement()}</span>
       <Show when={dragging() && shownPins().length === 0}>
         <div class="durable-pin-zone" classList={{ "durable-drop-into": drop()?.kind === "pin" }} ref={pinZone}>
-          <i class="fa-solid fa-thumbtack" aria-hidden="true" />Drop here to pin
+          <Icon name="pin" aria-hidden="true" />Drop here to pin
         </div>
       </Show>
       <div class="sessions-list" classList={{ "is-dragging": dragging() }}
@@ -1180,13 +1181,13 @@ export function DurableAgentList(props: {
         <div class="durable-agent-heading durable-rooms-heading">
           <h2>
             <button type="button" class="durable-rooms-toggle" aria-expanded={!roomsCollapsed()} onClick={toggleRooms}>
-              <i class="fa-solid fa-chevron-down durable-group-chevron" classList={{ "durable-rooms-collapsed": roomsCollapsed() }} aria-hidden="true" />
+              <Icon name="chevron-down" class="durable-group-chevron" classList={{ "durable-rooms-collapsed": roomsCollapsed() }} aria-hidden="true" />
               Rooms
             </button>
           </h2>
           <Show when={rooms().size > 0}>
             <button class="durable-section-add" type="button" aria-label="New room" onClick={() => setCreatingRoom(true)}>
-              <i class="fa-solid fa-plus" aria-hidden="true" />
+              <Icon name="plus" aria-hidden="true" />
             </button>
           </Show>
         </div>
@@ -1194,7 +1195,7 @@ export function DurableAgentList(props: {
           <div class="durable-room-empty">
             <p><span>No rooms yet.</span><br /><span>{anyMultiUser() ? "A room is one chat for people and agents." : "A room is one chat with several agents."}</span></p>
             <button type="button" onClick={() => setCreatingRoom(true)}>
-              <i class="fa-solid fa-plus" aria-hidden="true" />
+              <Icon name="plus" aria-hidden="true" />
               Create a room
             </button>
           </div>
@@ -1203,10 +1204,10 @@ export function DurableAgentList(props: {
         <div class="durable-sec-gap" aria-hidden="true" />
         <div class="durable-agent-heading durable-agents-heading">
           <h2>Agents</h2>
-          <props.Menu label="New agent or group" trigger={<i class="fa-solid fa-plus" aria-hidden="true" />}>
-            <A class="session-action" href="/agents/new"><i class="fa-solid fa-user-plus" aria-hidden="true" />New agent</A>
+          <props.Menu label="New agent or group" trigger={<Icon name="plus" aria-hidden="true" />}>
+            <A class="session-action" href="/agents/new"><Icon name="user-plus" aria-hidden="true" />New agent</A>
             <button class="session-action" type="button" disabled={!ready()} onClick={() => addGroup()}>
-              <i class="fa-solid fa-folder-plus" aria-hidden="true" />New group
+              <Icon name="folder-plus" aria-hidden="true" />New group
             </button>
           </props.Menu>
         </div>

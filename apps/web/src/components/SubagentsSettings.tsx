@@ -1,3 +1,4 @@
+import { Icon } from "./ui/Icon";
 import { For, Index, Show, createResource, createSignal, createUniqueId } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import type { ManagementMode } from "../api/agent-management";
@@ -87,7 +88,7 @@ export function SubagentsSettings(props: { gateway?: GatewayName; place: string;
             <Dynamic component={heading()} id={`${id}-profiles`}>Profiles</Dynamic>
             <p>Models you name and describe. Agents see them first.</p>
           </div>
-          <Button ref={addButton} icon="fa-solid fa-plus" onClick={() => setEditing(null)}>Add profile</Button>
+          <Button ref={addButton} icon="plus" onClick={() => setEditing(null)}>Add profile</Button>
         </div>
         <Show when={data().profiles.length} fallback={
           <div class="subagents-empty"><strong>No profiles yet</strong>
@@ -119,13 +120,13 @@ export function SubagentsSettings(props: { gateway?: GatewayName; place: string;
                 </div>
                 <div class="subagents-profile-actions">
                   <ActionMenu label={`Actions for ${name() || "unnamed profile"}`} class="subagents-profile-menu-trigger"
-                    trigger={<i class="fa-solid fa-ellipsis" aria-hidden="true" />} items={[
-                      { label: "Edit", icon: "fa-solid fa-pen", onSelect: () => setEditing(name()) },
-                      { label: "Remove", icon: "fa-solid fa-trash-can", danger: true, onSelect: () => { setRemoveError(""); setRemoving(name()); } },
+                    trigger={<Icon name="ellipsis" aria-hidden="true" />} items={[
+                      { label: "Edit", icon: "pen", onSelect: () => setEditing(name()) },
+                      { label: "Remove", icon: "trash", danger: true, onSelect: () => { setRemoveError(""); setRemoving(name()); } },
                     ]} />
                 </div>
                 <Show when={broken()}><p class="subagents-profile-problem">
-                  <i class="fa-solid fa-circle-exclamation" aria-hidden="true" />
+                  <Icon name="circle-exclamation-point" aria-hidden="true" />
                   <span>{target()?.label} isn't installed on {props.place}. Runs with this profile fail.</span>
                 </p></Show>
               </li>;
@@ -142,7 +143,7 @@ export function SubagentsSettings(props: { gateway?: GatewayName; place: string;
           <div class="subagents-switch">
             <Show when={switchError()}>
               <span id={`${id}-switch-error`} class="subagents-switch-error" role="alert">
-                <i class="fa-solid fa-circle-exclamation" aria-hidden="true" />Couldn't save. Try again.
+                <Icon name="circle-exclamation-point" aria-hidden="true" />Couldn't save. Try again.
               </span>
             </Show>
             <button type="button" class="account-settings-switch" role="switch" aria-checked={builtinEnabled()}
@@ -155,7 +156,7 @@ export function SubagentsSettings(props: { gateway?: GatewayName; place: string;
         <Show when={builtinEnabled()} fallback={
           <Show when={data().profiles.length} fallback={
             <p class="subagents-warning" role="status">
-              <i class="fa-solid fa-triangle-exclamation" aria-hidden="true" />
+              <Icon name="triangle-exclamation-point" aria-hidden="true" />
               Agents have no target to pick. Add a profile or turn built-in models on.
             </p>
           }><p class="subagents-off-note">Off. Agents see only your profiles.</p></Show>
@@ -191,5 +192,5 @@ export function SubagentsSettings(props: { gateway?: GatewayName; place: string;
 }
 
 function KeyTile() {
-  return <span class="subagents-tile" aria-hidden="true"><i class="fa-solid fa-key" /></span>;
+  return <span class="subagents-tile" aria-hidden="true"><Icon name="key-round" /></span>;
 }

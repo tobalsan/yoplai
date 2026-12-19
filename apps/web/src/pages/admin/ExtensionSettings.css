@@ -165,7 +165,7 @@
   color: var(--text-primary);
   box-shadow: 0 1px 3px rgb(0 0 0 / 10%);
 }
-.visibility-control [aria-checked="true"] .fa-star { color: var(--tone-warning, #c47400); }
+.visibility-control [aria-checked="true"] .lucide-star { color: var(--warning, var(--quota-warn)); }
 .visibility-control button:disabled { opacity: .65; cursor: default; }
 .visibility-control button:focus-visible,
 .visibility-help > button:focus-visible,

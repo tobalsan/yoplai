@@ -1,10 +1,11 @@
+import { Icon, type IconName } from "./Icon";
 import { JSX, Show, splitProps } from "solid-js";
 
 type ButtonProps = {
   variant?: "primary" | "secondary" | "danger" | "ghost";
   loading?: boolean;
   loadingLabel?: string;
-  icon?: string;
+  icon?: IconName;
   children: JSX.Element;
 } & JSX.ButtonHTMLAttributes<HTMLButtonElement>;
 
@@ -26,7 +27,7 @@ export function Button(props: ButtonProps) {
         {...rest}
       >
         <Show when={local.icon}>
-          {(iconClass) => <i class={iconClass()} aria-hidden="true" />}
+          {(name) => <Icon name={name()} aria-hidden="true" />}
         </Show>
         {local.loading ? (local.loadingLabel ?? "…") : local.children}
       </button>

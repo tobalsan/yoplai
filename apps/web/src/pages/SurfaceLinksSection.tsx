@@ -1,3 +1,4 @@
+import { Icon } from "../components/ui/Icon";
 import { createEffect, For, Show, type Accessor } from "solid-js";
 import { fetchSurfaceLinks, isSurfaceLinkUnavailable, unlinkSurfaceAccount, type SurfaceLink } from "../api/connections";
 import type { GatewayName } from "../api/gateway";
@@ -39,7 +40,7 @@ export function SurfaceLinksSection(props: {
         <Show when={unknown() && !loading()}><p role="alert" class="account-connections-error">The list could not be read after the error. <button type="button" onClick={() => void retry()}>Retry</button></p></Show>
         <ul class="account-pairing-list surface-account-links">
           <For each={links()}>{(link) => <li class="account-pairing">
-            <span class="account-pairing-channel" aria-hidden="true"><i class="fa-solid fa-comments" /></span>
+            <span class="account-pairing-channel" aria-hidden="true"><Icon name="messages-square" /></span>
             <div>
               <strong>{link.surface === "threadit" ? "Threadit" : "Mattermost"} @{link.username}</strong>
               <span>{link.scope} · Linked {new Date(link.linkedAt).toLocaleDateString()}</span>

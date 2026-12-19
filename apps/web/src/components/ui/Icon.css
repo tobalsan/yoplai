@@ -1,0 +1,16 @@
+.lucide-icon {
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
+@keyframes icon-spin {
+  to { transform: rotate(360deg); }
+}
+
+.icon-spinning {
+  animation: icon-spin 1s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .icon-spinning { animation: none; }
+}

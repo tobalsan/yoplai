@@ -1,3 +1,4 @@
+import { Icon } from "../components/ui/Icon";
 import { For, Match, Show, Switch, createResource, createSignal } from "solid-js";
 import type { GatewayLinkStatus, GatewayLinkSummary } from "@mage/shared";
 import { GatewayLinkApiError, describeGatewayLinkError, fetchGatewayLinks, revokeGatewayLink } from "../api/gateway-link";
@@ -60,7 +61,7 @@ export function GatewayLinks() {
             {(rows) => (
               <Show when={rows().length > 0} fallback={
                 <div class="page-empty">
-                  <i class="fa-solid fa-laptop" aria-hidden="true" />
+                  <Icon name="laptop" aria-hidden="true" />
                   <strong>No linked devices</strong>
                   <span>Devices you link to this gateway show up here.</span>
                 </div>

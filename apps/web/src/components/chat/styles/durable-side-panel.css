@@ -131,8 +131,8 @@
   text-overflow: ellipsis;
 }
 
-.memory-topic-toggle i {
-  color: var(--text-secondary);
+.memory-topic-toggle .lucide {
+  color: var(--ink-muted, var(--text-secondary));
   width: 14px;
 }
 

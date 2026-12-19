@@ -1,3 +1,4 @@
+import { Icon } from "./ui/Icon";
 import { Show } from "solid-js";
 
 type ArchivedSessionBannerProps = {
@@ -10,7 +11,7 @@ export function ArchivedSessionBanner(props: ArchivedSessionBannerProps) {
   return (
     <Show when={props.isArchived}>
       <div class="archived-banner">
-        <i class="fa-solid fa-box-archive" aria-hidden="true" />
+        <Icon name="archive" aria-hidden="true" />
         <span class="archived-banner-text">
           This chat is archived. Sending a message will restore it.
         </span>

@@ -1,3 +1,4 @@
+import { Icon } from "../components/ui/Icon";
 import { Show } from "solid-js";
 // Brand artwork from the Option B mockup: LobeHub static SVGs (MIT) and the pi.dev favicon.
 const icons = {
@@ -20,7 +21,7 @@ const icons = {
 export function ModelSourceIcon(props: { source: string; image?: string }) {
   const icon = () => icons[props.source as keyof typeof icons];
   return <span class="model-source-icon" aria-hidden="true">
-    <Show when={props.image} fallback={icon()?.() ?? <i class={props.source === "environment" || props.source.startsWith("cli") ? "fa-solid fa-terminal" : "fa-solid fa-key"} />}>
+    <Show when={props.image} fallback={icon()?.() ?? <Icon name={props.source === "environment" || props.source.startsWith("cli") ? "terminal" : "key-round"} />}>
       {(image) => <span class="model-source-image"><img src={image()} alt="" /></span>}
     </Show>
   </span>;

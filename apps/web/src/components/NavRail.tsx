@@ -1,3 +1,4 @@
+import { Icon, type IconName } from "./ui/Icon";
 import { useLocation, type Location } from "@solidjs/router";
 import { For, Show, Suspense, createEffect, createSignal, createUniqueId, lazy, onCleanup, type Accessor } from "solid-js";
 import { capabilities, configuredPlatformName, isExtensionEnabled } from "../lib/capabilities";
@@ -18,11 +19,11 @@ import { SidebarAccountMenu } from "./SidebarAccountMenu";
 import { sectionSidebars } from "./SectionSidebars";
 import "./NavRail.css";
 
-const destinations: { label: string; icon: string; section: SectionId; enabled?: () => boolean }[] = [
-  { label: "Orchestrator", icon: "fa-diagram-project", section: "orchestrator", enabled: () => isExtensionEnabled("orchestrator") },
-  { label: "Agents", icon: "fa-address-book", section: "agents" },
-  { label: "Skills", icon: "fa-book-open", section: "skills" },
-  { label: "Dashboards", icon: "fa-chart-line", section: "dashboards" },
+const destinations: { label: string; icon: IconName; section: SectionId; enabled?: () => boolean }[] = [
+  { label: "Orchestrator", icon: "workflow", section: "orchestrator", enabled: () => isExtensionEnabled("orchestrator") },
+  { label: "Agents", icon: "contact-round", section: "agents" },
+  { label: "Skills", icon: "book-open", section: "skills" },
+  { label: "Dashboards", icon: "chart-line", section: "dashboards" },
 ];
 
 const SidebarAccountPanel = lazy(() => import("../auth/SidebarAccountPanel"));
@@ -97,7 +98,7 @@ export function NavRail(props: {
           data-peek-section={sectionSidebars[item.section] ? item.section : undefined}
           data-peeked={props.peekedSection === item.section ? "" : undefined}
           data-rail-tip={item.label}>
-          <i class={`fa-solid ${item.icon}`} aria-hidden="true" />
+          <Icon name={item.icon} aria-hidden="true" />
           <Show when={agents}><ScheduleAlertDot id={scheduleAlertId} /></Show>
         </a>
       </Show>
@@ -143,7 +144,7 @@ export function NavRail(props: {
         data-peek-section={sectionSidebars.chats ? "chats" : undefined}
         data-peeked={props.peekedSection === "chats" ? "" : undefined}
         data-rail-tip="Chats">
-        <i class="fa-solid fa-comments" aria-hidden="true" />
+        <Icon name="messages-square" aria-hidden="true" />
         <Show when={unread()}>
           <span class="agents-nav-unread" role="img" aria-label="New messages" />
         </Show>
@@ -157,7 +158,7 @@ export function NavRail(props: {
         data-rail-shortcut="⌘K"
         onClick={openSessionSearch}
       >
-        <i class="fa-solid fa-magnifying-glass" aria-hidden="true" />
+        <Icon name="search" aria-hidden="true" />
       </button>
       <For each={destinations}>{(item) => destination(item)}</For>
       <div class="nav-rail-footer">

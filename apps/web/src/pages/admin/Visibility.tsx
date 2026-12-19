@@ -1,3 +1,4 @@
+import { Icon } from "../../components/ui/Icon";
 import { For, Show, batch, createComputed, createMemo, createResource, createSignal, onCleanup } from "solid-js";
 import { createStore } from "solid-js/store";
 import { releaseCatalogChanged } from "../../api/release-catalog";
@@ -134,7 +135,7 @@ export function Visibility(props: Scope) {
       <For each={options}>{(option) =>
         <button type="button" role="radio" aria-checked={view.selected(key) === option}
           disabled={view.disabled()} onClick={() => void view.save(key, option)}>
-          <Show when={option !== "Standard"}><i class={`fa-solid ${option === "Featured" ? "fa-star" : "fa-eye-slash"}`} aria-hidden="true" /></Show>
+          <Show when={option !== "Standard"}><Icon name={option === "Featured" ? "star" : "eye-off"} aria-hidden="true" /></Show>
           {option}
         </button>
       }</For>

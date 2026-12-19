@@ -1,3 +1,4 @@
+import { Icon } from "../ui/Icon";
 import { createSignal, Show, useContext } from "solid-js";
 import { Button } from "../ui/Button";
 import { theme } from "../../theme";
@@ -67,12 +68,12 @@ export function RemoteFrameView(props: FrameViewProps & { target: DashboardFrame
       <section class="frame-view" classList={{ "frame-view-panel": props.mode === "panel" }}>
         <Show when={!props.renderHeader}>
           <header class="frame-view-header">
-            <i class="fa-solid fa-table-columns" aria-hidden="true" />
+            <Icon name="columns-2" aria-hidden="true" />
             <strong>{title()}</strong>
             <Show when={annotate?.available()}>
               <Button
                 variant="ghost"
-                icon="fa-solid fa-comment-medical"
+                icon="message-square-plus"
                 aria-label="Annotate"
                 aria-pressed={annotate!.active()}
                 title={annotate!.active() ? "Stop annotating (Esc)" : "Annotate: click parts of the dashboard to leave notes for the agent"}
@@ -81,7 +82,7 @@ export function RemoteFrameView(props: FrameViewProps & { target: DashboardFrame
                 {null}
               </Button>
             </Show>
-            <Button variant="ghost" icon="fa-regular fa-copy" aria-label="Copy link" title="Copy link" onClick={() => void copy()}>
+            <Button variant="ghost" icon="copy" aria-label="Copy link" title="Copy link" onClick={() => void copy()}>
               {null}
             </Button>
             <a
@@ -92,15 +93,15 @@ export function RemoteFrameView(props: FrameViewProps & { target: DashboardFrame
               aria-label="Open in browser"
               title="Open in browser"
             >
-              <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true" />
+              <Icon name="external-link" aria-hidden="true" />
             </a>
             <Show when={props.mode === "panel" ? props.onCollapse : props.onExpand}>
               <Button
                 variant="ghost"
                 icon={
                   props.mode === "panel"
-                    ? "fa-solid fa-down-left-and-up-right-to-center"
-                    : "fa-solid fa-up-right-and-down-left-from-center"
+                    ? "minimize-2"
+                    : "maximize-2"
                 }
                 aria-label={props.mode === "panel" ? "Collapse" : "Expand"}
                 title={props.mode === "panel" ? "Collapse" : "Expand"}
@@ -130,7 +131,7 @@ export function RemoteFrameView(props: FrameViewProps & { target: DashboardFrame
           {(failure) => (
             <div class="frame-view-error" role="alert">
               <p>{hostErrorText(failure())}</p>
-              <Button icon="fa-solid fa-rotate-right" onClick={() => host.reload()}>Reload</Button>
+              <Button icon="rotate-cw" onClick={() => host.reload()}>Reload</Button>
             </div>
           )}
         </Show>

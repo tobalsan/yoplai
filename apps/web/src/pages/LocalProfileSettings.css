@@ -19,7 +19,7 @@
 .profile-status:empty { position: absolute; }
 .account-settings .profile-status-error { color: var(--danger); }
 .profile-status-saved { color: var(--done); }
-.profile-status-saved i { font-size: 10px; }
+.profile-status-saved .lucide { width: 10px; height: 10px; }
 .profile-photo-control { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .profile-settings-avatar {
   display: grid;

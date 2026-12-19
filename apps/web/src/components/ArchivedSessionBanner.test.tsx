@@ -32,7 +32,7 @@ describe("ArchivedSessionBanner", () => {
     expect(banner).not.toBeNull();
 
     // Check icon
-    expect(banner?.querySelector(".fa-box-archive")).not.toBeNull();
+    expect(banner?.querySelector(".lucide-archive")).not.toBeNull();
 
     // Check text
     expect(document.body.textContent).toContain(

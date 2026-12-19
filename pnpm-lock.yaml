@@ -352,6 +352,9 @@ importers:
       dompurify:
         specifier: ^3.3.1
         version: 3.3.1
+      lucide-solid:
+        specifier: ^1.94.0
+        version: 1.94.0(solid-js@1.9.10)
       mammoth:
         specifier: 1.12.0
         version: 1.12.0
@@ -4034,6 +4037,11 @@ packages:
   lru-cache@6.0.0:
     resolution: {integrity: sha512-Jo6dJ04CmSjuznwJSS3pUeWmd/H0ffTlkXXgwZi+eq1UCmqQwCh+eLsYOYCwY991i2Fah4h1BEMCx4qThGbsiA==}
     engines: {node: '>=10'}
+
+  lucide-solid@1.94.0:
+    resolution: {integrity: sha512-XJnuBm1IaQUNdmAFLeisb8btyM5XyyEiEFMW/AugQrBPJqO6RPVIPgX1/aATrT1tCnwXuMuoukwyYZmjfKNTCQ==}
+    peerDependencies:
+      solid-js: ^1.4.7
 
   luxon@3.7.2:
     resolution: {integrity: sha512-vtEhXh/gNjI9Yg1u4jX/0YVPMvxzHuGgCm6tC5kZyb08yjGWGnqAjGJvcXbqQR2P3MyMEFnRbpcdFS6PBcLqew==}
@@ -9159,6 +9167,10 @@ snapshots:
   lru-cache@6.0.0:
     dependencies:
       yallist: 4.0.0
+
+  lucide-solid@1.94.0(solid-js@1.9.10):
+    dependencies:
+      solid-js: 1.9.10
 
   luxon@3.7.2: {}
 

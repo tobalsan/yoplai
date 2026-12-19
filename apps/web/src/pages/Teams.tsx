@@ -1,3 +1,5 @@
+import { Icon } from "../components/ui/Icon";
+import { TeamIcon, teamIconName, teamIconOptions } from "../components/TeamIcon";
 import {
   type Accessor,
   For,
@@ -37,8 +39,6 @@ import { rawAgentId, type GatewayName } from "../api/gateway";
 import { AgentAvatarFill } from "../components/AgentAvatarFill";
 import "./Teams.css";
 
-// Curated palette + Font Awesome icons for the pickers. Both are optional; the
-// backend supplies grey / fa-users defaults when left unset.
 const COLOR_OPTIONS = [
   "#6b7280",
   "#ef4444",
@@ -50,27 +50,6 @@ const COLOR_OPTIONS = [
   "#6366f1",
   "#a855f7",
   "#ec4899",
-];
-
-const ICON_OPTIONS = [
-  "fa-solid fa-users",
-  "fa-solid fa-user-group",
-  "fa-solid fa-people-group",
-  "fa-solid fa-rocket",
-  "fa-solid fa-flask",
-  "fa-solid fa-gear",
-  "fa-solid fa-code",
-  "fa-solid fa-shield-halved",
-  "fa-solid fa-bolt",
-  "fa-solid fa-star",
-  "fa-solid fa-fire",
-  "fa-solid fa-heart",
-  "fa-solid fa-briefcase",
-  "fa-solid fa-chart-line",
-  "fa-solid fa-palette",
-  "fa-solid fa-bug",
-  "fa-solid fa-cloud",
-  "fa-solid fa-globe",
 ];
 
 type TeamDraft = {
@@ -226,20 +205,20 @@ function TeamModal(props: {
           <div class="team-field">
             <span class="team-field__label">Icon (optional)</span>
             <div class="team-icons">
-              <For each={ICON_OPTIONS}>
+              <For each={teamIconOptions}>
                 {(option) => (
                   <button
                     type="button"
                     class="team-icon-choice"
                     classList={{
-                      "team-icon-choice--active": icon() === option,
+                      "team-icon-choice--active": teamIconName(icon()) === option.name,
                     }}
-                    aria-label={option}
-                    aria-pressed={icon() === option}
+                    aria-label={option.label}
+                    aria-pressed={teamIconName(icon()) === option.name}
                     disabled={saving()}
-                    onClick={() => setIcon(icon() === option ? null : option)}
+                    onClick={() => setIcon(teamIconName(icon()) === option.name ? null : option.name)}
                   >
-                    <i class={option} aria-hidden="true" />
+                    <Icon name={option.name} aria-hidden="true" />
                   </button>
                 )}
               </For>
@@ -557,7 +536,7 @@ export function TeamDetail(props: {
             class="team-card__icon"
             style={{ background: props.team.color }}
           >
-            <i class={props.team.icon} aria-hidden="true" />
+            <TeamIcon value={props.team.icon} />
           </div>
           <div>
             <h2 id="team-detail-title">{props.team.name}</h2>
@@ -624,7 +603,7 @@ export function TeamDetail(props: {
                             disabled={busy()}
                             onClick={() => setDraftIds(draftIds().filter((id) => id !== member.id))}
                           >
-                            <i class="fa-solid fa-xmark" aria-hidden="true" />
+                            <Icon name="x" aria-hidden="true" />
                           </button>
                         </Show>
                       </li>
@@ -681,7 +660,7 @@ export function TeamDetail(props: {
                             class="team-agent-visibility"
                             title={fork.public ? "Every user can chat with this agent." : "Only members of its teams can chat with this agent."}
                           >
-                            <i class={fork.public ? "fa-solid fa-globe" : "fa-solid fa-lock"} aria-hidden="true" />
+                            <Icon name={fork.public ? "globe" : "lock"} aria-hidden="true" />
                             {fork.public ? "Public" : "Private"}
                           </span>
                           <Show when={props.isAdmin}>
@@ -693,7 +672,7 @@ export function TeamDetail(props: {
                               disabled={agentBusy()}
                               onClick={() => setRemoveTarget({ agentId: fork.forkAgentId, name: name(), lastTeam: fork.assignment.teamIds.length <= 1, public: fork.public })}
                             >
-                              <i class="fa-solid fa-xmark" aria-hidden="true" />
+                              <Icon name="x" aria-hidden="true" />
                             </button>
                           </Show>
                         </li>
@@ -705,7 +684,7 @@ export function TeamDetail(props: {
               </Show>
               <Show when={props.isAdmin}>
                 <p class="team-detail__note">
-                  <i class="fa-solid fa-circle-info" aria-hidden="true" />
+                  <Icon name="info" aria-hidden="true" />
                   <span>Assign an agent to this team from the <A href="/agents">Agents page</A>. Agent removal applies at once, after you confirm it.</span>
                 </p>
               </Show>
@@ -849,7 +828,7 @@ export function Teams(props: { embedded?: boolean; gateway?: GatewayName; reques
               class="team-button team-button--primary"
               onClick={() => setModalTeam(null)}
             >
-              <i class="fa-solid fa-plus" aria-hidden="true" /> New team
+              <Icon name="plus" aria-hidden="true" /> New team
             </button>
           </Show>
         </header>
@@ -871,7 +850,7 @@ export function Teams(props: { embedded?: boolean; gateway?: GatewayName; reques
                     class="team-card__icon"
                     style={{ background: team.color }}
                   >
-                    <i class={team.icon} aria-hidden="true" />
+                    <TeamIcon value={team.icon} />
                   </div>
                   <div class="team-card__body">
                     <h2 class="team-card__name">{team.name}</h2>

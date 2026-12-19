@@ -1,3 +1,4 @@
+import { Icon } from "../components/ui/Icon";
 import { configuredPlatformName } from "../lib/capabilities";
 import { A } from "@solidjs/router";
 import { For, Match, Show, Switch, createEffect, createSignal, on, onCleanup } from "solid-js";
@@ -9,12 +10,12 @@ import "./AccountPage.css";
 import "./LocalClis.css";
 
 const states = {
-  "signed-in": { label: "Signed in", icon: "fa-circle-check" },
-  "signed-out": { label: "Signed out", icon: "fa-circle-exclamation" },
-  installed: { label: "Installed", icon: "fa-circle-check" },
-  "not-installed": { label: "Not installed", icon: "fa-circle-xmark" },
-  unknown: { label: "Status unavailable", icon: "fa-circle-question" },
-};
+  "signed-in": { label: "Signed in", icon: "circle-check" },
+  "signed-out": { label: "Signed out", icon: "circle-exclamation-point" },
+  installed: { label: "Installed", icon: "circle-check" },
+  "not-installed": { label: "Not installed", icon: "circle-x" },
+  unknown: { label: "Status unavailable", icon: "circle-question-mark" },
+} as const;
 
 function LoginCommand(props: { command: string; where: string }) {
   const [copied, setCopied] = createSignal(false);
@@ -36,7 +37,7 @@ function LoginCommand(props: { command: string; where: string }) {
     <div class="local-clis-command">
       <span>Run in Terminal{props.where === "this computer" ? "" : ` on ${props.where}`}, then Refresh:</span>
       <code>{props.command}</code>
-      <Button icon={copied() ? "fa-solid fa-check" : "fa-regular fa-copy"} onClick={() => void copy()}>
+      <Button icon={copied() ? "check" : "copy"} onClick={() => void copy()}>
         {copied() ? "Copied" : "Copy"}
       </Button>
     </div>
@@ -51,7 +52,7 @@ function RuntimeRow(props: { runtime: RuntimeStatus; where: string }) {
   return (
     <li class="local-clis-row" data-state={state()} aria-label={`${runtime().displayName}: ${presentation().label}`}>
       <span class="local-clis-tile" classList={{ "local-clis-tile--icon": !!runtime().iconDataUri }} aria-hidden="true">
-        <Show when={runtime().iconDataUri} fallback={<i class="fa-solid fa-terminal" />}>
+        <Show when={runtime().iconDataUri} fallback={<Icon name="terminal" />}>
           {(icon) => <img src={icon()} alt="" />}
         </Show>
       </span>
@@ -67,7 +68,7 @@ function RuntimeRow(props: { runtime: RuntimeStatus; where: string }) {
         </Show>
       </div>
       <span class="local-clis-state">
-        <i class={`fa-solid ${presentation().icon}`} aria-hidden="true" />
+        <Icon name={presentation().icon} aria-hidden="true" />
         {presentation().label}
       </span>
       <Show when={state() === "signed-out" && runtime().loginCommand}>
@@ -120,7 +121,7 @@ export function LocalClis(props: { scope?: "config" | "admin"; gateway?: Gateway
         </div>
         <Show when={loading() || rows()?.length}>
           <Button
-            icon={loading() ? "fa-solid fa-spinner fa-spin" : "fa-solid fa-rotate-right"}
+            icon={loading() ? "loader" : "rotate-cw"}
             disabled={loading()}
             loading={loading()}
             loadingLabel="Checking…"

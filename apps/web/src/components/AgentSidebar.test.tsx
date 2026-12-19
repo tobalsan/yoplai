@@ -625,7 +625,7 @@ describe("AgentSidebar", () => {
       const remote = await sidebar.findByRole("link", { name: /^Alexandria Montgomery, Release Engineering\s*, on remote\s*Dock Coordinator$/ });
       const local = sidebar.getByRole("link", { name: /^Cedar\s*Planning$/ });
       expect(remote.querySelector(".durable-agent-remote")).toBeNull();
-      expect(remote.querySelector(".fa-cloud")).toBeNull();
+      expect(remote.querySelector(".lucide-cloud")).toBeNull();
       const label = remote.querySelector(".durable-agent-gateway");
       expect(label?.textContent).toBe("@remote");
       expect(label?.getAttribute("aria-hidden")).toBe("true");
@@ -634,7 +634,7 @@ describe("AgentSidebar", () => {
       const avatar = within(remote).getByRole("presentation");
       expect(name.getAttribute("title")).toBe("Runs on remote (linked gateway)");
       expect(avatar.closest("[title]")?.getAttribute("title")).toBe("Runs on remote (linked gateway)");
-      expect(local.querySelector(".durable-agent-remote, .fa-cloud, .durable-agent-gateway")).toBeNull();
+      expect(local.querySelector(".durable-agent-remote, .lucide-cloud, .durable-agent-gateway")).toBeNull();
       expect(within(local).queryByTitle(/linked gateway/)).toBeNull();
     } finally {
       dispose();

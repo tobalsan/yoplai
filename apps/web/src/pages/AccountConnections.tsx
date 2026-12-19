@@ -1,3 +1,4 @@
+import { Icon } from "../components/ui/Icon";
 import { createSignal, For, Show } from "solid-js";
 import { useSession } from "../auth/client";
 import { SlackPairingsSection } from "./SlackPairingsSection";
@@ -35,7 +36,7 @@ export function AccountConnections() {
             }>
               <For each={names()} fallback={<PairingsView />}>{(name) =>
                 <section class="pairing-gateway-group" aria-label={name}>
-                  <h2 class="pairing-gateway"><i class="fa-solid fa-server" aria-hidden="true" />{name}</h2>
+                  <h2 class="pairing-gateway"><Icon name="server" aria-hidden="true" />{name}</h2>
                   <PairingsView gateway={name} />
                 </section>
               }</For>
@@ -81,7 +82,7 @@ function PairingsView(props: { gateway?: GatewayName }) {
       <Show when={remoteFailure()}><p role="alert" class="account-connections-error">Could not read the account of the remote gateway. <button type="button" onClick={() => requester().retry()}>Retry</button></p></Show>
       <Show when={noSignIn()}>
         <div class="page-empty" role="status">
-          <i class="fa-solid fa-user-group" aria-hidden="true" />
+          <Icon name="users-round" aria-hidden="true" />
           <strong>No pairings on this gateway</strong>
           <span>
             {gateway === undefined ? "This computer" : "This gateway"} has no multi-user sign-in.
@@ -108,7 +109,7 @@ const ACCOUNT_CONNECTIONS_STYLES = `
   .account-connections p { margin: 0 0 22px; color: var(--text-secondary); font-size: 14px; }
   .account-connections .account-page-header p { margin: 6px 0 0; }
   .pairing-gateway { display: flex; align-items: center; gap: 8px; margin: 28px 0 8px; color: var(--text-primary); font-size: 15px; font-weight: 600; }
-  .pairing-gateway i { color: var(--text-tertiary); font-size: 12px; }
+  .pairing-gateway .lucide { color: var(--ink-faint, var(--text-tertiary)); width: 12px; height: 12px; }
   .pairing-gateway-group:first-of-type .pairing-gateway { margin-top: 0; }
   .pairing-list:has(.account-pairing) { border-top: 1px solid var(--border-default); }
   .account-pairing-list { margin: 0; padding: 0; list-style: none; }

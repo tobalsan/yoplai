@@ -1,3 +1,4 @@
+import { Icon } from "./ui/Icon";
 import { For, Show } from "solid-js";
 import type { Suggestion } from "@mage/shared/types";
 
@@ -17,7 +18,7 @@ export function SuggestionCards(props: {
               onClick={() => props.onSelect(suggestion.prompt)}
             >
               <span class="suggestion-card-title">{suggestion.title}</span>
-              <i class="fa-solid fa-arrow-right suggestion-card-icon" aria-hidden="true" />
+              <Icon name="arrow-right" class="suggestion-card-icon" aria-hidden="true" />
             </button>
           )}
         </For>

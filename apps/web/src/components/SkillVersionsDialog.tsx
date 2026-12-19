@@ -1,3 +1,4 @@
+import { Icon } from "./ui/Icon";
 import { configuredPlatformName } from "../lib/capabilities";
 import { For, Show, createResource, createSignal, onCleanup } from "solid-js";
 import { fetchSkillVersions, restoreSkillVersion, type SkillRow } from "../api/skills";
@@ -58,11 +59,11 @@ export function SkillVersionsDialog(props: { skill: SkillRow; gateway?: GatewayN
     <Show when={versions.loading}><p class="skill-dialog-status" role="status">Loading versions…</p></Show>
     <Show when={versions.error}><p class="skill-dialog-status" role="alert">Unable to load versions. <button class="skill-dialog-link" onClick={() => void retryRead()}>Retry</button></p></Show>
     <Show when={!versions.loading && !versions.error}>
-      <Show when={list().length} fallback={<div class="skill-dialog-empty"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true" /><p>No saved versions yet</p><span>Each update saves the previous content here.</span></div>}>
+      <Show when={list().length} fallback={<div class="skill-dialog-empty"><Icon name="rotate-ccw-clock" aria-hidden="true" /><p>No saved versions yet</p><span>Each update saves the previous content here.</span></div>}>
         <ul class="skill-dialog-list">
           <For each={list()}>{(version, index) => <li>
             <div><strong>{formatDate(version.createdAt)}</strong><Show when={index() === 0}><span>Latest saved version</span></Show></div>
-            <Button disabled={busy() || unknown()} icon="fa-solid fa-rotate-left" aria-label={`Restore version ${version.id}`} onClick={() => void restore(version.id)}>Roll back</Button>
+            <Button disabled={busy() || unknown()} icon="rotate-ccw" aria-label={`Restore version ${version.id}`} onClick={() => void restore(version.id)}>Roll back</Button>
           </li>}</For>
         </ul>
       </Show>

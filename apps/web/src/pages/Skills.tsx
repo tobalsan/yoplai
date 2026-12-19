@@ -1,3 +1,5 @@
+import type { IconName } from "../components/ui/Icon";
+import { Icon } from "../components/ui/Icon";
 import { For, Show, createEffect, createMemo, createResource, createSignal, on, onCleanup, onMount } from "solid-js";
 import { A, useLocation, useNavigate, useParams } from "@solidjs/router";
 import { isPiSdk } from "@mage/shared/types";
@@ -216,13 +218,13 @@ function SkillsView(props: { gateway?: GatewayName; id?: string }) {
     } catch (cause) { if (!disposed) setError(cause instanceof Error ? cause.message : "Unable to load agents."); }
     finally { if (!disposed) setBusy(undefined); }
   };
-  const uploadItems = [
-    { label: "Upload zip", icon: "fa-regular fa-file-zipper", run: () => { setReplaceTarget(undefined); zipInput?.click(); } },
-    { label: "Upload folder", icon: "fa-regular fa-folder-open", run: () => { setReplaceTarget(undefined); folderInput?.click(); } },
+  const uploadItems: { label: string; icon: IconName; run: () => void }[] = [
+    { label: "Upload zip", icon: "file-archive", run: () => { setReplaceTarget(undefined); zipInput?.click(); } },
+    { label: "Upload folder", icon: "folder-open", run: () => { setReplaceTarget(undefined); folderInput?.click(); } },
   ];
-  const importItem = { label: "Import from Claude or ChatGPT", icon: "fa-solid fa-arrow-right-to-bracket", run: () => setImporting(true) };
+  const importItem = { label: "Import from Claude or ChatGPT", icon: "log-in" as const, run: () => setImporting(true) };
   const addItems = gateway === undefined
-    ? [...uploadItems, { label: "Create skill", icon: "fa-regular fa-comments", run: () => void createSkill() }, importItem]
+    ? [...uploadItems, { label: "Create skill", icon: "messages-square" as const, run: () => void createSkill() }, importItem]
     : [...uploadItems, importItem];
   const addAction = (): SkillAddAction | undefined => skillId ? undefined : {
     items: addItems,
@@ -234,12 +236,12 @@ function SkillsView(props: { gateway?: GatewayName; id?: string }) {
   const owner = (row: SkillRow) => row.kind === "builtin" ? "Built-in" : row.kind === "default" ? "Default" : row.kind === "agent" ? `${row.agentName} workspace` : row.canManage ? "" : row.ownerName;
   const skillRow = (row: SkillRow, byAgent: boolean) => <li class="skill-row">
     <div class="skill-copy"><Show when={!params.id}><A href={skillPath(row.id, gateway)}>{row.name}</A></Show><p title={row.description}>{row.description}</p><Show when={!byAgent}><div class="skill-meta"><Show when={owner(row)}><span>{owner(row)}</span></Show><Show when={row.canManage && row.shares?.length}><span class="skill-pill">Shared</span></Show><Show when={row.mode === "read" && row.kind === "user"}><span>Can view</span></Show><Show when={row.mode === "write" && !row.canManage}><span>Can edit</span></Show><Show when={row.disabledByAdmin}><span class="skill-pill skill-pill--warn">Disabled by admin</span></Show></div></Show></div>
-    <Show when={row.kind !== "agent" && row.locked}><span class="skill-locked" aria-label="Always on"><i class="fa-solid fa-lock" aria-hidden="true" /> Always on</span></Show>
-    <Show when={row.kind === "user" && (row.canWrite || row.canManage)}><details class="skill-actions" open={openActions() === row.id} onClick={(event) => { if ((event.target as HTMLElement).closest("button")) setOpenActions(undefined); }}><summary role="button" aria-label={`Actions for ${row.name}`} aria-expanded={openActions() === row.id} onClick={(event) => { event.preventDefault(); setOpenActions(openActions() === row.id ? undefined : row.id); }}><i class="fa-solid fa-ellipsis" aria-hidden="true" /></summary><div class="skill-action-menu">
-    <Show when={row.canManage && multiUser()}><button aria-label={`Share ${row.name}`} disabled={unknown()} onClick={() => setManaging(row)}><i class="fa-solid fa-user-plus" aria-hidden="true" />Share</button></Show>
-    <Show when={row.canWrite && row.kind === "user"}><button aria-label={`Update ${row.name}`} disabled={unknown()} onClick={() => setChoosingReplacement(row)}><i class="fa-solid fa-arrow-up-from-bracket" aria-hidden="true" />Update</button></Show>
-    <Show when={row.canWrite && row.kind === "user"}><button aria-label={`Versions of ${row.name}`} disabled={unknown()} onClick={() => setVersions(row)}><i class="fa-solid fa-clock-rotate-left" aria-hidden="true" />Versions</button></Show>
-    <Show when={row.canManage}><button aria-label={`Delete ${row.name}`} disabled={unknown()} onClick={() => { setError(""); setDeleting(row); }}><i class="fa-regular fa-trash-can" aria-hidden="true" />Delete</button></Show>
+    <Show when={row.kind !== "agent" && row.locked}><span class="skill-locked" aria-label="Always on"><Icon name="lock" aria-hidden="true" /> Always on</span></Show>
+    <Show when={row.kind === "user" && (row.canWrite || row.canManage)}><details class="skill-actions" open={openActions() === row.id} onClick={(event) => { if ((event.target as HTMLElement).closest("button")) setOpenActions(undefined); }}><summary role="button" aria-label={`Actions for ${row.name}`} aria-expanded={openActions() === row.id} onClick={(event) => { event.preventDefault(); setOpenActions(openActions() === row.id ? undefined : row.id); }}><Icon name="ellipsis" aria-hidden="true" /></summary><div class="skill-action-menu">
+    <Show when={row.canManage && multiUser()}><button aria-label={`Share ${row.name}`} disabled={unknown()} onClick={() => setManaging(row)}><Icon name="user-plus" aria-hidden="true" />Share</button></Show>
+    <Show when={row.canWrite && row.kind === "user"}><button aria-label={`Update ${row.name}`} disabled={unknown()} onClick={() => setChoosingReplacement(row)}><Icon name="upload" aria-hidden="true" />Update</button></Show>
+    <Show when={row.canWrite && row.kind === "user"}><button aria-label={`Versions of ${row.name}`} disabled={unknown()} onClick={() => setVersions(row)}><Icon name="rotate-ccw-clock" aria-hidden="true" />Versions</button></Show>
+    <Show when={row.canManage}><button aria-label={`Delete ${row.name}`} disabled={unknown()} onClick={() => { setError(""); setDeleting(row); }}><Icon name="trash" aria-hidden="true" />Delete</button></Show>
     </div></details></Show>
   </li>;
   const skillList = (items: SkillRow[], byAgent = false) =>
@@ -259,17 +261,17 @@ function SkillsView(props: { gateway?: GatewayName; id?: string }) {
   };
   const formatSize = (size: number) => size < 1024 ? `${size} bytes` : `${(size / 1024).toFixed(1)} KB`;
   return <>
-    <Show when={params.id}><A class="skills-back" href={skillsPath(gateway)}><i class="fa-solid fa-arrow-left" aria-hidden="true" /> All skills</A></Show>
+    <Show when={params.id}><A class="skills-back" href={skillsPath(gateway)}><Icon name="arrow-left" aria-hidden="true" /> All skills</A></Show>
     <header class="skills-header"><div><h1>{params.id ? detailData()?.name ?? "Skill" : title()}</h1><Show when={!params.id}><p>{description()}</p></Show></div>
     <Show when={!params.id}>
-    <div class="skills-add-control"><Button variant="primary" icon="fa-solid fa-plus" onClick={addMenu.toggle}
+    <div class="skills-add-control"><Button variant="primary" icon="plus" onClick={addMenu.toggle}
       disabled={addMenu.disabled()} aria-haspopup="menu" aria-busy={addMenu.busy()} aria-expanded={!!addMenu.anchor()}>Add skill</Button>
       {addMenu.menu()}
     </div></Show></header>
     <input ref={zipInput} aria-label="Skill zip file" type="file" accept=".zip" hidden onChange={(event) => selected(event, false)} />
     <input ref={(element) => { folderInput = element; element.setAttribute("webkitdirectory", ""); }} aria-label="Skill folder files" type="file" multiple hidden onChange={(event) => selected(event, true)} />
     <Show when={replacement()}>{(item) => <ConfirmDialog title="Replace existing skill" description="Replace the content of your skill? Sharing and enable settings will be kept, and the current content saved in version history." confirmLabel="Replace" error={error()} onCancel={() => setReplacement(undefined)} onConfirm={() => upload(item().files, item().folder, item().id)} />}</Show>
-    <Show when={choosingReplacement()}>{(row) => <Modal title={`Update ${row().name}`} onClose={() => setChoosingReplacement(undefined)}><p class="skill-dialog-intro">Upload a new version with the same skill name. Sharing and enable settings stay the same, and the current content goes to version history.</p><div class="skill-dialog-choices"><Button icon="fa-regular fa-file-zipper" onClick={() => { setReplaceTarget(row().id); setChoosingReplacement(undefined); zipInput?.click(); }}>Update from zip</Button><Button icon="fa-regular fa-folder-open" onClick={() => { setReplaceTarget(row().id); setChoosingReplacement(undefined); folderInput?.click(); }}>Update from folder</Button></div></Modal>}</Show>
+    <Show when={choosingReplacement()}>{(row) => <Modal title={`Update ${row().name}`} onClose={() => setChoosingReplacement(undefined)}><p class="skill-dialog-intro">Upload a new version with the same skill name. Sharing and enable settings stay the same, and the current content goes to version history.</p><div class="skill-dialog-choices"><Button icon="file-archive" onClick={() => { setReplaceTarget(row().id); setChoosingReplacement(undefined); zipInput?.click(); }}>Update from zip</Button><Button icon="folder-open" onClick={() => { setReplaceTarget(row().id); setChoosingReplacement(undefined); folderInput?.click(); }}>Update from folder</Button></div></Modal>}</Show>
     <Show when={managing()}>{(row) => <DashboardAccessDialog dashboard={{ id: row().id, title: row().name, shares: row().shares }} gateway={gateway} loadRecipients={() => fetchSkillRecipients(gateway)} saveShares={(id, shares) => saveSkillShares(id, shares, gateway)} reload={() => reloadShares(row().id)} platformReadOnly note="People with access can turn this skill on for their own agents. Editors can change its content. Only you can share or delete it." onClose={() => setManaging(undefined)} onSaved={async () => { await refetch(); }} />}</Show>
     <Show when={importing()}><SkillImportDialog gateway={gateway} onClose={() => setImporting(false)} /></Show>
     <Show when={createAgents()}>{(agents) => <Modal title="Create skill: choose an agent" onClose={() => setCreateAgents(undefined)} footer={<Button onClick={() => setCreateAgents(undefined)}>Cancel</Button>}><p>Who do you want to create this skill with?</p><For each={agents()} fallback={<p>No agents with skill support are available. Ask your operator for an agent that supports skills, or upload or import a skill instead.</p>}>{(agent) => <Button onClick={() => createChat(agent.id)}>{agent.name}</Button>}</For></Modal>}</Show>
@@ -283,12 +285,12 @@ function SkillsView(props: { gateway?: GatewayName; id?: string }) {
       // The remote can delete before its answer fails. Read the same gateway before another write.
       if (failed && !disposed) await settle();
     }} />}</Show>
-    <Show when={!params.id}><label class="skills-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true" /><input type="search" aria-label="Search skills" placeholder="Search skills" value={search()} onInput={(event) => setSearch(event.currentTarget.value)} /></label></Show>
+    <Show when={!params.id}><label class="skills-search"><Icon name="search" aria-hidden="true" /><input type="search" aria-label="Search skills" placeholder="Search skills" value={search()} onInput={(event) => setSearch(event.currentTarget.value)} /></label></Show>
     <Show when={skills.error || detail.error || error() || unknown()}><p class="skills-notice skills-notice--error" role="alert">{error() || readFailure() || "Unable to load skills."} <button class="skills-link-button" disabled={!!busy()} onClick={() => void retry()}>Retry</button></p></Show>
     <Show when={skills.state === "pending" || detail.state === "pending"}><p class="skills-notice" role="status">Loading skills…</p></Show>
     <Show when={params.id ? detailData() : undefined}>{(row) => <><section class="skills-section" aria-label="Skill">{skillList([row()])}</section>
       <section class="skills-section"><header class="skills-section-header"><h2>Instructions</h2><p>The SKILL.md file the agent reads.</p></header><div aria-label="Skill instructions" class="skill-instructions" innerHTML={renderMarkdown(skillMarkdown(row().skillMd), { stripFrontmatter: false })} /></section>
-      <section class="skills-section"><header class="skills-section-header"><h2>Files</h2><span class="skills-count">{row().files.length}</span></header><ul class="skills-list skills-files"><For each={row().files}>{(file) => <li><i class="fa-regular fa-file-lines" aria-hidden="true" /><span class="skills-file-path">{file.path}</span><small>{formatSize(file.size)}</small></li>}</For></ul></section></>}</Show>
+      <section class="skills-section"><header class="skills-section-header"><h2>Files</h2><span class="skills-count">{row().files.length}</span></header><ul class="skills-list skills-files"><For each={row().files}>{(file) => <li><Icon name="file-text" aria-hidden="true" /><span class="skills-file-path">{file.path}</span><small>{formatSize(file.size)}</small></li>}</For></ul></section></>}</Show>
     <Show when={!params.id && listData()}><section class="skills-category" aria-label={title()}>
       <Show when={categoryRows().length} fallback={emptyList(emptyCategory())}>
         <Show when={view() === "agents" && !agentId()} fallback={skillList(categoryRows(), view() === "agents")}>
@@ -317,12 +319,12 @@ const SKILLS_STYLES = `
       .skills-add-control .ui-button { height: 36px; gap: 8px; padding: 0 14px; font-size: 13.5px; font-weight: 500; }
       .skill-action-menu { position: absolute; z-index: 10; min-width: 220px; padding: 4px; border: 1px solid var(--border-default); border-radius: 10px; background: var(--bg-overlay, var(--bg-surface)); box-shadow: 0 12px 32px var(--shadow-md); transform-origin: top right; animation: skills-menu-in 140ms cubic-bezier(0.23, 1, 0.32, 1); }
       .skill-action-menu button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--text-primary); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
-      .skill-action-menu button i { width: 16px; text-align: center; color: var(--text-tertiary); }
+      .skill-action-menu button .lucide { width: 16px; text-align: center; color: var(--ink-faint, var(--text-tertiary)); }
       .skill-action-menu button:hover, .skill-action-menu button:focus-visible { background: var(--bg-raised); outline: none; }
-      .skill-action-menu button[aria-label^="Delete"], .skill-action-menu button[aria-label^="Delete"] i { color: var(--color-danger, #dc2626); }
+      .skill-action-menu button[aria-label^="Delete"], .skill-action-menu button[aria-label^="Delete"] .lucide { color: var(--danger); }
       @keyframes skills-menu-in { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: scale(1); } }
       .skills-search { position: relative; display: block; max-width: 360px; margin-bottom: 20px; }
-      .skills-search i { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); font-size: 13px; color: var(--text-tertiary); pointer-events: none; }
+      .skills-search .lucide { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 13px; height: 13px; color: var(--ink-faint, var(--text-tertiary)); pointer-events: none; }
       .skills-search input { width: 100%; height: 36px; box-sizing: border-box; padding: 0 12px 0 34px; border: 1px solid var(--border-default); border-radius: 8px; background: var(--bg-input, var(--bg-surface)); color: var(--text-primary); font: inherit; font-size: 14px; }
       .skills-search input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-color: transparent; }
       .skills-section { margin-top: 36px; }
@@ -356,7 +358,7 @@ const SKILLS_STYLES = `
       .skill-dialog-start, .skill-dialog-choices { display: flex; flex-wrap: wrap; gap: 8px; }
       .skill-dialog-token { display: grid; gap: 14px; padding: 14px; border: 1px solid var(--border-default); border-radius: 10px; background: var(--bg-base); }
       .skill-dialog-notice { display: flex; gap: 8px; align-items: baseline; margin: 0; font-size: 13px; color: var(--text-primary); }
-      .skill-dialog-notice i { color: #d97706; }
+      .skill-dialog-notice .lucide { color: var(--warning, var(--quota-warn)); }
       .skill-dialog-field { display: grid; gap: 6px; }
       .skill-dialog-field-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; font-size: 13px; font-weight: 500; color: var(--text-secondary); }
       .skill-dialog-inline { display: flex; gap: 8px; }
@@ -374,7 +376,7 @@ const SKILLS_STYLES = `
       .skill-dialog-list .ui-button { flex-shrink: 0; padding: 5px 10px; font-size: 12.5px; }
       .skill-dialog-list .ui-button[aria-label^="Revoke"] { color: var(--color-danger, #dc2626); }
       .skill-dialog-empty { display: grid; justify-items: center; gap: 4px; padding: 24px 16px; border: 1px dashed var(--border-default); border-radius: 10px; text-align: center; }
-      .skill-dialog-empty i { margin-bottom: 6px; font-size: 18px; color: var(--text-tertiary); }
+      .skill-dialog-empty .lucide { margin-bottom: 6px; width: 18px; height: 18px; color: var(--ink-faint, var(--text-tertiary)); }
       .skill-dialog-empty p { margin: 0; font-size: 14px; font-weight: 500; color: var(--text-primary); }
       .skill-dialog-empty span { font-size: 13px; color: var(--text-secondary); }
       .skill-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 8px; font-size: 12px; color: var(--text-tertiary); }
@@ -417,7 +419,7 @@ const SKILLS_STYLES = `
       .skill-instructions :not(pre) > code { padding: 1px 5px; border-radius: 4px; background: var(--bg-raised); font-size: 0.9em; }
       .skill-instructions img { max-width: 100%; }
       .skills-files > li { display: flex; align-items: center; gap: 10px; padding: 10px 16px; font-size: 13px; }
-      .skills-files i { color: var(--text-tertiary); }
+      .skills-files .lucide { color: var(--ink-faint, var(--text-tertiary)); }
       .skills-file-path { flex: 1; min-width: 0; font-family: var(--mono); overflow-wrap: anywhere; }
       .skills-files small { color: var(--text-tertiary); font-variant-numeric: tabular-nums; white-space: nowrap; }
       .skills-notice { margin: 16px 0 0; padding: 12px 16px; border: 1px solid var(--border-default); border-radius: 12px; background: var(--bg-surface); color: var(--text-secondary); font-size: 14px; }

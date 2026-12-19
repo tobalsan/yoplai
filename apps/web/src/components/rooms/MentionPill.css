@@ -71,7 +71,7 @@
   --e3: oklch(from var(--accent) calc(l + .04) calc(c * .9) h);
 }
 
-.room-mention-badge .fa-check {
+.room-mention-badge .lucide-check {
   display: grid;
   width: 16px;
   height: 16px;
@@ -143,11 +143,11 @@
 
 .room-mention-btn:hover { background: var(--bg-raised); }
 .room-mention-btn:disabled { opacity: .6; cursor: default; }
-.room-mention-btn i { font-size: 11px; color: var(--text-secondary); }
-.room-mention-btn.stop i { font-size: 9px; }
-.room-mention-btn.stop:hover, .room-mention-btn.stop:hover i { color: var(--danger); }
+.room-mention-btn .lucide { width: 11px; height: 11px; color: var(--ink-muted, var(--text-secondary)); }
+.room-mention-btn.stop .lucide { width: 9px; height: 9px; }
+.room-mention-btn.stop:hover, .room-mention-btn.stop:hover .lucide { color: var(--danger); }
 .room-mention-btn.primary { border-color: transparent; background: var(--text-primary); color: var(--bg-surface); }
-.room-mention-btn.primary i { color: inherit; }
+.room-mention-btn.primary .lucide { color: inherit; }
 .room-mention-btn.primary:hover { background: color-mix(in srgb, var(--text-primary) 85%, var(--bg-surface)); }
 
 .room-mention-lock { display: flex; align-items: center; gap: 7px; color: var(--text-tertiary); font-size: 12.5px; }

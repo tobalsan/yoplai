@@ -1,3 +1,4 @@
+import { Icon } from "./ui/Icon";
 import { For, Show, createMemo, createSignal, createUniqueId, onCleanup, onMount, type JSX } from "solid-js";
 import "./SearchPicker.css";
 
@@ -124,7 +125,7 @@ export function SearchPicker(props: {
 
   const search = (
       <div class="search-picker-search">
-        <i class="fa-solid fa-magnifying-glass" aria-hidden="true" />
+        <Icon name="search" aria-hidden="true" />
         <input ref={input} type="text" name="search" role="combobox" aria-label={props.searchLabel} aria-expanded={open()} aria-autocomplete="list"
           aria-controls={`${id}-list`} aria-activedescendant={active() ? rowId(active()!) : undefined}
           placeholder={`${props.searchLabel}…`} autocomplete="off" spellcheck={false} value={query()}
@@ -161,7 +162,7 @@ export function SearchPicker(props: {
             aria-selected={row.value === undefined ? undefined : row.id === selectedRow()?.id}
             onMouseDown={(event) => event.preventDefault()} onClick={() => choose(row)}>
             {row.content}
-            <Show when={row.id === selectedRow()?.id}><i class="fa-solid fa-check search-picker-check" aria-hidden="true" /></Show>
+            <Show when={row.id === selectedRow()?.id}><Icon name="check" class="search-picker-check" aria-hidden="true" /></Show>
           </div>}</For>
         </div>}</For>
       </div>
@@ -181,7 +182,7 @@ export function SearchPicker(props: {
         if (!open()) start(event.key === "ArrowUp");
       }}>
       <span class="search-picker-summary"><Show when={props.summary} fallback={<span class="search-picker-muted">{props.placeholder}</span>}>{props.summary}</Show></span>
-      <i class="fa-solid fa-chevron-down search-picker-chevron" aria-hidden="true" />
+      <Icon name="chevron-down" class="search-picker-chevron" aria-hidden="true" />
     </button>
     <div ref={panel} id={`${id}-panel`} class={`search-picker-panel ${props.panel?.class ?? ""}`} popover="manual"
       role={props.panel ? "dialog" : undefined} aria-labelledby={props.panel ? `${id}-label` : undefined}

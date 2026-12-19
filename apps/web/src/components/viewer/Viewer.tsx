@@ -1,3 +1,4 @@
+import { Icon, type IconName } from "../ui/Icon";
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js";
 import { Portal } from "solid-js/web";
 import { ImageStage } from "./ImageStage";
@@ -14,7 +15,7 @@ export type ViewerProps = {
   onClose: () => void;
 };
 
-const icon = (name: string) => <i class={"fa-solid " + name} aria-hidden="true" />;
+const icon = (name: IconName) => <Icon name={name} aria-hidden="true" />;
 const FOCUSABLE = "button:not(:disabled), a[href]";
 
 /** Full-screen, dark, zoomable viewer for images and PDFs; Tab, Esc and focus restore behave like a modal dialog. */
@@ -84,7 +85,7 @@ export function Viewer(props: ViewerProps) {
   const disabled = () => state().status !== "ready";
   const navigation = (direction: 1 | -1, className: string) => <button type="button" class={className} disabled={direction < 0 ? index() === 0 : index() === props.items.length - 1}
     aria-label={direction < 0 ? "Previous" : "Next"} title={direction < 0 ? "Previous (←)" : "Next (→)"} onClick={() => go(direction)}>
-    {icon(direction < 0 ? "fa-chevron-left" : "fa-chevron-right")}
+    {icon(direction < 0 ? "chevron-left" : "chevron-right")}
   </button>;
 
   return <Portal>
@@ -100,8 +101,8 @@ export function Viewer(props: ViewerProps) {
             <span class="viewer-name" title={item().name}>{item().name}</span>
             <span class="viewer-count">{counter()}</span>
           </div>
-          <a class="viewer-button" href={item().downloadUrl ?? item().url} download={item().name} aria-label="Download" title="Download">{icon("fa-download")}</a>
-          <button ref={closeButton} type="button" class="viewer-button" aria-label="Close" title="Close (Esc)" onClick={props.onClose}>{icon("fa-xmark")}</button>
+          <a class="viewer-button" href={item().downloadUrl ?? item().url} download={item().name} aria-label="Download" title="Download">{icon("download")}</a>
+          <button ref={closeButton} type="button" class="viewer-button" aria-label="Close" title="Close (Esc)" onClick={props.onClose}>{icon("x")}</button>
         </header>
         <div class="viewer-body">
           <For each={[item()]}>{(current) => {
@@ -122,9 +123,9 @@ export function Viewer(props: ViewerProps) {
           <Show when={many() && !phone()}>{navigation(-1, "viewer-nav viewer-prev")}{navigation(1, "viewer-nav viewer-next")}</Show>
           <div class="viewer-tools" role="toolbar" aria-label="Zoom">
             <Show when={many() && phone()}>{navigation(-1, "viewer-button")}</Show>
-            <button type="button" class="viewer-button" aria-label="Zoom out" title="Zoom out (−)" disabled={disabled() || !state().canZoomOut} onClick={() => controls()?.zoomOut()}>{icon("fa-minus")}</button>
+            <button type="button" class="viewer-button" aria-label="Zoom out" title="Zoom out (−)" disabled={disabled() || !state().canZoomOut} onClick={() => controls()?.zoomOut()}>{icon("minus")}</button>
             <output class="viewer-percent" aria-live="polite">{state().pct}%</output>
-            <button type="button" class="viewer-button" aria-label="Zoom in" title="Zoom in (+)" disabled={disabled() || !state().canZoomIn} onClick={() => controls()?.zoomIn()}>{icon("fa-plus")}</button>
+            <button type="button" class="viewer-button" aria-label="Zoom in" title="Zoom in (+)" disabled={disabled() || !state().canZoomIn} onClick={() => controls()?.zoomIn()}>{icon("plus")}</button>
             <button type="button" class="viewer-button viewer-fit" aria-label="Fit to screen" title="Fit to screen (0)" disabled={disabled() || state().atFit} onClick={() => controls()?.fit()}>Fit</button>
             <Show when={many() && phone()}>{navigation(1, "viewer-button")}</Show>
           </div>

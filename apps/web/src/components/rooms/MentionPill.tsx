@@ -1,3 +1,4 @@
+import { Icon } from "../ui/Icon";
 import { createEffect, createMemo, createSignal, createUniqueId, on, onCleanup, Show, untrack } from "solid-js";
 import { insert } from "solid-js/web";
 import { roomMentionId, roomMentionTokens } from "@mage/shared/room-mentions";
@@ -224,7 +225,7 @@ function MentionPill(props: {
           <Show when={state() === "working"}>
             <canvas ref={(element) => onCleanup(registerNova(element, pill))} />
           </Show>
-          <Show when={state() === "replied"}><i class="fa-solid fa-check" /></Show>
+          <Show when={state() === "replied"}><Icon name="check" /></Show>
         </span>
       </Show>
     </button>
@@ -242,7 +243,7 @@ function MentionPill(props: {
         <span class="room-mention-card-actions">
           <Show when={(state() === "working" && runId()) || (state() === "replied" && props.mention.replyId)}>
             <button type="button" class="room-mention-btn primary" onClick={openRun}>
-              <i class="fa-solid fa-up-right-and-down-left-from-center" aria-hidden="true" />Open run
+              <Icon name="maximize-2" aria-hidden="true" />Open run
             </button>
           </Show>
           <Show when={state() === "received" && props.canCancel}>
@@ -251,12 +252,12 @@ function MentionPill(props: {
           <Show when={state() === "working" && props.run}>
             <Show when={props.canStop}>
               <button type="button" class="room-mention-btn stop" disabled={busy()} onClick={() => void endRequest()}>
-                <i class="fa-solid fa-square" aria-hidden="true" />Stop
+                <Icon name="square" aria-hidden="true" />Stop
               </button>
             </Show>
           </Show>
           <Show when={state() === "working" && props.run && !props.canStop}>
-            <span class="room-mention-lock"><i class="fa-solid fa-lock" aria-hidden="true" />Only {props.run?.startedBy.name} can stop it</span>
+            <span class="room-mention-lock"><Icon name="lock" aria-hidden="true" />Only {props.run?.startedBy.name} can stop it</span>
           </Show>
         </span>
         <Show when={error()}><span role="alert" class="room-mention-error">{error()}</span></Show>

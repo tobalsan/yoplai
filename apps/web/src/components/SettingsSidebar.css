@@ -6,9 +6,9 @@
   margin-top: 6px;
 }
 
-.settings-sidebar .sidebar-group-aside i {
-  color: var(--text-tertiary);
-  font-size: 10px;
+.settings-sidebar .sidebar-group-aside .lucide {
+  color: var(--ink-faint, var(--text-tertiary));
+  width: 10px; height: 10px;
 }
 
 .settings-sidebar .sidebar-item-icon {

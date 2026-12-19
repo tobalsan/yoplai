@@ -1,3 +1,4 @@
+import { Icon } from "../../components/ui/Icon";
 import { configuredPlatformName } from "../../lib/capabilities";
 import { For, Show, createComputed, createMemo, createResource, createSignal, createUniqueId, onCleanup, type JSX } from "solid-js";
 import type { ReleaseCatalogRow, ReleaseCatalogView } from "@mage/shared";
@@ -186,11 +187,11 @@ export function ReleaseCatalog(props: {
       <Show when={data()}>
         <div class="release-catalog-toolbar">
           <label class="release-catalog-search">
-            <i class="fa-solid fa-magnifying-glass" aria-hidden="true" />
+            <Icon name="search" aria-hidden="true" />
             <input aria-label="Search the catalog" type="search" placeholder="Search the catalog" value={search()} onInput={(event) => setSearch(event.currentTarget.value)} />
           </label>
           <Show when={props.canWrite}>
-            <Button icon="fa-solid fa-rotate" disabled={catalog.loading} onClick={() => void refetch("refresh")}>Refresh</Button>
+            <Button icon="refresh-cw" disabled={catalog.loading} onClick={() => void refetch("refresh")}>Refresh</Button>
           </Show>
         </div>
         <div class="release-catalog-filters" aria-label="Categories" role="group">
@@ -212,7 +213,7 @@ export function ReleaseCatalog(props: {
                   <Show when={entry.state !== "available" || !props.canWrite || unknownRows()[entry.id]}>
                     <span class="release-catalog-badge" data-state={unknownRows()[entry.id] ? "unknown" : justUpdated(entry) ? "updated" : entry.state}>
                       <Show when={entry.state === "installed" && !justUpdated(entry) && !unknownRows()[entry.id]}>
-                        <i class="fa-solid fa-check" aria-hidden="true" />
+                        <Icon name="check" aria-hidden="true" />
                       </Show>
                       {unknownRows()[entry.id] ? "Outcome unknown" : justUpdated(entry) ? "Updated" : badge(entry)}
                     </span>
@@ -350,7 +351,7 @@ export function ReleaseCatalog(props: {
         background: transparent;
         color: var(--text-secondary);
       }
-      .release-catalog-badge[data-state="installed"] i { color: var(--tone-live); }
+      .release-catalog-badge[data-state="installed"] .lucide { color: var(--success, var(--done)); }
       .release-catalog-badge[data-state="updated"] {
         background: color-mix(in srgb, var(--tone-user) 15%, var(--bg-raised));
         color: var(--text-primary);

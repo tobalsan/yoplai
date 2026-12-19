@@ -1,3 +1,4 @@
+import { Icon } from "../ui/Icon";
 import { createEffect, createMemo, createResource, createSignal, createUniqueId, For, on, onCleanup, Show, type Accessor } from "solid-js";
 import { agentActivity } from "../../lib/agent-activity";
 import { durableUnread, markDurableSeen, seedDurableSeen } from "../../lib/durable-activity";
@@ -416,7 +417,7 @@ function ClosedThreadMenu(props: {
     <button type="button" class="durable-thread-trigger" ref={trigger} aria-haspopup="menu" aria-expanded={open()}
       aria-controls={menuId} onKeyDown={triggerKey} onClick={() => open() ? closePopup() : setOpen(true)}>
       {"Threads "}
-      <i class="fa-solid fa-chevron-down" aria-hidden="true" />
+      <Icon name="chevron-down" aria-hidden="true" />
     </button>
     <Show when={open()}>
       <div class="durable-thread-pop" ref={popup} onKeyDown={popupKey}>
@@ -428,18 +429,18 @@ function ClosedThreadMenu(props: {
             <Show when={props.items().length}>
               <button type="button" class="durable-thread-icon-btn" ref={searchButton} aria-label={props.all() ? "Search threads" : "Search closed threads"}
                 title="Search /" onClick={() => startSearch()}>
-                <i class="fa-solid fa-magnifying-glass" aria-hidden="true" />
+                <Icon name="search" aria-hidden="true" />
               </button>
             </Show>
           </>}>
-            <i class="fa-solid fa-magnifying-glass durable-thread-lens" aria-hidden="true" />
+            <Icon name="search" class="durable-thread-lens" aria-hidden="true" />
             <input ref={input} type="search" aria-label={props.all() ? "Search threads" : "Search closed threads"}
               placeholder={props.all() ? "Search threads" : "Search closed threads"}
               autocomplete="off" spellcheck={false} aria-controls={menuId} value={query()}
               onInput={(event) => { cancel(); setQuery(event.currentTarget.value); }} onKeyDown={inputKey} />
             <button type="button" class="durable-thread-icon-btn" aria-label="Close search"
               title="Close search (Esc)" onClick={stopSearch}>
-              <i class="fa-solid fa-xmark" aria-hidden="true" />
+              <Icon name="x" aria-hidden="true" />
             </button>
           </Show>
         </div>
@@ -491,7 +492,7 @@ function ClosedThreadMenu(props: {
                           }
                         }}>
                         <span class="durable-thread-row-title">
-                          <Show when={here()}><i class="fa-solid fa-check durable-thread-here" role="img" aria-label="Open now" /></Show>
+                          <Show when={here()}><Icon name="check" class="durable-thread-here" role="img" aria-label="Open now" /></Show>
                           <span class="durable-thread-row-text">{highlight()}</span>
                           <Show when={thread().working}><ThreadWorking /></Show>
                         </span>
@@ -508,7 +509,7 @@ function ClosedThreadMenu(props: {
                       <Show when={props.threads.canRemove && !disabled()}>
                         <button type="button" class="durable-thread-delete" tabIndex={-1}
                           aria-label={`Delete ${thread().title}`} title="Delete thread (⌫)" onClick={() => confirm(id)}>
-                          <i class="fa-solid fa-trash-can" aria-hidden="true" />
+                          <Icon name="trash" aria-hidden="true" />
                         </button>
                       </Show>
                     </>}>
@@ -529,7 +530,7 @@ function ClosedThreadMenu(props: {
                   </div>
                   <Show when={failed() === id}>
                     <div class="durable-thread-item-error" role="alert">
-                      <i class="fa-solid fa-circle-exclamation" aria-hidden="true" />
+                      <Icon name="circle-exclamation-point" aria-hidden="true" />
                       <span>Couldn’t delete this thread.</span>
                       <button id={menuId + "-retry-" + id} type="button" disabled={disabled()} onClick={() => confirm(id)}>Try again</button>
                     </div>
@@ -541,7 +542,7 @@ function ClosedThreadMenu(props: {
           <div class="durable-thread-pop-foot">
             <button type="button" role="menuitem" tabIndex={-1} class="durable-thread-new-row" ref={footer} disabled={disabled() || !props.threads.canStart()}
               onClick={() => { props.threads.openDraft(); closePopup(); }}>
-              <i class="fa-solid fa-plus" aria-hidden="true" /> New thread
+              <Icon name="plus" aria-hidden="true" /> New thread
             </button>
           </div>
         </div>
@@ -706,7 +707,7 @@ export function DurableThreadTabs(props: {
               </Show>
               <button type="button" class="durable-thread-close" title="Close thread" tabIndex={active() ? 0 : -1}
                 disabled={!canChange()} aria-label={`Close ${thread().title}`} onClick={(event) => void closeTab(thread(), event.currentTarget)}>
-                <i class="fa-solid fa-xmark" aria-hidden="true" />
+                <Icon name="x" aria-hidden="true" />
               </button>
             </span>
           </div>;
@@ -727,14 +728,14 @@ export function DurableThreadTabs(props: {
                   threads.closeDraft();
                   if (hadFocus) document.getElementById(mainId + (threads.active() ?? ""))?.focus();
                 }}>
-                <i class="fa-solid fa-xmark" aria-hidden="true" />
+                <Icon name="x" aria-hidden="true" />
               </button>
             </span>
           </div>
         </Show>
       </div>
       <button type="button" class="durable-thread-action" title="New thread" aria-label="New thread"
-        disabled={!canChange() || !threads.canStart()} onClick={threads.openDraft}><i class="fa-solid fa-plus" aria-hidden="true" /></button>
+        disabled={!canChange() || !threads.canStart()} onClick={threads.openDraft}><Icon name="plus" aria-hidden="true" /></button>
       <ClosedThreadMenu items={menuItems} all={menuAll} current={() => threads.draftActive() ? undefined : threads.active() ?? ""} canChange={canChange} threads={threads} />
     </div>
     <Show when={threads.error()}><div role="alert" class="durable-thread-error">{threads.error()}</div></Show>

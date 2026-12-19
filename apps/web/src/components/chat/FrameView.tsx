@@ -1,3 +1,4 @@
+import { Icon } from "../ui/Icon";
 import { createEffect, createMemo, createSignal, Match, on, onCleanup, Show, Switch, useContext, type Accessor, type JSX } from "solid-js";
 import { Button } from "../ui/Button";
 import { loadMcpAppData } from "../../api/mcp-apps";
@@ -66,12 +67,12 @@ function LocalFrameView(props: FrameViewProps) {
       >
         <Show when={!props.renderHeader}>
           <header class="frame-view-header">
-            <i class={props.target.kind === "dashboard" ? "fa-solid fa-table-columns" : "fa-solid fa-window-maximize"} aria-hidden="true" />
+            <Icon name={props.target.kind === "dashboard" ? "columns-2" : "app-window"} aria-hidden="true" />
             <strong>{title()}</strong>
             <Show when={annotation?.available()}>
               <Button
                 variant="ghost"
-                icon="fa-solid fa-comment-medical"
+                icon="message-square-plus"
                 aria-label="Annotate"
                 aria-pressed={annotation!.active()}
                 title={annotation!.active() ? "Stop annotating (Esc)" : "Annotate: click parts of the dashboard to leave notes for the agent"}
@@ -88,15 +89,15 @@ function LocalFrameView(props: FrameViewProps) {
               aria-label="Open in browser"
               title="Open in browser"
             >
-              <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true" />
+              <Icon name="external-link" aria-hidden="true" />
             </a>
             <Show when={props.mode === "panel" ? props.onCollapse : props.onExpand}>
               <Button
                 variant="ghost"
                 icon={
                   props.mode === "panel"
-                    ? "fa-solid fa-down-left-and-up-right-to-center"
-                    : "fa-solid fa-up-right-and-down-left-from-center"
+                    ? "minimize-2"
+                    : "maximize-2"
                 }
                 aria-label={props.mode === "panel" ? "Collapse" : "Expand"}
                 title={props.mode === "panel" ? "Collapse" : "Expand"}

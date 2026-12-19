@@ -1,3 +1,4 @@
+import { Icon, type IconName } from "../../components/ui/Icon";
 import { For, Show, createResource, createSignal, onCleanup, type Accessor } from "solid-js";
 import { A } from "@solidjs/router";
 import { checkSkillDefault, deleteSkill, fetchAdminSkills, fetchSkillRecipients, makeSkillDefault, setSkillAdminDisabled, setSkillSystem, skillPath, transferSkillOwner, type SkillRow } from "../../api/skills";
@@ -78,7 +79,7 @@ function AdminSkillsView(props: { gateway?: GatewayName; requester: Accessor<Req
     if (!disposed) setBusy(false);
   };
   const retry = async () => { setBusy(true); await settle(); if (!disposed) setBusy(false); };
-  const action = (icon: string, label: string) => <><i class={`fa-solid ${icon}`} aria-hidden="true" /><span class="admin-skills-action-label">{label}</span></>;
+  const action = (icon: IconName, label: string) => <><Icon name={icon} aria-hidden="true" /><span class="admin-skills-action-label">{label}</span></>;
   const header = (id: string, title: string, count: number, description: string) => <header class="admin-skills-section-header">
     <h2 id={id}>{title}</h2><span class="admin-skills-count">{count}</span><p>{description}</p>
   </header>;
@@ -114,9 +115,9 @@ function AdminSkillsView(props: { gateway?: GatewayName; requester: Accessor<Req
                   </Show>
                   <td class="admin-skills-muted admin-skills-nowrap">{formatDate(row.updatedAt)}</td>
                   <td class="admin-skills-actions"><div class="admin-skills-row-actions">
-                    <Show when={multiUser()}><Button disabled={busy()} title="Transfer" aria-label={`Transfer ${row.name}`} onClick={() => { setError(""); setNewOwner(""); setTransferring(row); }}>{action("fa-right-left", "Transfer")}</Button></Show>
-                    <Show when={row.disabledByAdmin || platformWide(row)}><Button disabled={busy()} title={row.disabledByAdmin ? "Restore" : "Disable"} aria-label={`${row.disabledByAdmin ? "Restore" : "Disable"} ${row.name}`} onClick={() => void run(async () => { await setSkillAdminDisabled(row.id, !row.disabledByAdmin, gateway); })}>{row.disabledByAdmin ? action("fa-rotate-left", "Restore") : action("fa-ban", "Disable")}</Button></Show>
-                    <Show when={platformWide(row)}><Button data-tone="danger" disabled={busy()} title="Delete" aria-label={`Delete ${row.name}`} onClick={() => setDeleting(row)}>{action("fa-trash-can", "Delete")}</Button></Show>
+                    <Show when={multiUser()}><Button disabled={busy()} title="Transfer" aria-label={`Transfer ${row.name}`} onClick={() => { setError(""); setNewOwner(""); setTransferring(row); }}>{action("arrow-left-right", "Transfer")}</Button></Show>
+                    <Show when={row.disabledByAdmin || platformWide(row)}><Button disabled={busy()} title={row.disabledByAdmin ? "Restore" : "Disable"} aria-label={`${row.disabledByAdmin ? "Restore" : "Disable"} ${row.name}`} onClick={() => void run(async () => { await setSkillAdminDisabled(row.id, !row.disabledByAdmin, gateway); })}>{row.disabledByAdmin ? action("rotate-ccw", "Restore") : action("ban", "Disable")}</Button></Show>
+                    <Show when={platformWide(row)}><Button data-tone="danger" disabled={busy()} title="Delete" aria-label={`Delete ${row.name}`} onClick={() => setDeleting(row)}>{action("trash", "Delete")}</Button></Show>
                   </div></td>
                 </tr>}</For></tbody>
               </table>
@@ -129,7 +130,7 @@ function AdminSkillsView(props: { gateway?: GatewayName; requester: Accessor<Req
             <AgentSkillTabs rows={result().agent} selected={agentTab()} onSelect={setAgentTab} renderRow={(row) => <li class="admin-skills-agent-row">
               <div class="admin-skills-skill"><A href={skillPath(row.id, gateway)}>{row.name}</A><p title={row.description}>{row.description}</p></div>
               <div class="admin-skills-agent-actions">
-                <Button disabled={busy()} title="Move to the default skills, for all agents" aria-label={`Make ${row.name} a default skill`} onClick={() => { setError(""); setMakingDefault(row); }}>{action("fa-share-nodes", "Make default")}</Button>
+                <Button disabled={busy()} title="Move to the default skills, for all agents" aria-label={`Make ${row.name} a default skill`} onClick={() => { setError(""); setMakingDefault(row); }}>{action("share-2", "Make default")}</Button>
                 <Show when={multiUser()}><label class="admin-skills-system-switch" title="Hide from the Skills page. The agent still uses it.">
                   <input type="checkbox" role="switch" checked={row.system === true} aria-label={`Mark ${row.name} as system`} disabled={busy()} onChange={() => void run(async () => { await setSkillSystem(row.id, !row.system, gateway); })} />System
                 </label></Show>
@@ -201,7 +202,7 @@ function AdminSkillsView(props: { gateway?: GatewayName; requester: Accessor<Req
       .admin-skills-row-actions, .admin-skills-agent-actions { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; flex-shrink: 0; }
       .admin-skills-row-actions .ui-button, .admin-skills-agent-actions .ui-button { padding: 4px 10px; font-size: 12.5px; color: var(--text-secondary); background: var(--bg-surface); }
       .admin-skills-row-actions .ui-button:hover:not(:disabled), .admin-skills-agent-actions .ui-button:hover:not(:disabled) { background: var(--bg-raised); color: var(--text-primary); }
-      .admin-skills-row-actions .ui-button i, .admin-skills-agent-actions .ui-button i { font-size: 11px; }
+      .admin-skills-row-actions .ui-button .lucide, .admin-skills-agent-actions .ui-button .lucide { width: 11px; height: 11px; }
       .admin-skills-actions [data-tone=danger] { color: var(--color-danger, #dc2626); }
       .admin-skills-system { list-style: none; margin: 0; padding: 0; }
       .admin-skills-system li { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; padding: 14px 16px; border-bottom: 1px solid var(--border-subtle); }

@@ -339,8 +339,9 @@
           white-space: nowrap;
         }
 
-        .feed-submission-mode i {
-          font-size: .82em;
+        .feed-submission-mode .lucide {
+          width: .82em;
+          height: .82em;
           opacity: .85;
         }
 
@@ -1125,11 +1126,11 @@
           line-height: 20px;
         }
 
-        .feed-event > i {
+        .feed-event > .lucide {
           flex: none;
           width: 14px;
           color: var(--text-muted);
-          font-size: 12px;
+          height: 12px;
           text-align: center;
         }
 
@@ -1162,7 +1163,7 @@
         .feed-event-link:disabled { opacity: .5; cursor: default; text-decoration: none; }
 
         .feed-event.warn { background: var(--warning-wash); }
-        .feed-event.warn > i { color: var(--warning-strong); }
+        .feed-event.warn > .lucide { color: var(--warning-strong); }
         .feed-event.warn time { color: var(--text-secondary); }
 
         .feed-subagent {
@@ -1309,7 +1310,7 @@
           .feed-refresh-label::after { content: ""; position: absolute; inset: -10px -4px; }
         }
 
-        .feed-refresh-label i { font-size: 10px; }
+        .feed-refresh-label .lucide { width: 10px; height: 10px; }
 
         .feed-refresh.open .feed-refresh-label {
           background: var(--bg-raised);
@@ -1348,7 +1349,7 @@
         .feed-refresh-tip b { display: block; margin-block-end: 4px; color: var(--text-primary); font-size: 13px; font-weight: 600; }
         .feed-refresh-tip ul { display: grid; gap: 3px; margin: 6px 0; padding: 0; list-style: none; }
         .feed-refresh-tip li { display: flex; gap: 8px; }
-        .feed-refresh-tip li i { margin-block-start: 4px; color: var(--success); font-size: 11px; }
+        .feed-refresh-tip li .lucide { margin-block-start: 4px; color: var(--success); width: 11px; height: 11px; }
 
         .feed-refresh.open .feed-refresh-tip {
           opacity: 1;

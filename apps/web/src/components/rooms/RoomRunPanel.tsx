@@ -1,3 +1,4 @@
+import { Icon } from "../ui/Icon";
 import { batch, createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import type { FeedDetail, FeedItem, FeedPart, FeedLive, FeedWindow } from "@mage/shared/types";
 import { roomMentionId, roomMentionTokens } from "@mage/shared/room-mentions";
@@ -164,11 +165,11 @@ export function RoomRunPanel(props: {
           </span>
           <Show when={canStop()}>
             <button type="button" class="room-run-stop" disabled={stopping()} onClick={() => void stop()}>
-              <i class="fa-solid fa-square" aria-hidden="true" />Stop
+              <Icon name="square" aria-hidden="true" />Stop
             </button>
           </Show>
           <button type="button" class="room-run-close" aria-label="Close run panel" onClick={props.onClose}>
-            <i class="fa-solid fa-xmark" aria-hidden="true" />
+            <Icon name="x" aria-hidden="true" />
           </button>
         </header>
         <div class="room-run-body">
@@ -184,7 +185,7 @@ export function RoomRunPanel(props: {
             <p role="alert" class="room-error">{error()} <button type="button" class="room-run-retry" onClick={() => { setError(""); setRetry((value) => value + 1); }}>Retry</button></p>
           </Show>
         </div>
-        <Show when={!props.singleUser}><footer class="room-run-foot"><i class="fa-solid fa-user-group" aria-hidden="true" />Everyone in this room can see this run.</footer></Show>
+        <Show when={!props.singleUser}><footer class="room-run-foot"><Icon name="users-round" aria-hidden="true" />Everyone in this room can see this run.</footer></Show>
       </div>
     </ChatSidePanel>
   </>;

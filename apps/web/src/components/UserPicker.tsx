@@ -1,3 +1,4 @@
+import { Icon } from "./ui/Icon";
 import { For, Show, createEffect, createMemo, createSignal, createUniqueId, untrack } from "solid-js";
 import { UserAvatar } from "./UserAvatar";
 
@@ -55,7 +56,7 @@ export function UserPicker(props: {
   };
   return (
     <div class={`user-picker ${props.class ?? ""}`}>
-      <i class="fa-solid fa-magnifying-glass user-picker__icon" aria-hidden="true" />
+      <Icon name="search" class="user-picker__icon" aria-hidden="true" />
       <input type="text" role="combobox" aria-label="Select a user" aria-autocomplete="list" aria-controls={listId}
         aria-expanded={open()} aria-activedescendant={open() && matches()[active()] ? `${listId}-${active()}` : undefined}
         placeholder={props.placeholder ?? "Search by name or email…"} autocomplete="off" value={query()} disabled={props.disabled}

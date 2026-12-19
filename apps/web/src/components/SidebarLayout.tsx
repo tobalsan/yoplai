@@ -1,3 +1,4 @@
+import { Icon, type IconName } from "./ui/Icon";
 import { useHref, useResolvedPath } from "@solidjs/router";
 import { For, Show, createContext, onCleanup, onMount, useContext, type Accessor, type JSX } from "solid-js";
 import { createScrollReveal } from "../lib/scroll-reveal";
@@ -27,7 +28,7 @@ export function SidebarHeader(props: {
   title: string;
   action?: {
     label: string;
-    icon: string;
+    icon: IconName;
     disabled?: boolean;
     busy?: boolean;
     expanded?: boolean;
@@ -43,7 +44,7 @@ export function SidebarHeader(props: {
           disabled={action().disabled} aria-busy={action().busy}
           aria-haspopup={action().expanded === undefined ? undefined : "menu"} aria-expanded={action().expanded}
           onClick={(event) => action().onClick(event)}>
-          <i class={`fa-solid ${action().icon}`} aria-hidden="true" />
+          <Icon name={action().icon} aria-hidden="true" />
         </button>
       )}</Show>
       {props.children}
@@ -73,13 +74,13 @@ export function SidebarGatewayPicker(props: {
   const isAll = () => !!props.allGateways && props.value === undefined;
   const isLocal = () => props.value === props.allGateways?.localValue;
   const label = () => isAll() ? "All gateways" : isLocal() ? "This computer" : props.value;
-  const icon = () => isAll() ? "fa-layer-group" : isLocal() ? "fa-desktop" : "fa-server";
+  const icon = () => isAll() ? "layers" : isLocal() ? "monitor" : "server";
   return <Show when={options().length + Number(includeLocal()) + Number(!!props.allGateways) > 1}>
     <label class="sidebar-gateway-picker">
-      <i class={`fa-solid ${icon()} sidebar-gateway-icon`} aria-hidden="true" />
+      <Icon name={icon()} class="sidebar-gateway-icon" aria-hidden="true" />
       <span class="sidebar-gateway-label" aria-hidden="true">Gateway</span>
       <span class="sidebar-gateway-value" aria-hidden="true">{label()}</span>
-      <i class="fa-solid fa-chevron-down sidebar-gateway-chevron" aria-hidden="true" />
+      <Icon name="chevron-down" class="sidebar-gateway-chevron" aria-hidden="true" />
       <select aria-label="Gateway" onChange={(event) => props.onChange(event.currentTarget.value || undefined)}>
         <Show when={props.allGateways}><option value="" selected={isAll()}>All gateways</option></Show>
         <Show when={includeLocal()}><option value={props.allGateways?.localValue ?? ""} selected={isLocal()}>{optionLabel("This computer")}</option></Show>
@@ -125,13 +126,13 @@ function SidebarCount(props: { count?: number }) {
 export function SidebarItem(props: Omit<RowProps, "href"> & {
   href?: string;
   external?: boolean;
-  icon?: string;
+  icon?: IconName;
   avatar?: JSX.Element;
   count?: number;
   onSelect?: () => void;
 }) {
   const content = () => <>
-    <Show when={props.icon}>{(icon) => <i class={`fa-solid ${icon()} sidebar-item-icon`} aria-hidden="true" />}</Show>
+    <Show when={props.icon}>{(icon) => <Icon name={icon()} class="sidebar-item-icon" aria-hidden="true" />}</Show>
     {props.avatar}
     <span class="sidebar-item-label">{props.children}</span>
     <SidebarCount count={props.count} />

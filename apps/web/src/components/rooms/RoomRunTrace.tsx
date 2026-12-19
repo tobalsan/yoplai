@@ -1,3 +1,4 @@
+import { Icon } from "../ui/Icon";
 import { For, Index, Show, createSignal, onCleanup } from "solid-js";
 import type { FeedPart, FeedToolCall } from "@mage/shared/types";
 import { registerNova } from "../../lib/nova";
@@ -42,7 +43,7 @@ function NovaIcon() {
 
 function ReasoningStep(props: { text: string; live: boolean }) {
   return <div class="room-step" classList={{ live: props.live }}>
-    <span class="room-step-icon"><i class="fa-regular fa-lightbulb" aria-hidden="true" /></span>
+    <span class="room-step-icon"><Icon name="lightbulb" aria-hidden="true" /></span>
     <div class="room-step-label"><span class="room-step-kind">Reasoning</span></div>
     <p class="room-step-text">{props.text}</p>
   </div>;
@@ -51,7 +52,7 @@ function ReasoningStep(props: { text: string; live: boolean }) {
 function ToolStep(props: { call: FeedToolCall }) {
   return <div class="room-step" classList={{ live: props.call.status === "running" }}>
     <Show when={props.call.status === "running"} fallback={
-      <span class="room-step-icon"><i classList={{ "fa-solid": true, "fa-check": !props.call.isError, "fa-xmark": props.call.isError, ok: !props.call.isError, bad: props.call.isError }} aria-hidden="true" /></span>}>
+      <span class="room-step-icon"><Icon name={props.call.isError ? "x" : "check"} classList={{ ok: !props.call.isError, bad: props.call.isError }} aria-hidden="true" /></span>}>
       <NovaIcon />
     </Show>
     <div class="room-step-label"><code>{props.call.name}</code><span class="room-step-arg">{argumentSummary(props.call.arguments)}</span></div>
@@ -76,7 +77,7 @@ export function RoomRunTrace(props: { rounds: Round[]; answer: string }) {
           <Show when={part().type === "tool"}><ToolStep call={(part() as Extract<FeedPart, { type: "tool" }>).call} /></Show>
           <Show when={part().type === "text"}>
             <div class="room-step">
-              <span class="room-step-icon"><i class="fa-regular fa-comment" aria-hidden="true" /></span>
+              <span class="room-step-icon"><Icon name="message-circle" aria-hidden="true" /></span>
               <AssistantText class="room-step-narration markdown-content" text={(part() as Extract<FeedPart, { type: "text" }>).text} />
             </div>
           </Show>

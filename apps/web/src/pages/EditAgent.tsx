@@ -1,3 +1,4 @@
+import { Icon } from "../components/ui/Icon";
 import { missingChannelSettings } from "../lib/auto-form-schema";
 import { releaseCatalogChanged } from "../api/release-catalog";
 import { decodeRouteParam } from "../lib/path";
@@ -215,7 +216,7 @@ function AgentVisibility(props: { agentId: string; public: boolean; canManage: b
       {/* The title sits on a wrapper because disabled buttons do not always show it. */}
       <span class="edit-agent-visibility" title={tooltip()}>
         <button type="button" class="edit-agent-visibility-toggle" aria-label="Agent visibility" aria-pressed={props.public} disabled={busy() || !props.canManage} onClick={() => void toggle()}>
-          <i class={props.public ? "fa-solid fa-globe" : "fa-solid fa-lock"} aria-hidden="true" />
+          <Icon name={props.public ? "globe" : "lock"} aria-hidden="true" />
           {busy() ? "Saving…" : props.public ? "Public" : "Private"}
         </button>
       </span>
@@ -793,7 +794,7 @@ export function EditAgent() {
                 aria-pressed={showPrivateItems()}
                 title={showPrivateItems() ? "Hide other users’ private items" : "Show other users’ private items"}
                 onClick={togglePrivateItems}
-              ><i class={showPrivateItems() ? "fa-solid fa-eye" : "fa-solid fa-eye-slash"} aria-hidden="true" /></button>
+              ><Icon name={showPrivateItems() ? "eye" : "eye-off"} aria-hidden="true" /></button>
             </Show>
           </div>
         </Show>
@@ -1298,8 +1299,8 @@ export function EditAgent() {
           gap: 6px;
         }
 
-        .edit-agent-visibility-toggle i {
-          font-size: 11px;
+        .edit-agent-visibility-toggle .lucide {
+          width: 11px; height: 11px;
         }
 
         .edit-agent-team-button:disabled,

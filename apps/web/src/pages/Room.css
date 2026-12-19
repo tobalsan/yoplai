@@ -49,7 +49,7 @@
 .room-pill:is(:hover, [aria-pressed="true"]) .room-faces { --faces-ring: var(--bg-raised); }
 .room-pill .room-faces:empty { display: none; }
 .room-share-pill { gap: 8px; padding: 0 12px; }
-.room-share-pill i { color: var(--text-secondary); font-size: 12px; }
+.room-share-pill .lucide { color: var(--ink-muted, var(--text-secondary)); width: 12px; height: 12px; }
 
 .room-view .room-body { min-height: 0; }
 
@@ -235,7 +235,7 @@
   font-weight: 500;
 }
 
-.room-empty-action i { color: var(--text-secondary); font-size: 11px; }
+.room-empty-action .lucide { color: var(--ink-muted, var(--text-secondary)); width: 11px; height: 11px; }
 .room-empty-chip:hover, .room-empty-action:hover { background: var(--bg-raised); }
 .room-empty-chip:focus-visible, .room-empty-action:focus-visible { outline: 2px solid var(--text-secondary); outline-offset: 1px; }
 

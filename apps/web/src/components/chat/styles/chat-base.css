@@ -65,9 +65,9 @@
           color: var(--text-primary);
         }
 
-        .archived-banner i {
-          color: #f59e0b;
-          font-size: 16px;
+        .archived-banner .lucide {
+          color: var(--warning, var(--quota-warn));
+          width: 16px; height: 16px;
         }
 
         .archived-banner-text {

@@ -45,10 +45,10 @@
   cursor: pointer;
 }
 
-.skills-add button i {
+.skills-add button .lucide {
   width: 16px;
   text-align: center;
-  color: var(--text-tertiary);
+  color: var(--ink-faint, var(--text-tertiary));
 }
 
 .skills-add button:hover,

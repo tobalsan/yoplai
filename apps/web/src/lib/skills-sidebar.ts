@@ -1,3 +1,4 @@
+import type { IconName } from "../components/ui/Icon";
 import { useLocation } from "@solidjs/router";
 import { createSignal, onCleanup, type Accessor } from "solid-js";
 import { qualifiedAgentId, type GatewayName } from "../api/gateway";
@@ -11,7 +12,7 @@ type SkillVisit = { gateway: GatewayName; add?: SkillAddAction };
 export type SkillAddAction = {
   disabled: boolean;
   busy: boolean;
-  items: readonly { label: string; icon: string; run: () => void }[];
+  items: readonly { label: string; icon: IconName; run: () => void }[];
 };
 
 export function groupAgentSkills(rows: readonly SkillRow[]) {

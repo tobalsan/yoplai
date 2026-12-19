@@ -24,8 +24,8 @@
   filter: none;
 }
 
-.local-clis-header .ui-button i,
-.local-clis-error .ui-button i { color: var(--text-secondary); font-size: 13px; }
+.local-clis-header .ui-button .lucide,
+.local-clis-error .ui-button .lucide { color: var(--ink-muted, var(--text-secondary)); width: 13px; height: 13px; }
 .local-clis .ui-button:focus-visible { outline-color: var(--text-secondary); }
 .local-clis .ui-button:hover:not(:disabled) { border-color: var(--text-tertiary); }
 .local-clis :is(.local-clis-header, .local-clis-error) .ui-button:hover:not(:disabled) { background: var(--bg-raised); }
@@ -100,8 +100,8 @@
   white-space: nowrap;
 }
 
-.local-clis-state i { font-size: 14px; }
-.local-clis-row[data-state="signed-in"] .local-clis-state i { color: var(--done); }
+.local-clis-state .lucide { width: 14px; height: 14px; }
+.local-clis-row[data-state="signed-in"] .local-clis-state .lucide { color: var(--done); }
 .local-clis-row[data-state="installed"] .local-clis-state { color: var(--text-secondary); }
 .local-clis-row[data-state="signed-out"] .local-clis-state,
 .local-clis-row[data-state="not-installed"] .local-clis-state { color: var(--danger); }
@@ -148,8 +148,8 @@
   font-weight: 500;
 }
 
-.local-clis-command .ui-button i { color: var(--text-secondary); font-size: 12px; }
-.local-clis-command .ui-button .fa-check { color: var(--done); }
+.local-clis-command .ui-button .lucide { color: var(--ink-muted, var(--text-secondary)); width: 12px; height: 12px; }
+.local-clis-command .ui-button .lucide-check { color: var(--done); }
 
 @media (max-width: 768px) {
   .local-clis-message { font-size: 16px; }

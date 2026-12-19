@@ -1,3 +1,4 @@
+import { Icon } from "../ui/Icon";
 import { createSignal, createEffect, createMemo, createContext, useContext, For, Index, onCleanup, Show, on, untrack, Switch, Match } from "solid-js";
 import { toolLabel } from "@mage/shared/tool-labels";
 import { toolLabelTemplates } from "../../lib/tool-labels";
@@ -110,8 +111,8 @@ function ToolBlock(props: {
   return (
     <div class={`tool-block ${failed() ? "error" : ""}`}>
       <button class="tool-header" onClick={() => setCollapsed(!collapsed())}>
-        <i
-          class="fa-solid fa-chevron-right collapse-icon"
+        <Icon
+          name="chevron-right" class="collapse-icon"
           classList={{ expanded: !collapsed() }}
           aria-hidden="true"
         />
@@ -195,13 +196,13 @@ export function McpAppToolRow(props: { agentId: string; gateway?: string; gatewa
       <Match when={role() === "panel-card"}>
         <button type="button" class="mcp-app-panel-card" onClick={reveal}>
           <Show when={file()}><span class="file-icon" aria-hidden="true">{getFileIcon(file()!.mimeType)}</span></Show>
-          <Show when={dashboard()}><i class="fa-solid fa-table-columns" aria-hidden="true" /></Show>
+          <Show when={dashboard()}><Icon name="columns-2" aria-hidden="true" /></Show>
           <span>{title()} · {inPanel() ? "shown in the side panel" : "open in a side panel tab"}</span>
         </button>
       </Match>
       <Match when={role() === "link" && (!settled() || captured())}>
         <Show when={settled()} fallback={<p role="status">Updating view…</p>}>
-          <button type="button" class="mcp-app-updated" disabled={inPanel()} onClick={reveal}><i class="fa-solid fa-eye" aria-hidden="true" />{title()} updated. {inPanel() ? "Displayed in side panel" : hasTab() ? "Show in side panel" : "Click to see it"}</button>
+          <button type="button" class="mcp-app-updated" disabled={inPanel()} onClick={reveal}><Icon name="eye" aria-hidden="true" />{title()} updated. {inPanel() ? "Displayed in side panel" : hasTab() ? "Show in side panel" : "Click to see it"}</button>
         </Show>
       </Match>
       <Match when={(dashboard() || extensionFrame()) && captured() && !!props.sessionId}>
@@ -243,8 +244,8 @@ function ToolRunSection(props: {
   return (
     <div class="activity-item">
       <button class="activity-line" onClick={() => setExpanded(!expanded())}>
-        <i
-          class="fa-solid fa-chevron-right collapse-icon"
+        <Icon
+          name="chevron-right" class="collapse-icon"
           classList={{ expanded: expanded() }}
           aria-hidden="true"
         />
@@ -346,8 +347,8 @@ export function ThinkingLine(
   return (
     <div class="activity-item">
       <button class="activity-line" onClick={() => setExpanded(!expanded())}>
-        <i
-          class="fa-solid fa-chevron-right collapse-icon"
+        <Icon
+          name="chevron-right" class="collapse-icon"
           classList={{ expanded: expanded() }}
           aria-hidden="true"
         />
@@ -426,8 +427,8 @@ export function ActivityGroup(props: {
         class="activity-group-header"
         onClick={() => setExpanded(!expanded())}
       >
-        <i
-          class="fa-solid fa-chevron-right collapse-icon"
+        <Icon
+          name="chevron-right" class="collapse-icon"
           classList={{ expanded: expanded() }}
           aria-hidden="true"
         />

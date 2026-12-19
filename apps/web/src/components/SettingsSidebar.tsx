@@ -1,3 +1,4 @@
+import { Icon, type IconName } from "./ui/Icon";
 import { useLocation, useNavigate } from "@solidjs/router";
 import { For, Show } from "solid-js";
 import type { GatewayName } from "../api/gateway";
@@ -56,17 +57,17 @@ export function SettingsSidebar(props: SectionSidebarProps) {
   }
 
   const pairings = () => capabilities.multiUser || yourTeams.linkedNames().length > 0;
-  const accountItem = (page: string, icon: string, label: string, count?: () => number | undefined) =>
+  const accountItem = (page: string, icon: IconName, label: string, count?: () => number | undefined) =>
     <SidebarItem href={path(page)} icon={icon} count={count?.()} current={current("account", page)} onSelect={props.onSelect}>{label}</SidebarItem>;
 
   return <SidebarNav label="Settings" class="settings-sidebar">
     <SidebarHeader title="Settings" />
     <SidebarGroup label="Account">
-      {accountItem("general", "fa-sliders", "General")}
-      <Show when={yourTeams.eligible()}>{accountItem("teams", "fa-users", "Your teams", yourTeams.count)}</Show>
-      <Show when={pairings()}>{accountItem("pairings", "fa-user-group", "Pairings")}</Show>
-      <Show when={!capabilities.multiUser && capabilities.relayLink?.available === true}>{accountItem("linked-gateways", "fa-link", "Linked gateways")}</Show>
-      <Show when={capabilities.multiUser}>{accountItem("linked-devices", "fa-laptop", "Linked devices")}</Show>
+      {accountItem("general", "sliders-horizontal", "General")}
+      <Show when={yourTeams.eligible()}>{accountItem("teams", "users", "Your teams", yourTeams.count)}</Show>
+      <Show when={pairings()}>{accountItem("pairings", "users-round", "Pairings")}</Show>
+      <Show when={!capabilities.multiUser && capabilities.relayLink?.available === true}>{accountItem("linked-gateways", "link", "Linked gateways")}</Show>
+      <Show when={capabilities.multiUser}>{accountItem("linked-devices", "laptop", "Linked devices")}</Show>
     </SidebarGroup>
     <Show when={!capabilities.multiUser}>
       <SidebarGroup label="Configuration">
@@ -77,7 +78,7 @@ export function SettingsSidebar(props: SectionSidebarProps) {
     </Show>
     <Show when={administration().length > 0}>
       <SidebarGroup label="Administration"
-        aside={!capabilities.multiUser && gateways.names().length === 1 ? <><i class="fa-solid fa-server" aria-hidden="true" />{gateway()}</> : undefined}
+        aside={!capabilities.multiUser && gateways.names().length === 1 ? <><Icon name="server" aria-hidden="true" />{gateway()}</> : undefined}
         intro={!capabilities.multiUser && gateways.names().length > 1
           ? <GatewayPicker value={gateway()} options={options()} members={gateways.members()} onChange={choose} />
           : undefined}>

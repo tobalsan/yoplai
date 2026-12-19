@@ -1,3 +1,4 @@
+import { Icon } from "../ui/Icon";
 import { createEffect, createMemo, createSignal, on, onCleanup, Show } from "solid-js";
 import { ExtensionViewError, prepareExtensionView, releaseExtensionView } from "../../api/extension-views";
 import { Button } from "../ui/Button";
@@ -69,12 +70,12 @@ export function RemoteExtensionFrameView(props: Props) {
   return (
     <section class="frame-view" classList={{ "frame-view-panel": panel() }}>
       <header class="frame-view-header">
-        <i class="fa-solid fa-window-maximize" aria-hidden="true" />
+        <Icon name="app-window" aria-hidden="true" />
         <strong>{props.target.title}</strong>
-        <Button variant="ghost" icon="fa-solid fa-rotate-right" aria-label="Reload" title="Reload"
+        <Button variant="ghost" icon="rotate-cw" aria-label="Reload" title="Reload"
           disabled={!pageUrl() && !error()} onClick={() => setAttempt((n) => n + 1)}>{null}</Button>
         <Show when={toggle()}>
-          <Button variant="ghost" icon={panel() ? "fa-solid fa-down-left-and-up-right-to-center" : "fa-solid fa-up-right-and-down-left-from-center"}
+          <Button variant="ghost" icon={panel() ? "minimize-2" : "maximize-2"}
             aria-label={toggleLabel()} title={toggleLabel()} onClick={() => toggle()?.()}>{null}</Button>
         </Show>
       </header>

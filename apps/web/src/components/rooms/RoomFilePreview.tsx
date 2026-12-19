@@ -1,3 +1,4 @@
+import { Icon } from "../ui/Icon";
 import { createSignal, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { Portal } from "solid-js/web";
 import DOMPurify from "dompurify";
@@ -99,7 +100,7 @@ async function load(room: RoomRef, file: ChatProjectFile, kind: Exclude<RoomFile
 function Pane(props: { file: ChatProjectFile; note?: string }) {
   const size = () => formatFileSize(props.file.size);
   return <div class="room-file-pane">
-    <i class={"fa-solid room-file-pane-icon " + (fileIcons[fileExtension(props.file)] ?? "fa-file")} aria-hidden="true" />
+    <Icon name={fileIcons[fileExtension(props.file)] ?? "file"} class="room-file-pane-icon" aria-hidden="true" />
     <h2>{props.file.name}</h2>
     <Show when={props.note}><p>{props.note}</p></Show>
     <dl>

@@ -27,7 +27,8 @@
   transition: stroke-dasharray 300ms cubic-bezier(.2, .7, .2, 1);
 }
 
-.quota-ring-logo { position: relative; width: 15px; height: 15px; fill: currentColor; }
+.quota-ring-logo { position: relative; width: 15px; height: 15px; }
+.quota-ring-logo:not(.lucide) { fill: currentColor; }
 .quota-ring--double .quota-ring-logo { width: 12px; height: 12px; }
 .nav-rail-button.quota-ring[data-state="exhausted"] { color: var(--quota-crit); }
 .quota-ring:is([data-state="stale"], [data-state="error"]) .quota-ring-logo { opacity: .55; }
@@ -48,7 +49,6 @@
   background: var(--bg-base);
   box-shadow: 0 0 0 1.5px var(--quota-stale);
   color: var(--text-secondary);
-  font-size: 8px;
 }
 .quota-ring:is(:hover, [aria-expanded="true"]) .quota-ring-err { background: var(--bg-raised); }
 

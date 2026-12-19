@@ -17,7 +17,7 @@
 .room-panel-section-head .room-panel-count { font-size: 12px; color: var(--text-tertiary); font-weight: 500; }
 .room-panel-section-head .room-panel-right { margin-left: auto; display: flex; gap: 2px; align-items: center; }
 .room-panel-section-head .room-panel-ro { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; color: var(--text-tertiary); }
-.room-panel-section-head .room-panel-ro i { font-size: 10px; }
+.room-panel-section-head .room-panel-ro .lucide { width: 10px; height: 10px; }
 .room-panel-lead { margin: -4px 0 8px; font-size: 12px; color: var(--text-tertiary); }
 .room-panel-empty { margin: 0; font-size: 13px; color: var(--text-tertiary); }
 .room-panel-error { margin: 6px 0 0; font-size: 12.5px; color: var(--danger); }
@@ -25,7 +25,7 @@
 .room-panel-link { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--text-secondary); cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 500; }
 .room-panel-link:hover:not(:disabled) { background: var(--bg-raised); color: var(--text-primary); }
 .room-panel-link:disabled { opacity: .5; cursor: default; }
-.room-panel-link i { font-size: 11px; }
+.room-panel-link .lucide { width: 11px; height: 11px; }
 .room-panel-empty + .room-panel-link, .room-panel-section > .room-panel-link { margin: 6px 0 0 -8px; }
 .room-panel-section-head .room-panel-link { margin: 0 -4px 0 0; }
 .room-panel-danger, .room-panel-danger:hover:not(:disabled) { color: var(--danger); }
@@ -47,9 +47,9 @@
 .room-panel-row:hover .room-panel-rm, .room-panel-row:focus-within .room-panel-rm { display: grid; }
 .room-panel-access { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; margin-right: -4px; border: 0; border-radius: 6px; background: transparent; color: var(--text-secondary); font: inherit; font-size: 12px; cursor: pointer; }
 .room-panel-access:hover:not(:disabled) { background: var(--bg-raised); color: var(--text-primary); }
-.room-panel-access i { font-size: 9px; }
+.room-panel-access .lucide { width: 9px; height: 9px; }
 .room-panel-general { display: flex; align-items: center; gap: 10px; margin: 6px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--bg-base); font-size: 12.5px; color: var(--text-secondary); }
-.room-panel-general i { width: 14px; text-align: center; color: var(--text-tertiary); }
+.room-panel-general .lucide { width: 14px; text-align: center; color: var(--ink-faint, var(--text-tertiary)); }
 
 .room-panel-file .room-panel-fi { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 6px; background: var(--bg-base); color: var(--text-secondary); font-size: 13px; }
 .room-panel-file .room-panel-nm { font-weight: 500; font-size: 13px; text-decoration: none; }

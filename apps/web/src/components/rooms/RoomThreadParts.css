@@ -50,7 +50,7 @@
   transition: opacity 120ms;
 }
 
-.room-thread-link-go i { font-size: 10px; }
+.room-thread-link-go .lucide { width: 10px; height: 10px; }
 
 .room-thread-link:hover,
 .room-thread-link:focus-visible {

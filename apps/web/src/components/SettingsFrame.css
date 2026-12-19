@@ -29,7 +29,7 @@
   font-weight: 500;
 }
 
-.settings-scope i { font-size: 12px; }
+.settings-scope .lucide { width: 12px; height: 12px; }
 
 .settings-back { display: none; }
 

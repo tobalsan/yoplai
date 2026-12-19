@@ -1,11 +1,12 @@
+import { Icon } from "../ui/Icon";
 import { batch, createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import type { AgentMemory } from "@mage/shared/types";
 import { formatTimestamp } from "../../lib/format";
 
 const groups = [
-  { kind: "open", title: "Open loops", icon: "" },
-  { kind: "decision", title: "Decisions", icon: "fa-solid fa-check" },
-  { kind: "digest", title: "Summaries", icon: "fa-solid fa-align-left" },
+  { kind: "open", title: "Open loops", icon: undefined },
+  { kind: "decision", title: "Decisions", icon: "check" },
+  { kind: "digest", title: "Summaries", icon: "text-align-start" },
 ] as const;
 const openGroup = groups.slice(0, 1);
 const shortDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
@@ -186,7 +187,7 @@ export function MemoryPanel(props: {
                     </Show>
                     <button type="button" class="memory-topic-toggle" aria-expanded={expanded() === key}
                       onClick={() => setExpanded(expanded() === key ? undefined : key)}>
-                      <Show when={group.icon}><i class={group.icon} aria-hidden="true" /></Show>
+                      <Show when={group.icon}>{(name) => <Icon name={name()} aria-hidden="true" />}</Show>
                       <span title={topic().title}>{topic().title}</span>
                       <Show when={!showConfirm() && topic().updatedAt !== null}><time>{shortDate.format(topic().updatedAt!)}</time></Show>
                     </button>
@@ -217,7 +218,7 @@ export function MemoryPanel(props: {
                         }</For>
                         <Show when={topic().threadId}>{(threadId) =>
                           <button type="button" aria-label={`Open thread for ${topic().title}`} onClick={() => props.openThread(threadId())}>
-                            <i class="fa-solid fa-code-branch" aria-hidden="true" /> Open thread
+                            <Icon name="git-branch" aria-hidden="true" /> Open thread
                           </button>
                         }</Show>
                       </div>

@@ -38,7 +38,7 @@
   font-size: 14px;
 }
 
-.subagents-section-head .ui-button i { color: var(--text-secondary); font-size: 13px; }
+.subagents-section-head .ui-button .lucide { color: var(--ink-muted, var(--text-secondary)); width: 13px; height: 13px; }
 .subagents-section-head .ui-button:hover { border-color: var(--text-tertiary); background: var(--bg-raised); }
 .subagents-footer { margin: 28px 0 0; color: var(--text-tertiary); font-size: 13px; }
 .subagents-off { color: var(--text-secondary); }
@@ -62,7 +62,7 @@
   color: var(--text-primary);
   font-size: 13.5px;
 }
-.subagents-warning i { margin-top: 3px; color: var(--tone-warning, #b7791f); }
+.subagents-warning .lucide { margin-top: 3px; color: var(--warning, var(--quota-warn)); }
 
 .subagents-switch { display: flex; align-items: center; gap: 6px; flex: none; margin-top: -10px; }
 .subagents-switch .account-settings-switch[aria-disabled="true"] { cursor: progress; }
@@ -212,8 +212,8 @@
   border-radius: 7px;
   font-size: 14px;
 }
-.subagents-profile-actions .action-menu button i { font-size: 13px; }
-.subagents-profile-actions .action-menu button:not(.action-menu-danger-item) i { color: var(--text-secondary); }
+.subagents-profile-actions .action-menu button .lucide { width: 13px; height: 13px; }
+.subagents-profile-actions .action-menu button:not(.action-menu-danger-item) .lucide { color: var(--ink-muted, var(--text-secondary)); }
 
 .subagent-profile-dialog .search-picker { gap: 6px; }
 .subagent-profile-dialog .model-picker-panel { height: 316px; }

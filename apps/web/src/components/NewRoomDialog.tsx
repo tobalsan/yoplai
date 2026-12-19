@@ -1,3 +1,4 @@
+import { Icon } from "./ui/Icon";
 import { createMemo, createResource, createSignal, createUniqueId, For, Show } from "solid-js";
 import { fetchGatewayCapabilities, fetchGatewayList } from "../api/gateway";
 import { createRoom, roomAgentLabel, type RoomRef } from "../api/rooms";
@@ -60,8 +61,8 @@ export function NewRoomDialog(props: {
     return names.length <= 2 ? names.join(" and ") : `${names[0]}, ${names[1]} and ${names.length - 2} more`;
   };
   const places = () => [
-    { value: "", icon: "fa-laptop", title: "This Mac", note: "Only you" },
-    ...(gateways()?.names ?? []).map((value) => ({ value, icon: "fa-server", title: value, note: gateways()?.modes.get(value) === true ? "You can share it" : undefined })),
+    { value: "", icon: "laptop" as const, title: "This Mac", note: "Only you" },
+    ...(gateways()?.names ?? []).map((value) => ({ value, icon: "server" as const, title: value, note: gateways()?.modes.get(value) === true ? "You can share it" : undefined })),
   ];
   function choose(value: string) {
     setSelectedGateway(value);
@@ -116,7 +117,7 @@ export function NewRoomDialog(props: {
             <For each={places()}>{(place) => <button type="button" role="radio" class="nr-wo"
               aria-checked={gateway() === place.value} tabIndex={gateway() === place.value || (gateway() === undefined && place.value === "") ? 0 : -1}
               onClick={() => choose(place.value)}>
-              <i class={`fa-solid ${place.icon}`} aria-hidden="true" />
+              <Icon name={place.icon} aria-hidden="true" />
               <span><b>{place.title}</b><Show when={place.note}><span>{place.note}</span></Show></span>
             </button>}</For>
           </div>
@@ -126,7 +127,7 @@ export function NewRoomDialog(props: {
       <Show when={gateway() !== undefined}>
         <div class="nr-field">
           <span class="nr-lbl">Agents</span>
-          <label class="nr-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true" />
+          <label class="nr-search"><Icon name="search" aria-hidden="true" />
             <input type="search" aria-label="Search agents" placeholder="Search agents" value={query()} onInput={(event) => setQuery(event.currentTarget.value)} />
           </label>
           <div class="nr-picks" classList={{ scrolling: picksReveal.scrolling() }} onScroll={picksReveal.onScroll}>
@@ -136,7 +137,7 @@ export function NewRoomDialog(props: {
                 onClick={() => setSelectedAgents((ids) => checked() ? ids.filter((entry) => entry !== agent.id) : [...ids, agent.id])}>
                 <RoomAgentAvatar agent={agent} size={28} />
                 <span class="nr-copy"><span class="nr-nm">{roomAgentLabel(agent)}</span><Show when={agent.role}><span class="nr-desc">{agent.role}</span></Show></span>
-                <span class="nr-cb" aria-hidden="true"><i class="fa-solid fa-check" /></span>
+                <span class="nr-cb" aria-hidden="true"><Icon name="check" /></span>
               </button>;
             }}</For>
           </div>

@@ -135,12 +135,12 @@ a.dashboard-page-title:focus-visible { outline: 2px solid var(--focus-ring); out
 }
 
 .dashboard-page-gateway { display: inline-block; max-width: 100%; }
-.dashboard-page-gateway i,
+.dashboard-page-gateway .lucide,
 .dashboard-page-pin {
-  color: var(--text-tertiary);
-  font-size: 10px;
+  color: var(--ink-faint, var(--text-tertiary));
+  width: 10px; height: 10px;
 }
-.dashboard-page-gateway i { margin-inline-end: 4px; }
+.dashboard-page-gateway .lucide { margin-inline-end: 4px; }
 .dashboard-page-pin { margin-inline-start: 4px; transform: rotate(30deg); }
 
 .dashboard-page-badge {
@@ -158,7 +158,7 @@ a.dashboard-page-title:focus-visible { outline: 2px solid var(--focus-ring); out
   white-space: nowrap;
 }
 
-.dashboard-page-badge i { font-size: 10px; }
+.dashboard-page-badge .lucide { width: 10px; height: 10px; }
 .dashboard-page-badge-shared {
   border-color: color-mix(in srgb, var(--primary) 35%, transparent);
   background: color-mix(in srgb, var(--primary) 12%, transparent);
@@ -185,7 +185,7 @@ a.dashboard-page-title:focus-visible { outline: 2px solid var(--focus-ring); out
   cursor: pointer;
 }
 
-.dashboard-page-action i { font-size: 12px; }
+.dashboard-page-action .lucide { width: 12px; height: 12px; }
 .dashboard-page-action:hover { background: var(--bg-raised); color: var(--text-primary); }
 .dashboard-page-action:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 
@@ -235,14 +235,14 @@ a.dashboard-page-title:focus-visible { outline: 2px solid var(--focus-ring); out
   cursor: pointer;
 }
 
-.dashboard-row-menu button i { width: 16px; text-align: center; color: var(--text-tertiary); }
+.dashboard-row-menu button .lucide { width: 16px; text-align: center; color: var(--ink-faint, var(--text-tertiary)); }
 .dashboard-row-menu button:disabled { opacity: .5; cursor: default; }
 .dashboard-row-menu button:not(:disabled):hover,
 .dashboard-row-menu button:focus-visible { background: var(--bg-raised); }
 .dashboard-row-menu button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .dashboard-row-menu hr { margin: 4px; border: 0; border-top: 1px solid var(--border-default); }
 .dashboard-row-menu .dashboard-row-menu-delete,
-.dashboard-row-menu .dashboard-row-menu-delete i { color: var(--color-danger, #dc2626); }
+.dashboard-row-menu .dashboard-row-menu-delete .lucide { color: var(--danger); }
 
 @media (max-width: 768px) {
   .dashboard-row-menu button { min-height: 44px; font-size: 16px; }

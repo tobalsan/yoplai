@@ -28,13 +28,13 @@
   margin-top: 8px;
 }
 
-.permission-lock i,
-.permission-error i {
+.permission-lock .lucide,
+.permission-error .lucide {
   margin-top: 3px;
 }
 
-.permission-lock i {
-  font-size: 11px;
+.permission-lock .lucide {
+  width: 11px; height: 11px;
 }
 
 .permission-lock code {
@@ -82,12 +82,12 @@
   cursor: progress;
 }
 
-.permission-options button:has(.fa-spin) {
+.permission-options button:has(.icon-spinning) {
   /* Use the existing horizontal padding for the icon and gap. */
   padding-inline: 5.5px;
 }
 
-.permission-options .fa-spin {
+.permission-options .icon-spinning {
   width: 11px;
   font-size: 11px;
   color: var(--text-secondary);
@@ -132,10 +132,10 @@
   line-height: 1.5;
 }
 
-.cli-access-risks i {
+.cli-access-risks .lucide {
   margin-top: 4px;
-  color: var(--text-tertiary);
-  font-size: 13px;
+  color: var(--ink-faint, var(--text-tertiary));
+  width: 13px; height: 13px;
   text-align: center;
 }
 
@@ -168,7 +168,7 @@
     overflow-wrap: anywhere;
   }
 
-  .permission-options button:has(.fa-spin) {
+  .permission-options button:has(.icon-spinning) {
     padding-inline: 0;
     gap: 3px;
   }
