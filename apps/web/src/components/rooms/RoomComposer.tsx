@@ -1,3 +1,4 @@
+import { Icon } from "../ui/Icon";
 import { createEffect, createMemo, createSignal, createUniqueId, For, Index, onCleanup, Show } from "solid-js";
 import { roomMentionId, roomMentions, roomMentionTokens } from "@mage/shared/room-mentions";
 import { roomAgentMention } from "../../api/rooms";
@@ -234,7 +235,7 @@ export function RoomComposer(props: {
         </Show>
         <button type="button" class="room-comp-icon attach-btn" aria-label="Attach files" onClick={() => fileInput.click()}
           classList={{ "drop-target": props.drop?.activeDropZone() === "attach" }} disabled={sending()}>
-          <i class="fa-solid fa-paperclip" aria-hidden="true" />
+          <Icon name="paperclip" aria-hidden="true" />
         </button>
         <div class="room-comp-field" ref={field} classList={{ "room-comp-painted": paintingMentions() }}>
           <Show when={draft().mentions.length > 0}>
@@ -266,7 +267,7 @@ export function RoomComposer(props: {
             onKeyDown={keydown} />
         </div>
         <button type="submit" class="room-comp-icon" aria-label="Send" disabled={sending() || (!message().trim() && !attachments.pendingFiles().length)}>
-          <i class={sending() ? "fa-solid fa-spinner fa-spin" : "fa-solid fa-arrow-right"} aria-hidden="true" />
+          <Icon name={sending() ? "loader" : "arrow-right"} aria-hidden="true" />
         </button>
       </div>
       <Show when={props.agents.length}>

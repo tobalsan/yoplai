@@ -1,3 +1,5 @@
+import { Icon } from "../components/ui/Icon";
+import { TeamIcon } from "../components/TeamIcon";
 import { A } from "@solidjs/router";
 import { For, Show, createMemo, createResource, createSignal } from "solid-js";
 import { fetchAgents } from "../api/agents";
@@ -52,7 +54,7 @@ function GatewayTeams(props: { gateway: AccountTeamGateway; agents: Map<string, 
   return (
     <section aria-label={gateway.label}>
       <header class="account-teams-gateway">
-        <h2><i class="fa-solid fa-server" aria-hidden="true" />{gateway.label}</h2>
+        <h2><Icon name="server" aria-hidden="true" />{gateway.label}</h2>
         <Show when={isSuperadmin()}><A class="team-button" href="/settings/admin/teams">Manage in Admin</A></Show>
       </header>
       <Show when={gateway.loading() && !gateway.teams()}><p role="status">Loading teams…</p></Show>
@@ -77,7 +79,7 @@ function TeamCard(props: { team: MyTeam; callerId?: string; agents: Map<string, 
   return (
     <article class="account-team">
       <header class="account-team-head">
-        <span class="account-team-icon" style={{ background: props.team.color }}><i class={props.team.icon} aria-hidden="true" /></span>
+        <span class="account-team-icon" style={{ background: props.team.color }}><TeamIcon value={props.team.icon} /></span>
         <div class="account-team-title">
           <h3>{props.team.name}</h3>
           <Show when={props.team.description}><p>{props.team.description}</p></Show>

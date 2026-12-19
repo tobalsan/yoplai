@@ -1,3 +1,4 @@
+import { Icon } from "../components/ui/Icon";
 import { configuredPlatformName } from "../lib/capabilities";
 import { For, Show, createMemo, createSignal, createUniqueId, type JSX } from "solid-js";
 import type { ModelSource } from "@mage/shared/types";
@@ -190,7 +191,7 @@ export function ModelPicker(props: {
         </Show>}</For>
       </div>
       <Show when={props.access}><button type="button" class="model-picker-add" title="Add model access" aria-label="Add model access" onClick={() => { close(); props.access?.open(); }}>
-        <i class="fa-solid fa-plus" aria-hidden="true" />
+        <Icon name="plus" aria-hidden="true" />
       </button></Show>
     </div>
     <div class="model-picker-pane" id={`${id}-models`} role={tab() ? "tabpanel" : undefined} aria-labelledby={tab() ? `${id}-${tab()}` : undefined}>

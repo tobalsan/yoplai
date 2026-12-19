@@ -1,3 +1,4 @@
+import { Icon } from "./ui/Icon";
 import {
   Accessor,
   For,
@@ -359,7 +360,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
               }
             }}
           >
-            <i class="fa-solid fa-thumbtack" aria-hidden="true" />
+            <Icon name="pin" aria-hidden="true" />
             {session.pinned == null ? "Pin" : "Unpin"}
           </button>
           <button type="button" class="session-action" onClick={() => {
@@ -367,7 +368,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
             setMoveChatError("");
             setMovingSession(session);
           }}>
-            <i class="fa-solid fa-folder" aria-hidden="true" />
+            <Icon name="folder" aria-hidden="true" />
             Move to project…
           </button>
           <Show when={session.projectId}>
@@ -376,7 +377,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
               try { await moveChatToProject(session.agentId, session.sessionId, null); await refreshSessions(); window.dispatchEvent(new Event("chat-projects-changed")); setSessionError(""); }
               catch { setSessionError("Unable to remove chat from project. Try again."); }
             }}>
-              <i class="fa-solid fa-folder-minus" aria-hidden="true" />
+              <Icon name="folder-minus" aria-hidden="true" />
               Remove from project
             </button>
           </Show>
@@ -391,7 +392,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
               setRenamingSession(session);
             }}
           >
-            <i class="fa-solid fa-pen" aria-hidden="true" />
+            <Icon name="pen" aria-hidden="true" />
             Rename
           </button>
           <Show when={!session.isMain}>
@@ -415,7 +416,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
                 }
               }}
             >
-              <i class="fa-solid fa-box-archive" aria-hidden="true" />
+              <Icon name="archive" aria-hidden="true" />
               Archive
             </button>
           </Show>
@@ -429,7 +430,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
               setDeletingSession(session);
             }}
           >
-            <i class="fa-solid fa-trash" aria-hidden="true" />
+            <Icon name="trash" aria-hidden="true" />
             Delete
           </button>
         </SidebarMenu>
@@ -473,7 +474,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
                     aria-label="New project"
                     onClick={() => setShowCreateProject(true)}
                   >
-                    <i class="fa-solid fa-plus" aria-hidden="true" />
+                    <Icon name="plus" aria-hidden="true" />
                   </button>
                 </div>
                 <For each={projects()}>{(project) => {
@@ -486,7 +487,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
                           setCollapsedProjects(next);
                           localStorage.setItem("mage:collapsed-chat-projects", JSON.stringify(next));
                         }}>
-                        <i class="fa-solid fa-folder project-icon" aria-hidden="true" />
+                        <Icon name="folder" class="project-icon" aria-hidden="true" />
                         <Show when={collapsedProjects().includes(project.id) && sessions().some((session) => session.projectId === project.id && isChatUnread(session))}>
                           <span class="session-unread-dot" role="img" aria-label="Unread messages" />
                         </Show>
@@ -743,7 +744,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
                     }
                   }}
                 >
-                  <i class="fa-solid fa-folder" aria-hidden="true" />
+                  <Icon name="folder" aria-hidden="true" />
                   <span>{project.name}</span>
                 </button>
               )}</For>
@@ -797,7 +798,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
           border: none;
           border-radius: 8px;
           background: transparent;
-          color: var(--text-primary);
+          color: var(--ink);
           font: inherit;
           font-size: 12px;
           text-align: left;
@@ -810,13 +811,13 @@ export function AgentSidebar(props: AgentSidebarProps) {
           background: var(--selected);
         }
         .chat-project-header:focus-visible {
-          outline: 2px solid var(--text-secondary);
+          outline: 2px solid var(--ink-muted);
           outline-offset: -2px;
         }
         .project-icon {
           flex-shrink: 0;
           font-size: 11px;
-          color: var(--text-tertiary);
+          color: var(--ink-faint);
         }
         .project-name {
           min-width: 0;
@@ -837,7 +838,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
           border: none;
           border-radius: 8px;
           background: transparent;
-          color: var(--text-primary);
+          color: var(--ink);
           font-size: 13px;
           font-family: inherit;
           text-align: left;
@@ -845,24 +846,24 @@ export function AgentSidebar(props: AgentSidebarProps) {
           transition: background 150ms;
         }
         .project-move-row:hover {
-          background: var(--bg-raised);
+          background: var(--hover);
         }
-        .project-move-row i {
-          color: var(--text-tertiary);
-          font-size: 12px;
+        .project-move-row .lucide {
+          color: var(--ink-faint);
+          width: 12px; height: 12px;
         }
         .project-move-row--remove {
           margin-top: 8px;
           padding-top: 12px;
-          border-top: 1px solid var(--border-subtle);
-          color: var(--tone-error, #dc2626);
+          border-top: 1px solid var(--line);
+          color: var(--danger);
         }
         .project-move-empty {
           margin: 0 0 12px;
           padding: 12px;
           text-align: center;
           font-size: 13px;
-          color: var(--text-secondary);
+          color: var(--ink-muted);
         }
         .agent-sidebar {
           width: var(--agent-sidebar-width, 280px);
@@ -905,7 +906,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
           justify-content: space-between;
           font-size: 11px;
           font-weight: 700;
-          color: var(--text-tertiary);
+          color: var(--ink-faint);
           text-transform: uppercase;
           letter-spacing: 0.08em;
         }
@@ -914,7 +915,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
         .session-action {
           border: none;
           background: transparent;
-          color: var(--text-secondary);
+          color: var(--ink-muted);
           cursor: pointer;
         }
 
@@ -925,9 +926,9 @@ export function AgentSidebar(props: AgentSidebarProps) {
           width: 28px;
           height: 28px;
           padding: 0;
-          border: 1px solid var(--border-default);
+          border: 1px solid var(--line-control);
           border-radius: 6px;
-          background: var(--bg-surface);
+          background: var(--surface);
           font-size: 12px;
           line-height: 1;
         }
@@ -935,14 +936,14 @@ export function AgentSidebar(props: AgentSidebarProps) {
         .new-project-btn:hover,
         .session-actions summary:hover,
         .session-action:hover {
-          background: var(--bg-raised);
-          color: var(--text-primary);
+          background: var(--hover);
+          color: var(--ink);
         }
 
         .new-project-btn:focus-visible,
         .session-actions summary:focus-visible,
         .session-action:focus-visible {
-          outline: 2px solid var(--text-secondary);
+          outline: 2px solid var(--ink-muted);
           outline-offset: -2px;
         }
 
@@ -972,17 +973,17 @@ export function AgentSidebar(props: AgentSidebarProps) {
         }
 
         .sessions-list.scrolling {
-          scrollbar-color: var(--border-default) transparent;
+          scrollbar-color: var(--line-control) transparent;
         }
 
         .sessions-list.scrolling::-webkit-scrollbar-thumb {
-          background: var(--border-default);
+          background: var(--line-control);
         }
 
         .sessions-group-label {
           margin: 6px 0 4px;
           font-size: 11px;
-          color: var(--text-tertiary);
+          color: var(--ink-faint);
         }
 
         .session-row-wrap {
@@ -1000,7 +1001,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
           border: none;
           border-radius: 8px;
           background: transparent;
-          color: var(--text-primary);
+          color: var(--ink);
           text-align: left;
           cursor: pointer;
         }
@@ -1077,11 +1078,11 @@ export function AgentSidebar(props: AgentSidebarProps) {
           flex-wrap: wrap;
           gap: 6px;
           padding: 10px 12px;
-          border: 1px solid var(--border-default);
+          border: 1px solid var(--line-control);
           border-radius: 8px;
-          background: var(--bg-surface);
-          box-shadow: 0 4px 12px var(--shadow-md);
-          color: var(--text-secondary);
+          background: var(--surface);
+          box-shadow: 0 4px 12px color-mix(in srgb, var(--scrim) 50%, transparent);
+          color: var(--ink-muted);
           font-size: 11px;
           pointer-events: none;
         }
@@ -1093,7 +1094,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
         }
 
         .session-tooltip strong {
-          color: var(--text-primary);
+          color: var(--ink);
           font-size: 12px;
         }
 
@@ -1114,7 +1115,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
           gap: 2px;
           opacity: 0;
           pointer-events: none;
-          background: linear-gradient(to right, transparent, var(--bg-raised) 40%);
+          background: linear-gradient(to right, transparent, var(--hover) 40%);
           border-radius: 0 8px 8px 0;
         }
 
@@ -1170,10 +1171,10 @@ export function AgentSidebar(props: AgentSidebarProps) {
           display: flex;
           flex-direction: column;
           padding: 4px;
-          border: 1px solid var(--border-default);
+          border: 1px solid var(--line-control);
           border-radius: 8px;
-          background: var(--bg-surface);
-          box-shadow: 0 4px 12px var(--shadow-md);
+          background: var(--surface);
+          box-shadow: 0 4px 12px color-mix(in srgb, var(--scrim) 50%, transparent);
         }
 
         .session-action {
@@ -1187,25 +1188,25 @@ export function AgentSidebar(props: AgentSidebarProps) {
           font-size: 12px;
         }
 
-        .session-action i {
+        .session-action .lucide {
           width: 16px;
           text-align: center;
         }
 
         .session-action.danger {
-          color: #ef4444;
+          color: var(--danger);
         }
 
         .session-menu-separator {
           margin: 4px 0;
           border: none;
-          border-top: 1px solid var(--border-default);
+          border-top: 1px solid var(--line-control);
         }
 
         .sidebar-footer {
           --sidebar-footer-inset: 10px;
           padding: 8px var(--sidebar-footer-inset) var(--sidebar-footer-inset);
-          border-top: 1px solid var(--border-default);
+          border-top: 1px solid var(--line-control);
         }
 
         .sidebar-connect-tools {
@@ -1220,7 +1221,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
           padding: 0;
           border: none;
           background: none;
-          color: var(--text-muted, var(--text-secondary));
+          color: var(--ink-faint);
           opacity: 0.6;
           font-size: 11px;
           cursor: pointer;

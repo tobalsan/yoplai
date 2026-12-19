@@ -1,3 +1,4 @@
+import { Icon } from "../components/ui/Icon";
 import { Show, createMemo, createSignal } from "solid-js";
 import { signOut, useSession } from "./client";
 import { UserAvatar } from "../components/UserAvatar";
@@ -37,7 +38,7 @@ export default function SidebarAccountPanel(props: SidebarAccountPanelProps) {
           detail={currentUser().email}
           logout={
             <button type="button" class="account-menu-item" role="menuitem" onClick={() => void handleSignOut()} disabled={isSigningOut()}>
-              <i class="fa-solid fa-right-from-bracket" aria-hidden="true" />
+              <Icon name="log-out" aria-hidden="true" />
               {isSigningOut() ? "Signing out…" : "Sign out"}
             </button>
           }

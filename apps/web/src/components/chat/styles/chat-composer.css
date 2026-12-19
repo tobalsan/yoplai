@@ -72,7 +72,7 @@
           text-overflow: ellipsis;
           white-space: nowrap;
           font-size: 12px;
-          color: var(--text-secondary);
+          color: var(--ink-muted);
         }
 
         .attachment-remove {
@@ -81,14 +81,14 @@
           border: none;
           border-radius: 4px;
           background: transparent;
-          color: var(--text-muted);
+          color: var(--ink-faint);
           cursor: pointer;
           line-height: 1;
         }
 
         .attachment-remove:hover:not(:disabled) {
-          background: color-mix(in srgb, var(--text-primary) 6%, transparent);
-          color: var(--text-primary);
+          background: color-mix(in srgb, var(--ink) 6%, transparent);
+          color: var(--ink);
         }
 
         .annotation-notes {
@@ -133,7 +133,7 @@
           overflow: hidden;
           text-overflow: ellipsis;
           white-space: nowrap;
-          color: var(--text-muted);
+          color: var(--ink-faint);
         }
 
         .annotation-chip-target {
@@ -143,7 +143,7 @@
           text-overflow: ellipsis;
           white-space: nowrap;
           font-weight: 500;
-          color: var(--text-primary);
+          color: var(--ink);
         }
 
         .annotation-chip-note {
@@ -151,7 +151,7 @@
           overflow: hidden;
           text-overflow: ellipsis;
           white-space: nowrap;
-          color: var(--text-muted);
+          color: var(--ink-faint);
         }
 
         .annotation-chip-remove {
@@ -161,14 +161,14 @@
           border: none;
           border-radius: 4px;
           background: transparent;
-          color: var(--text-muted);
+          color: var(--ink-faint);
           cursor: pointer;
           font-size: 11px;
         }
 
         .annotation-chip-remove:hover {
-          background: color-mix(in srgb, var(--text-primary) 6%, transparent);
-          color: var(--text-primary);
+          background: color-mix(in srgb, var(--ink) 6%, transparent);
+          color: var(--ink);
         }
 
         .annotation-chip-remove:focus-visible {
@@ -178,14 +178,14 @@
 
         .uploading-label,
         .upload-error {
-          color: var(--text-muted);
+          color: var(--ink-faint);
           font-size: 12px;
         }
 
         .upload-error {
           width: 100%;
           padding: 0 0 8px;
-          color: var(--error);
+          color: var(--danger);
         }
 
         .pill-btn {
@@ -194,7 +194,7 @@
           border-radius: 50%;
           border: 1px solid transparent;
           background: transparent;
-          color: var(--text-secondary);
+          color: var(--ink-muted);
           cursor: pointer;
           flex-shrink: 0;
           display: flex;
@@ -203,11 +203,9 @@
           transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.18s ease, box-shadow 0.18s ease;
         }
 
-        .pill-btn svg { width: 18px; height: 18px; }
-
         .pill-btn:hover:not(:disabled) {
-          background: color-mix(in srgb, var(--text-primary) 7%, transparent);
-          color: var(--text-primary);
+          background: color-mix(in srgb, var(--ink) 7%, transparent);
+          color: var(--ink);
         }
 
         .attach-btn.drop-target {
@@ -231,7 +229,7 @@
           background: var(--surface-1);
           border: 1px solid color-mix(in srgb, var(--surface-2) 82%, transparent);
           border-radius: 24px;
-          box-shadow: 0 12px 38px color-mix(in srgb, #000 8%, transparent);
+          box-shadow: 0 12px 38px color-mix(in srgb, var(--scrim) 50%, transparent);
           transition: border-color 0.2s ease, box-shadow 0.2s ease;
         }
 
@@ -261,7 +259,7 @@
           border-color: color-mix(in srgb, var(--primary) 44%, var(--surface-2));
           box-shadow:
             0 0 0 3px var(--primary-glow),
-            0 14px 42px color-mix(in srgb, #000 10%, transparent);
+            0 14px 42px color-mix(in srgb, var(--scrim) 25%, transparent);
         }
 
         .input {
@@ -270,7 +268,7 @@
           padding: 8px 6px;
           background: transparent;
           border: none;
-          color: var(--text-primary);
+          color: var(--ink);
           font-size: 15px;
           line-height: 18px;
           resize: none;
@@ -280,7 +278,7 @@
         }
 
         .input::placeholder {
-          color: var(--text-muted);
+          color: var(--ink-faint);
         }
 
         .input:disabled {
@@ -294,7 +292,7 @@
         }
 
         .send-btn {
-          color: var(--text-muted);
+          color: var(--ink-faint);
         }
 
         .send-btn:not(:disabled) {
@@ -315,32 +313,47 @@
         }
 
         .send-btn:disabled {
+          background: var(--field);
           cursor: not-allowed;
         }
 
         .send-icon {
+          width: 17px;
+          height: 17px;
+          stroke-width: 2.25;
           transition: transform 0.2s ease;
         }
 
         .send-btn:not(:disabled):hover .send-icon {
-          transform: translateX(2px);
+          transform: translateY(-2px);
         }
 
         .stop-btn {
-          background: var(--primary);
-          border-color: var(--primary);
+          width: auto;
+          height: 32px;
+          gap: 7px;
+          padding: 0 14px 0 12px;
+          border-radius: var(--r-full);
+          background: var(--ink);
           color: var(--on-ink);
-          box-shadow: 0 10px 24px var(--primary-glow);
+          font-family: inherit;
+          font-size: 13px;
+          font-weight: 600;
+          line-height: 18px;
+        }
+
+        .stop-btn svg {
+          width: 10px;
+          height: 10px;
         }
 
         .stop-btn:hover:not(:disabled) {
-          background: color-mix(in srgb, var(--primary) 85%, var(--surface));
+          background: color-mix(in srgb, var(--ink) 86%, var(--on-ink));
+          color: var(--on-ink);
         }
 
         .stop-btn.stopping {
-          background: var(--accent);
-          border-color: var(--accent);
-          color: var(--on-accent);
+          opacity: 0.65;
           cursor: not-allowed;
         }
 
@@ -356,20 +369,20 @@
           border: 0;
           border-radius: 50%;
           background: transparent;
-          color: var(--text-muted);
+          color: var(--ink-faint);
           cursor: pointer;
         }
 
-        .context-ring:hover { background: var(--bg-raised); }
+        .context-ring:hover { background: var(--hover); }
         .context-ring:focus-visible { outline: 2px solid var(--focus-ring); }
-        .context-ring.warning { color: var(--tone-warning, #b7791f); }
-        .context-ring.danger { color: var(--error); }
-        .context-ring-track { stroke: var(--border-default); }
+        .context-ring.warning { color: var(--quota-warn); }
+        .context-ring.danger { color: var(--danger); }
+        .context-ring-track { stroke: var(--line-control); }
         .context-ring-fill { stroke: currentColor; transform: rotate(-90deg); transform-origin: center; }
 
         .context-ring-percent {
           position: absolute;
-          color: var(--text-secondary);
+          color: var(--ink-muted);
           font-size: 0.56rem;
           font-weight: 600;
           font-variant-numeric: tabular-nums;
@@ -383,10 +396,10 @@
           bottom: calc(100% + 6px);
           width: max-content;
           padding: 6px 9px;
-          border: 1px solid var(--border-default);
+          border: 1px solid var(--line-control);
           border-radius: 8px;
-          background: var(--bg-surface);
-          color: var(--text-primary);
+          background: var(--surface);
+          color: var(--ink);
           font-size: 12px;
           font-variant-numeric: tabular-nums;
         }
@@ -405,10 +418,10 @@
           box-sizing: border-box;
           margin: 0 auto 8px;
           padding: 8px 10px;
-          border: 1px solid color-mix(in srgb, #ef4444 35%, transparent);
+          border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
           border-radius: 10px;
-          background: color-mix(in srgb, #ef4444 10%, transparent);
-          color: #fca5a5;
+          background: color-mix(in srgb, var(--danger) 10%, transparent);
+          color: var(--danger);
           font-size: 12px;
           line-height: 1.4;
         }
@@ -423,8 +436,7 @@
           }
 
           .attach-btn,
-          .send-btn,
-          .stop-btn {
+          .send-btn {
             width: 38px;
             height: 38px;
           }
@@ -459,13 +471,13 @@
   max-width: 100%;
   margin: 0 0 8px 8px;
   padding: 5px 12px 5px 10px;
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--line-control);
   border-radius: 999px;
-  background: var(--bg-surface);
-  color: var(--text-secondary);
+  background: var(--surface);
+  color: var(--ink-muted);
   font-size: 13px;
 }
-.subagent-strip b, .subagent-strip-run b { color: var(--text-primary); font-weight: 500; }
+.subagent-strip b, .subagent-strip-run b { color: var(--ink); font-weight: 500; }
 .subagent-strip-label, .subagent-strip-gist, .subagent-strip-run b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .subagent-strip-wrap .durable-thread-nova { width: 12px; height: 12px; }
 .subagent-strip .subagent-elapsed { font-size: 12px; }
@@ -479,10 +491,10 @@
   max-height: min(320px, 45vh);
   overflow-y: auto;
   padding: 6px;
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--line-control);
   border-radius: 12px;
-  background: var(--bg-surface);
-  box-shadow: 0 8px 32px var(--shadow-md);
+  background: var(--surface);
+  box-shadow: 0 8px 32px color-mix(in srgb, var(--scrim) 50%, transparent);
 }
 .subagent-strip-popover ul { list-style: none; margin: 0; padding: 0; }
 .subagent-strip-run {
@@ -496,7 +508,7 @@
   border: 0;
   border-radius: 8px;
   background: none;
-  color: var(--text-secondary);
+  color: var(--ink-muted);
   font: inherit;
   font-size: 13px;
   text-align: start;
@@ -504,7 +516,7 @@
 }
 .subagent-strip-run:hover { background: var(--tool-bg); }
 .subagent-strip-run:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.subagent-strip-gist { color: var(--text-tertiary); }
+.subagent-strip-gist { color: var(--ink-faint); }
 
 @media (max-width: 560px), (pointer: coarse) {
   .subagent-actions { gap: 0 20px; }

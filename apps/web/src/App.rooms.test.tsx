@@ -867,7 +867,7 @@ it("offers Pin to top, Archive and Delete room to the owner of a room", async ()
   await openRoomMenu("Grove", "owner");
   const menu = roomActions();
   const pin = await menu.findByRole("button", { name: "Pin to top" });
-  expect(pin.querySelector("i.fa-thumbtack")).toBeTruthy();
+  expect(pin.querySelector("svg.lucide-pin")).toBeTruthy();
   expect(menu.getByRole("button", { name: "Archive" })).toBeTruthy();
   expect(menu.getByRole("button", { name: "Delete room…" })).toBeTruthy();
 });
@@ -876,7 +876,7 @@ it("shows Unpin with the slashed thumbtack for a pinned room and only the pin it
   await openRoomMenu("Meadow", "write", true);
   const menu = roomActions();
   const unpin = await menu.findByRole("button", { name: "Unpin" });
-  expect(unpin.querySelector("i.fa-thumbtack-slash")).toBeTruthy();
+  expect(unpin.querySelector("svg.lucide-pin-off")).toBeTruthy();
   expect(menu.queryByRole("button", { name: "Archive" })).toBeNull();
   expect(menu.queryByRole("button", { name: "Delete room…" })).toBeNull();
 });

@@ -70,6 +70,58 @@ describe("team organization", () => {
     });
   }
 
+
+  it("draws legacy and current team icons and falls back for unknown values", async () => {
+    dispose();
+    mocks.fetchTeams.mockResolvedValue([
+      { ...team, icon: "fa-solid fa-rocket" },
+      { ...team, id: "current", name: "Current", icon: "star" },
+      { ...team, id: "unknown", name: "Unknown", icon: "removed-icon" },
+    ]);
+    dispose = render(() => <Teams />, container);
+
+    const cards = () => [...container.querySelectorAll("article")];
+    const expected = [
+      ["Research", "rocket"],
+      ["Current", "star"],
+      ["Unknown", "users"],
+    ] as const;
+    for (const [name, glyph] of expected) {
+      const card = await vi.waitFor(() => {
+        const match = cards().find((article) => article.querySelector("h2")?.textContent === name);
+        expect(match?.querySelector(`svg.lucide-${glyph}`)).toBeTruthy();
+        return match!;
+      });
+      [...card.querySelectorAll("button")].find((button) => button.textContent === "Members")!.click();
+      await vi.waitFor(() => expect(container.querySelector(`[role="dialog"] svg.lucide-${glyph}`)).toBeTruthy());
+      await click("Close");
+    }
+  });
+
+
+  it("keeps a legacy icon on unrelated edits and saves a chosen Lucide name", async () => {
+    mocks.updateTeam.mockImplementation(async (_id, draft) => {
+      mocks.fetchTeams.mockResolvedValue([{ ...team, ...draft }]);
+    });
+    await click("Edit");
+    await click("Save");
+    await vi.waitFor(() => expect(mocks.updateTeam).toHaveBeenLastCalledWith(
+      team.id, expect.objectContaining({ icon: "fa-solid fa-users" }), undefined,
+    ));
+    await vi.waitFor(() => expect(container.querySelector('[role="dialog"]')).toBeNull());
+
+    await click("Edit");
+    const rocket = container.querySelector<HTMLButtonElement>('button[aria-label="fa-solid fa-rocket"]')!;
+    rocket.click();
+    await click("Save");
+    await vi.waitFor(() => expect(mocks.updateTeam).toHaveBeenLastCalledWith(
+      team.id, expect.objectContaining({ icon: "rocket" }), undefined,
+    ));
+    await vi.waitFor(() => expect(container.querySelector('[role="dialog"]')).toBeNull());
+    await click("Edit");
+    expect(container.querySelector('button[aria-label="fa-solid fa-rocket"]')?.getAttribute("aria-pressed")).toBe("true");
+  });
+
   it("places a pending team-less newcomer using only manageable teams", async () => {
     await vi.waitFor(() => expect(container.textContent).toContain("No team (1)"));
     expect(container.textContent).toContain("Newcomer");

@@ -1,3 +1,4 @@
+import type { IconName } from "../components/ui/Icon";
 import { mapArray } from "solid-js";
 import type { GatewayName } from "../api/gateway";
 import { gatewayLinksRevision } from "../api/relay-link";
@@ -5,26 +6,26 @@ import { namedGateway, useGatewayDirectory } from "./gateway-choice";
 import { stripBase } from "./path";
 import { useRequester, type Requester } from "./requester";
 
-export type SettingsItem = { page: string; label: string; icon: string };
+export type SettingsItem = { page: string; label: string; icon: IconName };
 export type SettingsScope = "account" | "config" | "admin";
 
 export const settingsHome = "/settings";
-const users: SettingsItem = { page: "users", label: "Users", icon: "fa-user" };
-const teams: SettingsItem = { page: "teams", label: "Teams", icon: "fa-users" };
-const agentManagement: SettingsItem = { page: "agent-management", label: "Agent management", icon: "fa-user-gear" };
-const serverClis: SettingsItem = { page: "server-clis", label: "Server CLIs", icon: "fa-terminal" };
+const users: SettingsItem = { page: "users", label: "Users", icon: "user" };
+const teams: SettingsItem = { page: "teams", label: "Teams", icon: "users" };
+const agentManagement: SettingsItem = { page: "agent-management", label: "Agent management", icon: "user-cog" };
+const serverClis: SettingsItem = { page: "server-clis", label: "Server CLIs", icon: "terminal" };
 const linkedItems: SettingsItem[] = [
-  { page: "extensions", label: "Extensions", icon: "fa-puzzle-piece" },
-  { page: "mcp-servers", label: "MCP servers", icon: "fa-plug" },
-  { page: "skills", label: "Skills", icon: "fa-book-open" },
+  { page: "extensions", label: "Extensions", icon: "puzzle" },
+  { page: "mcp-servers", label: "MCP servers", icon: "plug" },
+  { page: "skills", label: "Skills", icon: "book-open" },
 ];
-const quota: SettingsItem = { page: "quota", label: "Quota", icon: "fa-gauge-high" };
+const quota: SettingsItem = { page: "quota", label: "Quota", icon: "gauge" };
 
 /** This computer's own setup, for a single-user gateway. */
 export const configurationItems: SettingsItem[] = [
-  { page: "local-clis", label: "Local CLIs", icon: "fa-terminal" },
+  { page: "local-clis", label: "Local CLIs", icon: "terminal" },
   ...linkedItems,
-  { page: "subagents", label: "Subagents", icon: "fa-diagram-project" },
+  { page: "subagents", label: "Subagents", icon: "workflow" },
   quota,
 ];
 const configurationPages = new Set(configurationItems.map((item) => item.page));

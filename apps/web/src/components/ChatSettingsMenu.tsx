@@ -1,3 +1,4 @@
+import { Icon } from "./ui/Icon";
 import { A, useLocation } from "@solidjs/router";
 import { Show, createEffect, createResource, createSignal, onCleanup } from "solid-js";
 import { Portal } from "solid-js/web";
@@ -102,18 +103,18 @@ export function ChatSettingsMenu(props: {
       <div ref={root} class="chat-settings">
         <button ref={button} type="button" class="agent-settings-btn" aria-label="Chat settings" title="Chat settings" aria-haspopup="menu" aria-expanded={open()} onClick={() => setOpen(!open())} onKeyDown={(event) => {
           if (event.key === "ArrowDown") { event.preventDefault(); setOpen(true); menu?.querySelector<HTMLElement>('[role^="menuitem"]')?.focus(); }
-        }}><i class="fa-solid fa-gear" aria-hidden="true" /></button>
+        }}><Icon name="settings" aria-hidden="true" /></button>
         <Show when={open()}>
           <div ref={menu} class="chat-settings-menu" role="menu" onKeyDown={menuKeydown}>
-            <Show when={props.settingsAgentId}>{(id) => <A role="menuitem" href={`/agents/${encodeURIComponent(id())}/edit`} state={{ backTo: `${location.pathname}${location.search}` }} onClick={() => setOpen(false)}><i class="fa-solid fa-gear" aria-hidden="true" />Extensions and schedules</A>}</Show>
+            <Show when={props.settingsAgentId}>{(id) => <A role="menuitem" href={`/agents/${encodeURIComponent(id())}/edit`} state={{ backTo: `${location.pathname}${location.search}` }} onClick={() => setOpen(false)}><Icon name="settings" aria-hidden="true" />Extensions and schedules</A>}</Show>
             <Show when={!props.projectId && !isMain()}>
               <button type="button" role="menuitem" disabled={loading()} onClick={() => void openPicker()}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z" /></svg>Set as default agent</button>
             </Show>
             <Show when={canShare()}>
-              <button type="button" role="menuitem" disabled={sharing() || share.loading || !currentShare()} onClick={() => void shareAction(false)}><i class="fa-solid fa-link" aria-hidden="true" />{currentShare()?.shared ? "Copy link" : "Share link"}</button>
-              <Show when={currentShare()?.shared}><button type="button" role="menuitem" disabled={sharing() || share.loading} onClick={() => void shareAction(true)}><i class="fa-solid fa-link-slash" aria-hidden="true" />Revoke link</button></Show>
+              <button type="button" role="menuitem" disabled={sharing() || share.loading || !currentShare()} onClick={() => void shareAction(false)}><Icon name="link" aria-hidden="true" />{currentShare()?.shared ? "Copy link" : "Share link"}</button>
+              <Show when={currentShare()?.shared}><button type="button" role="menuitem" disabled={sharing() || share.loading} onClick={() => void shareAction(true)}><Icon name="link-broken" aria-hidden="true" />Revoke link</button></Show>
             </Show>
-            <button type="button" role="menuitemcheckbox" aria-checked={notificationSoundEnabled()} title="A sound plays when an agent finishes a reply." onClick={toggleNotificationSound}><i class={notificationSoundEnabled() ? "fa-solid fa-bell" : "fa-solid fa-bell-slash"} aria-hidden="true" />Reply sound<Show when={notificationSoundEnabled()}><i class="fa-solid fa-check chat-settings-check" aria-hidden="true" /></Show></button>
+            <button type="button" role="menuitemcheckbox" aria-checked={notificationSoundEnabled()} title="A sound plays when an agent finishes a reply." onClick={toggleNotificationSound}><Icon name={notificationSoundEnabled() ? "bell" : "bell-off"} aria-hidden="true" />Reply sound<Show when={notificationSoundEnabled()}><Icon name="check" class="chat-settings-check" aria-hidden="true" /></Show></button>
           </div>
         </Show>
       </div>
@@ -127,11 +128,11 @@ export function ChatSettingsMenu(props: {
     </Portal>}</Show>
     <style>{`
       .chat-settings { position: relative; }
-      .chat-settings-menu { position: absolute; top: calc(100% + 8px); right: 0; z-index: 30; min-width: 208px; padding: 4px; border: 1px solid var(--border-default); border-radius: 8px; background: var(--bg-surface); box-shadow: 0 4px 12px var(--shadow-md); }
-      .chat-settings-menu > button, .chat-settings-menu > a { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; border: none; background: transparent; color: var(--text-secondary); font: inherit; font-size: 12px; text-decoration: none; text-align: left; cursor: pointer; }
-      .chat-settings-menu > :hover { background: var(--bg-raised); color: var(--text-primary); }
-      .chat-settings-menu > :focus-visible { outline: 2px solid var(--text-secondary); outline-offset: -2px; }
-      .chat-settings-menu i, .chat-settings-menu svg { flex: 0 0 16px; width: 16px; text-align: center; }
+      .chat-settings-menu { position: absolute; top: calc(100% + 8px); right: 0; z-index: 30; min-width: 208px; padding: 4px; border: 1px solid var(--line-control); border-radius: 8px; background: var(--surface); box-shadow: 0 4px 12px color-mix(in srgb, var(--scrim) 50%, transparent); }
+      .chat-settings-menu > button, .chat-settings-menu > a { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; border: none; background: transparent; color: var(--ink-muted); font: inherit; font-size: 12px; text-decoration: none; text-align: left; cursor: pointer; }
+      .chat-settings-menu > :hover { background: var(--hover); color: var(--ink); }
+      .chat-settings-menu > :focus-visible { outline: 2px solid var(--ink-muted); outline-offset: -2px; }
+      .chat-settings-menu svg { flex: 0 0 16px; width: 16px; text-align: center; }
       .chat-settings-menu > :disabled { opacity: .5; cursor: wait; }
       .chat-settings-menu .chat-settings-check { margin-left: auto; }
     `}</style>

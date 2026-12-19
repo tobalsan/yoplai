@@ -1,3 +1,4 @@
+import { Icon } from "./ui/Icon";
 import { For, Show, createEffect, createSignal, onCleanup } from "solid-js";
 import "./GatewayPicker.css";
 
@@ -80,10 +81,10 @@ export function GatewayPicker(props: {
         else if (event.key === "ArrowUp") { event.preventDefault(); show("last"); }
         else if (event.key === "Escape" && open()) { event.preventDefault(); close(); }
       }}>
-      <i class="fa-solid fa-server gateway-picker-icon" aria-hidden="true" />
+      <Icon name="server" class="gateway-picker-icon" aria-hidden="true" />
       <span class="gateway-picker-value">{props.value}</span>
       <Show when={selected()?.role}>{(role) => <span class="gateway-picker-role">{role()}</span>}</Show>
-      <i class="fa-solid fa-chevron-down gateway-picker-chevron" aria-hidden="true" />
+      <Icon name="chevron-down" class="gateway-picker-chevron" aria-hidden="true" />
     </button>
     <Show when={open()}>
       <div class="gateway-picker-menu">
@@ -91,10 +92,10 @@ export function GatewayPicker(props: {
           <For each={props.options}>{(option) =>
             <div role="option" tabindex="-1" class="gateway-picker-option" aria-selected={option.name === props.value}
               onClick={() => pick(option.name)} onKeyDown={(event) => move(event, option.name)}>
-              <i class="fa-solid fa-server gateway-picker-icon" aria-hidden="true" />
+              <Icon name="server" class="gateway-picker-icon" aria-hidden="true" />
               <span class="gateway-picker-name">{option.name}</span>
               <Show when={option.role}>{(role) => <span class="gateway-picker-role">{role()}</span>}</Show>
-              <i class="fa-solid fa-check gateway-picker-check" aria-hidden="true" style={{ visibility: option.name === props.value ? "visible" : "hidden" }} />
+              <Icon name="check" class="gateway-picker-check" aria-hidden="true" style={{ visibility: option.name === props.value ? "visible" : "hidden" }} />
             </div>
           }</For>
         </div>

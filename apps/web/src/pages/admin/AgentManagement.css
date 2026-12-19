@@ -9,12 +9,12 @@
 
 .permission-row p {
   margin: 3px 0 0;
-  color: var(--text-secondary);
+  color: var(--ink-muted);
 }
 
 .permission-row p.permission-level {
   margin-top: 8px;
-  color: var(--text-primary);
+  color: var(--ink);
 }
 
 .permission-row p.permission-lock,
@@ -28,18 +28,18 @@
   margin-top: 8px;
 }
 
-.permission-lock i,
-.permission-error i {
+.permission-lock .lucide,
+.permission-error .lucide {
   margin-top: 3px;
 }
 
-.permission-lock i {
-  font-size: 11px;
+.permission-lock .lucide {
+  width: 11px; height: 11px;
 }
 
 .permission-lock code {
   font-size: 12px;
-  color: var(--text-primary);
+  color: var(--ink);
 }
 
 .permission-row:has(> .permission-error) {
@@ -74,7 +74,7 @@
 }
 
 .permission-options button:disabled:not([aria-checked="true"]):hover {
-  color: var(--text-secondary);
+  color: var(--ink-muted);
 }
 
 .permission-options[aria-busy="true"],
@@ -82,20 +82,20 @@
   cursor: progress;
 }
 
-.permission-options button:has(.fa-spin) {
+.permission-options button:has(.icon-spinning) {
   /* Use the existing horizontal padding for the icon and gap. */
   padding-inline: 5.5px;
 }
 
-.permission-options .fa-spin {
+.permission-options .icon-spinning {
   width: 11px;
   font-size: 11px;
-  color: var(--text-secondary);
+  color: var(--ink-muted);
 }
 
 .ui-confirm-backdrop:has(> .cli-access-dialog) {
   padding: 20px;
-  background: rgb(0 0 0 / 42%);
+  background: var(--scrim);
 }
 
 .ui-confirm-dialog.cli-access-dialog {
@@ -105,7 +105,7 @@
   overflow: auto;
   padding: 22px 24px 18px;
   border-radius: 14px;
-  box-shadow: var(--shadow);
+  box-shadow: var(--elev-2);
 }
 
 .cli-access-dialog.ui-confirm-dialog h3 {
@@ -127,21 +127,21 @@
   display: grid;
   grid-template-columns: 18px 1fr;
   gap: 10px;
-  color: var(--text-secondary);
+  color: var(--ink-muted);
   font-size: 14px;
   line-height: 1.5;
 }
 
-.cli-access-risks i {
+.cli-access-risks .lucide {
   margin-top: 4px;
-  color: var(--text-tertiary);
-  font-size: 13px;
+  color: var(--ink-faint);
+  width: 13px; height: 13px;
   text-align: center;
 }
 
 .cli-access-dialog .ui-confirm-actions {
   padding-top: 14px;
-  border-top: 1px solid var(--border-default);
+  border-top: 1px solid var(--line-control);
 }
 
 .cli-access-dialog .ui-confirm-actions .ui-button {
@@ -168,7 +168,7 @@
     overflow-wrap: anywhere;
   }
 
-  .permission-options button:has(.fa-spin) {
+  .permission-options button:has(.icon-spinning) {
     padding-inline: 0;
     gap: 3px;
   }

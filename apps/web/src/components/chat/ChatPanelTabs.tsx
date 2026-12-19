@@ -1,3 +1,4 @@
+import { Icon } from "../ui/Icon";
 import { createMemo, createSignal, createUniqueId, For, Show, type JSX } from "solid-js";
 import { getFileIcon } from "../../lib/attachments";
 import type { AppViews } from "./appViews";
@@ -96,12 +97,12 @@ export function ChatPanelTabs(props: {
             onDragStart={(event) => { if (key === MEMORY_TAB) return; setDragged(key); event.dataTransfer!.effectAllowed = "move"; event.dataTransfer!.setData("application/x-mage-panel-tab", key); }}
             onDragEnd={endDrag}
             onDragOver={(event) => { if (!dragged()) return; event.preventDefault(); event.dataTransfer!.dropEffect = "move"; const rect = event.currentTarget.getBoundingClientRect(); setDropIndex(keys().indexOf(key) + (event.clientX >= rect.left + rect.width / 2 ? 1 : 0)); }}>
-            <Show when={file(key)} fallback={<i class={key === MEMORY_TAB ? "fa-regular fa-note-sticky" : dashboard(key) ? "fa-solid fa-table-columns" : "fa-solid fa-window-maximize"} aria-hidden="true" />}>
+            <Show when={file(key)} fallback={<Icon name={key === MEMORY_TAB ? "sticky-note" : dashboard(key) ? "columns-2" : "app-window"} aria-hidden="true" />}>
               <span class="file-icon" aria-hidden="true">{getFileIcon(file(key)!.mimeType)}</span>
             </Show>
             <span class="chat-panel-tab-title">{title(key)}</span>
           </button>
-          <button type="button" class="chat-panel-tab-close" aria-label={`Close ${title(key)}`} title={`Close ${title(key)}`} onClick={() => close(key)}><i class="fa-solid fa-xmark" aria-hidden="true" /></button>
+          <button type="button" class="chat-panel-tab-close" aria-label={`Close ${title(key)}`} title={`Close ${title(key)}`} onClick={() => close(key)}><Icon name="x" aria-hidden="true" /></button>
         </div>}</For>
       </div>
     </Show>
@@ -113,7 +114,7 @@ export function ChatPanelTabs(props: {
           hidden={activeKey() !== MEMORY_TAB} tabIndex={-1}>
           <Show when={!multiple()}>
             <button type="button" class="chat-panel-tab-close memory-standalone-close" aria-label="Close Memory" onClick={() => close(MEMORY_TAB)}>
-              <i class="fa-solid fa-xmark" aria-hidden="true" />
+              <Icon name="x" aria-hidden="true" />
             </button>
           </Show>
           {memory().content}

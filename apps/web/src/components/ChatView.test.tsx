@@ -641,6 +641,15 @@ describe("ChatView abort handling", () => {
     } finally { view.dispose(); }
   });
 
+  it("draws an upward arrow on the Send message button", () => {
+    const view = renderView();
+    try {
+      const send = getByRole(view.container, "button", { name: "Send message" });
+      const paths = Array.from(send.querySelectorAll("svg path"), (path) => path.getAttribute("d"));
+      expect(paths).toEqual(expect.arrayContaining(["m5 12 7-7 7 7", "M12 19V5"]));
+    } finally { view.dispose(); }
+  });
+
   async function annotateLinkedDashboard() {
     routeState.session = "origin-session";
     routeState.dashboard = "garden";
@@ -7095,7 +7104,7 @@ describe("ChatView abort handling", () => {
       await waitFor(() => expect(queryByTitle(panel, "Garden overview dashboard")).not.toBeNull());
       const card = queryByRole(container, "button", { name: "Dashboard · shown in the side panel" });
       expect(card).not.toBeNull();
-      expect(card!.querySelector(".fa-table-columns")).not.toBeNull();
+      expect(card!.querySelector(".lucide-columns-2")).not.toBeNull();
       card!.click();
       expect(document.activeElement).toBe(panel);
       queryByRole(panel, "button", { name: "Collapse" })!.click();

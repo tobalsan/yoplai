@@ -1,3 +1,4 @@
+import { Icon } from "../components/ui/Icon";
 import { Show, createResource, createSignal, onMount, type ComponentProps } from "solid-js";
 import { Portal } from "solid-js/web";
 import { isDesktopWindow } from "../lib/desktop-window";
@@ -51,7 +52,7 @@ function AccessDialog(props: { addKey: boolean; onClose: () => void; onDetachedA
     <style>{styles}</style>
     <header>
       <h2>Model access</h2>
-      <button type="button" aria-label="Close model access" onClick={close}><i class="fa-solid fa-xmark" aria-hidden="true" /></button>
+      <button type="button" aria-label="Close model access" onClick={close}><Icon name="x" aria-hidden="true" /></button>
     </header>
     <ModelAccess onContinue={close} editing addKey={props.addKey} onDetachedActionSettled={props.onDetachedActionSettled} />
   </dialog>;

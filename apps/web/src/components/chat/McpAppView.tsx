@@ -1,3 +1,4 @@
+import { Icon } from "../ui/Icon";
 import { createEffect, createSignal, on, onCleanup, Show } from "solid-js";
 import type { McpAppFile } from "@mage/shared/types";
 import { DEFAULT_PLATFORM_NAME } from "@mage/shared/branding";
@@ -391,21 +392,21 @@ export function McpAppView(props: { agentId: string; sessionId: string; viewKey:
     for (const remove of retiring) remove();
     window.removeEventListener("pagehide", pageHide);
   });
-  return <section class="mcp-app-view" style={{ display: "flex", "flex-direction": "column", height: props.mode === "panel" ? "100%" : undefined, "min-height": "0", "min-width": "0", overflow: "hidden", border: view()?.prefersBorder ? "1px solid var(--border-subtle)" : "none", "border-radius": "8px" }}>
-    <Show when={!!view() || props.mode === "panel"}><header class="mcp-app-view-header" classList={{ "mcp-app-file-header": !!file() }} style={{ display: "flex", "align-items": "center", gap: "8px", "font-size": "0.75rem", color: "var(--text-secondary)" }}>
+  return <section class="mcp-app-view" style={{ display: "flex", "flex-direction": "column", height: props.mode === "panel" ? "100%" : undefined, "min-height": "0", "min-width": "0", overflow: "hidden", border: view()?.prefersBorder ? "1px solid var(--line)" : "none", "border-radius": "8px" }}>
+    <Show when={!!view() || props.mode === "panel"}><header class="mcp-app-view-header" classList={{ "mcp-app-file-header": !!file() }} style={{ display: "flex", "align-items": "center", gap: "8px", "font-size": "0.75rem", color: "var(--ink-muted)" }}>
       <Show when={!!file()} fallback={<><strong>{serverLabel(view()?.server ?? props.viewKey.split("\n")[0])}</strong><span style={{ flex: "1" }}>MCP App</span></>}>
         <span class="file-icon" aria-hidden="true">{getFileIcon(file()!.mimeType)}</span>
         <div style={{ flex: "1 1 100px", "min-width": "0" }}>
-          <strong title={fileName()} style={{ display: "block", overflow: "hidden", "text-overflow": "ellipsis", "white-space": "nowrap", color: "var(--text-primary)" }}>{fileName()}</strong>
+          <strong title={fileName()} style={{ display: "block", overflow: "hidden", "text-overflow": "ellipsis", "white-space": "nowrap", color: "var(--ink)" }}>{fileName()}</strong>
           <span>{fileDescription()}</span>
         </div>
-        <a class="file-download" href={`/api/media/download/${file()!.fileId}`} download="" aria-label="Download" title="Download"><i class="fa-solid fa-download" aria-hidden="true" /></a>
+        <a class="file-download" href={`/api/media/download/${file()!.fileId}`} download="" aria-label="Download" title="Download"><Icon name="download" aria-hidden="true" /></a>
         <Show when={!!view() && view()?.server === "yoplai" && !["markdown", "other"].includes(classifyFile(file()!))}>
-          <Button variant="ghost" icon="fa-solid fa-arrow-up-right-from-square" aria-label="Open in browser" title="Open in browser" onClick={openInBrowser}>{null}</Button>
+          <Button variant="ghost" icon="external-link" aria-label="Open in browser" title="Open in browser" onClick={openInBrowser}>{null}</Button>
         </Show>
         <Show when={openStatus()}><span role="status">{openStatus()}</span></Show>
       </Show>
-      <Show when={!!props.onDisplayMode && (props.mode === "panel" || (ready() && allowedModes().includes("fullscreen")))}><Button variant="ghost" icon={props.mode === "panel" ? "fa-solid fa-down-left-and-up-right-to-center" : "fa-solid fa-up-right-and-down-left-from-center"} aria-label={props.mode === "panel" ? "Collapse" : "Expand"} title={props.mode === "panel" ? "Collapse" : "Expand"} onClick={() => {
+      <Show when={!!props.onDisplayMode && (props.mode === "panel" || (ready() && allowedModes().includes("fullscreen")))}><Button variant="ghost" icon={props.mode === "panel" ? "minimize-2" : "maximize-2"} aria-label={props.mode === "panel" ? "Collapse" : "Expand"} title={props.mode === "panel" ? "Collapse" : "Expand"} onClick={() => {
         if (props.mode !== "panel" && viewable()) openViewer(1);
         else switchCurrent?.(props.mode === "panel" ? "inline" : "fullscreen");
       }}>{null}</Button></Show>

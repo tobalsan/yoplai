@@ -1,3 +1,4 @@
+import { Icon } from "../ui/Icon";
 import { createMemo, createResource, createSignal, createUniqueId, For, onCleanup, onMount, Show, type JSX } from "solid-js";
 import type { FeedWindow } from "@mage/shared/types";
 import type { ChatProjectFile } from "../../api/chat-projects";
@@ -19,7 +20,7 @@ import { ActionMenu as Menu, createMenuDismiss } from "../ui/ActionMenu";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { RoomAgentAvatar, RoomPersonAvatar } from "./RoomAgentAvatar";
 import { RoomFilePreview } from "./RoomFilePreview";
-import { fileExtension, fileIcons, fileMeta } from "./roomFiles";
+import { fileMeta, roomFileIcon } from "./roomFiles";
 import "./RoomPanel.css";
 
 type TextSection = "instructions" | "notes";
@@ -142,10 +143,10 @@ function RoomText(props: { room: RoomRef; section: TextSection; editable: boolea
   const empty = () => !loaded()?.text.trim();
   const canWrite = () => props.editable && props.section === "instructions" && empty();
   return <Group title={title} lead={leads[props.section]} action={
-    <Show when={props.editable} fallback={<span class="room-panel-ro"><i class="fa-solid fa-lock" aria-hidden="true" />View only</span>}>
+    <Show when={props.editable} fallback={<span class="room-panel-ro"><Icon name="lock" aria-hidden="true" />View only</span>}>
       <Show when={loaded() && draft() === undefined && !canWrite()}>
         <button type="button" class="room-panel-link" aria-label={"Edit " + props.section} onClick={edit}>
-          <i class="fa-solid fa-pen" aria-hidden="true" />Edit
+          <Icon name="pen" aria-hidden="true" />Edit
         </button>
       </Show>
     </Show>
@@ -158,7 +159,7 @@ function RoomText(props: { room: RoomRef; section: TextSection; editable: boolea
       <Show when={props.editable && draft() !== undefined} fallback={
         <Show when={!empty()} fallback={
           <Show when={canWrite()} fallback={<p class="room-panel-empty">No {props.section} yet.</p>}>
-            <button type="button" class="room-panel-link" onClick={edit}><i class="fa-solid fa-pen" aria-hidden="true" />Write instructions</button>
+            <button type="button" class="room-panel-link" onClick={edit}><Icon name="pen" aria-hidden="true" />Write instructions</button>
           </Show>
         }>
           <Show when={props.section === "instructions"} fallback={<Notes text={loaded()!.text} />}>
@@ -176,13 +177,13 @@ function RoomText(props: { room: RoomRef; section: TextSection; editable: boolea
             onInput={(event) => setDraft(event.currentTarget.value)}
             ref={(element) => queueMicrotask(() => { if (element.isConnected) element.focus(); })} />
           <div class="room-panel-editor-foot">
-            <span class="room-panel-md"><i class="fa-brands fa-markdown" aria-hidden="true" />Markdown</span>
+            <span class="room-panel-md"><Icon name="file-code" aria-hidden="true" />Markdown</span>
             <button type="button" class="room-panel-btn" disabled={saving()} onClick={() => { setError(""); setDraft(undefined); }}>Cancel</button>
             <button type="button" class="room-panel-btn room-panel-primary" disabled={saving()} onClick={() => void save()}>{saving() ? "…" : "Save"}</button>
           </div>
         </div>
         <Show when={props.section === "instructions"}>
-          <p class="room-panel-editor-note"><i class="fa-solid fa-circle-info" aria-hidden="true" />Agents pick up changes on their next reply. A run already going keeps the old version.</p>
+          <p class="room-panel-editor-note"><Icon name="info" aria-hidden="true" />Agents pick up changes on their next reply. A run already going keeps the old version.</p>
         </Show>
         <Show when={error()}><p class="room-panel-error" role="alert">{error()}</p></Show>
       </Show>
@@ -204,10 +205,10 @@ export function AddAgent(props: { options: RoomAgentProfile[]; loading: boolean;
   };
   return <span class="room-panel-menu-wrap" ref={root}>
     <button ref={trigger} type="button" class="room-panel-link" aria-haspopup="dialog" aria-expanded={open()} disabled={props.disabled}
-      onClick={() => setOpen(!open())}><i class="fa-solid fa-plus" aria-hidden="true" />Add</button>
+      onClick={() => setOpen(!open())}><Icon name="plus" aria-hidden="true" />Add</button>
     <Show when={open()}>
       <div class="room-panel-pop" role="dialog" aria-label="Add an agent">
-        <label class="room-panel-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true" />
+        <label class="room-panel-search"><Icon name="search" aria-hidden="true" />
           <input type="search" placeholder="Search agents" aria-label="Search agents" value={query()}
             onInput={(event) => setQuery(event.currentTarget.value)}
             ref={(element) => queueMicrotask(() => element.focus())} />
@@ -324,7 +325,7 @@ export function RoomPanel(props: {
     if (room) void setSidebarRoomPin(room, !room.pinned).catch(() => showToast("Room pin could not be updated.", "error"));
   };
   const exitLabel = () => owner() ? "Delete room" : "Leave room";
-  const exitIcon = () => owner() ? "fa-solid fa-trash-can" : "fa-solid fa-arrow-right-from-bracket";
+  const exitIcon = (): "trash" | "log-out" => owner() ? "trash" : "log-out";
 
   let filesGroup!: HTMLDivElement;
   let agentList!: HTMLUListElement;
@@ -337,19 +338,19 @@ export function RoomPanel(props: {
     <header class="room-panel-h">
       <h2>Room</h2>
       <Show when={subtitle()}><span class="room-panel-sub">{subtitle()}</span></Show>
-      <Menu label="More room actions" class="room-panel-icon-btn room-panel-first" trigger={<i class="fa-solid fa-ellipsis" aria-hidden="true" />} items={[
-        ...(roomPin() ? [{ label: roomPin()?.pinned ? "Unpin room" : "Pin room", icon: "fa-solid fa-thumbtack", onSelect: togglePin }] : []),
-        { label: "Copy link", icon: "fa-regular fa-copy", onSelect: () => void navigator.clipboard?.writeText(location.origin + withBase(roomHref(props.room))).catch(() => {}) },
+      <Menu label="More room actions" class="room-panel-icon-btn room-panel-first" trigger={<Icon name="ellipsis" aria-hidden="true" />} items={[
+        ...(roomPin() ? [{ label: roomPin()?.pinned ? "Unpin room" : "Pin room", icon: "pin" as const, onSelect: togglePin }] : []),
+        { label: "Copy link", icon: "copy", onSelect: () => void navigator.clipboard?.writeText(location.origin + withBase(roomHref(props.room))).catch(() => {}) },
         ...(owner() || personal() ? [{ label: exitLabel(), icon: exitIcon(), danger: true, onSelect: askExit }] : []),
       ]} />
       <button ref={close} type="button" class="room-panel-icon-btn" aria-label="Close room panel" onClick={props.onClose}>
-        <i class="fa-solid fa-xmark" aria-hidden="true" />
+        <Icon name="x" aria-hidden="true" />
       </button>
     </header>
     <div class="room-panel-body">
       <Show when={props.multiUser}>
         <Group title="People" count={people().length + (general() ? 1 : 0)} action={
-          <Show when={owner()}><button type="button" class="room-panel-link" onClick={props.onShare}><i class="fa-solid fa-user-plus" aria-hidden="true" />Share</button></Show>}>
+          <Show when={owner()}><button type="button" class="room-panel-link" onClick={props.onShare}><Icon name="user-plus" aria-hidden="true" />Share</button></Show>}>
           <ul class="room-panel-list">
             <For each={people()}>{(person) => <li class="room-panel-row">
               <RoomPersonAvatar name={person.name} image={person.image} size={28} />
@@ -358,15 +359,15 @@ export function RoomPanel(props: {
                 <Menu label={"Access for " + person.name} class="room-panel-access" disabled={busy()} items={[
                   { label: "Can edit", checked: accessLabel(person.id) === "Can edit", onSelect: () => void setAccess(person.id, "write") },
                   { label: "Can chat", checked: accessLabel(person.id) === "Can chat", onSelect: () => void setAccess(person.id, "read") },
-                ]} trigger={<>{accessLabel(person.id)}<i class="fa-solid fa-chevron-down" aria-hidden="true" /></>} />
+                ]} trigger={<>{accessLabel(person.id)}<Icon name="chevron-down" aria-hidden="true" /></>} />
               </Show>
             </li>}</For>
           </ul>
           <Show when={peopleError()}><p class="room-panel-error" role="alert">{peopleError()}</p></Show>
           <p class="room-panel-general">
-            <Show when={general()} fallback={<><i class="fa-solid fa-lock" aria-hidden="true" />
+            <Show when={general()} fallback={<><Icon name="lock" aria-hidden="true" />
               Only people added by {owner() ? "you" : props.detail.owner.name} can open this room</>}>
-              <i class="fa-solid fa-globe" aria-hidden="true" />Everyone on the platform can {allShare()?.mode === "write" ? "edit" : "chat"}
+              <Icon name="globe" aria-hidden="true" />Everyone on the platform can {allShare()?.mode === "write" ? "edit" : "chat"}
             </Show>
           </p>
         </Group>
@@ -387,7 +388,7 @@ export function RoomPanel(props: {
               </span>
               <Show when={owner()}>
                 <button type="button" class="room-panel-icon-btn room-panel-rm" aria-label={"Remove " + agent.name} title="Remove from room" disabled={busy()}
-                  onClick={() => void updateAgent(agent.id, false)}><i class="fa-solid fa-xmark" aria-hidden="true" /></button>
+                  onClick={() => void updateAgent(agent.id, false)}><Icon name="x" aria-hidden="true" /></button>
               </Show>
             </li>;
           }}</For>
@@ -397,7 +398,7 @@ export function RoomPanel(props: {
       <RoomText room={props.room} section="instructions" editable={editable()} editInitially={props.initialSection === "instructions"} />
       <div ref={filesGroup}>
         <Group title="Files" count={props.files?.items.length} lead="Every person and agent in the room can read and change these."
-          action={<button type="button" class="room-panel-link" onClick={props.onUpload}><i class="fa-solid fa-arrow-up-from-bracket" aria-hidden="true" />Upload</button>}>
+          action={<button type="button" class="room-panel-link" onClick={props.onUpload}><Icon name="upload" aria-hidden="true" />Upload</button>}>
           <FileDropZone uploading={props.uploading} onDropFiles={props.onDropFiles}>
             <Show when={props.filesLoading && !props.files}><p class="room-panel-empty" role="status">Loading files…</p></Show>
             <Show when={fileError()}><p class="room-panel-error" role="alert">{fileError()}</p></Show>
@@ -405,7 +406,7 @@ export function RoomPanel(props: {
             <Show when={props.files}>
               <ul class="room-panel-list">
                 <For each={props.files?.items} fallback={<li class="room-panel-empty">No files yet.</li>}>{(file) => <li class="room-panel-file">
-                  <span class="room-panel-fi"><i class={"fa-solid " + (fileIcons[fileExtension(file)] ?? "fa-file")} aria-hidden="true" /></span>
+                  <span class="room-panel-fi"><Icon name={roomFileIcon(file)} aria-hidden="true" /></span>
                   <span class="room-panel-copy">
                     <button type="button" class="room-panel-nm room-panel-file-open" onClick={() => setPreviewing(file)}>{file.name}</button>
                     <span class="room-panel-desc">{fileMeta(file)}</span>
@@ -417,7 +418,7 @@ export function RoomPanel(props: {
                     try { await deleteRoomFile(props.room, file.id); props.onRefreshFiles(); }
                     catch (reason) { setFileError(reason instanceof Error ? reason.message : "Could not delete the file."); }
                     finally { button.disabled = false; }
-                  }}><i class="fa-solid fa-xmark" aria-hidden="true" /></button>
+                  }}><Icon name="x" aria-hidden="true" /></button>
                 </li>}</For>
               </ul>
             </Show>
@@ -427,7 +428,7 @@ export function RoomPanel(props: {
       <RoomText room={props.room} section="notes" editable={editable()} />
       <Show when={owner() || personal()}>
         <footer class="room-panel-foot">
-          <button type="button" class="room-panel-link room-panel-danger" onClick={askExit}><i class={exitIcon()} aria-hidden="true" />{exitLabel()}</button>
+          <button type="button" class="room-panel-link room-panel-danger" onClick={askExit}><Icon name={exitIcon()} aria-hidden="true" />{exitLabel()}</button>
         </footer>
       </Show>
     </div>

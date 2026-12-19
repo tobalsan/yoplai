@@ -1,3 +1,4 @@
+import { Icon } from "../ui/Icon";
 import { createEffect, createSignal, onCleanup, Show } from "solid-js";
 import type { SubagentRun } from "@mage/shared/types";
 import type { SubagentLogEvent } from "../../api/types";
@@ -46,7 +47,7 @@ export function ChatSubagentLog(props: { chat: ChatSubagents; run: SubagentRun }
       <span class="chat-panel-tab-title">{props.run.label} · Log</span>
       <div class="chat-panel-tab">
         <button type="button" class="chat-panel-tab-close" aria-label="Close log" onClick={() => props.chat.openLog(undefined)}>
-          <i class="fa-solid fa-xmark" aria-hidden="true" />
+          <Icon name="x" aria-hidden="true" />
         </button>
       </div>
     </header>

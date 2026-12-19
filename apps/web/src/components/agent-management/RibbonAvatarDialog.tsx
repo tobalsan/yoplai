@@ -1,3 +1,4 @@
+import { Icon } from "../ui/Icon";
 import { For, createEffect, createSignal, createUniqueId, onCleanup, onMount } from "solid-js";
 import { Portal } from "solid-js/web";
 import { ribbonColors, ribbonMoods, ribbonShapes, type RibbonAvatar } from "@mage/shared/ribbon-avatar";
@@ -48,7 +49,7 @@ export function RibbonAvatarDialog(props: {
       <header class="ribbon-dialog-header">
         <h2 id={titleId}>Customize avatar</h2>
         <Button variant="ghost" aria-label="Close avatar editor" onClick={props.onClose} autofocus>
-          <i class="fa-solid fa-xmark" aria-hidden="true" />
+          <Icon name="x" aria-hidden="true" />
         </Button>
       </header>
       <div class="ribbon-dialog-body">
@@ -101,7 +102,7 @@ export function RibbonAvatarDialog(props: {
       <footer class="ribbon-dialog-footer">
         <div>
           <Button variant="ghost" onClick={() => setDraft(surpriseRibbonAvatar(choice()))}>
-            <i class="fa-solid fa-shuffle" aria-hidden="true" /> Surprise me
+            <Icon name="shuffle" aria-hidden="true" /> Surprise me
           </Button>
           <Button variant="ghost" onClick={() => setDraft(null)}>Use default</Button>
         </div>

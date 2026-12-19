@@ -153,7 +153,7 @@ export default function AdminMcpServersPage() {
   const dialogOpen = () => addOpen() && mcpOn() && !settings.visibility();
   const closeAdd = () => { setAddOpen(false); setError(undefined); };
   const addButton = () => (
-    <Button variant="primary" icon="fa-solid fa-plus" disabled={writeOff()} onClick={() => {
+    <Button variant="primary" icon="plus" disabled={writeOff()} onClick={() => {
       setError(undefined);
       setAddOpen(true);
     }}>Add server</Button>

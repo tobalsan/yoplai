@@ -1,18 +1,24 @@
+import type { IconName } from "../ui/Icon";
 import type { ChatProjectFile } from "../../api/chat-projects";
 import { formatFileSize } from "../../lib/attachments";
 import { formatFeedDay } from "../chat/FeedTranscript";
 
-export const fileIcons: Record<string, string> = {
-  pdf: "fa-file-pdf", xlsx: "fa-file-excel", xls: "fa-file-excel", csv: "fa-file-excel", md: "fa-file-lines", txt: "fa-file-lines",
-  docx: "fa-file-word", doc: "fa-file-word",
-  html: "fa-file-code", htm: "fa-file-code",
-  png: "fa-file-image", jpg: "fa-file-image", jpeg: "fa-file-image", gif: "fa-file-image", webp: "fa-file-image", svg: "fa-file-image",
-  mp4: "fa-file-video", mov: "fa-file-video", webm: "fa-file-video", m4v: "fa-file-video",
+export const fileIcons: Partial<Record<string, IconName>> = {
+  pdf: "file-type", xlsx: "file-spreadsheet", xls: "file-spreadsheet", csv: "file-spreadsheet", md: "file-text", txt: "file-text",
+  docx: "file-type-corner", doc: "file-type-corner",
+  html: "file-code", htm: "file-code",
+  png: "file-image", jpg: "file-image", jpeg: "file-image", gif: "file-image", webp: "file-image", svg: "file-image",
+  mp4: "file-video-camera", mov: "file-video-camera", webm: "file-video-camera", m4v: "file-video-camera",
 };
 
 export function fileExtension(file: ChatProjectFile) {
   const ext = /\.([A-Za-z0-9]{1,5})$/.exec(file.name)?.[1]?.toLowerCase() ?? file.mimeType.split("/")[1]?.split(/[+;]/)[0]?.toLowerCase() ?? "";
   return ext;
+}
+
+export function roomFileIcon(file: ChatProjectFile): IconName {
+  const ext = fileExtension(file);
+  return Object.hasOwn(fileIcons, ext) ? fileIcons[ext] ?? "file" : "file";
 }
 
 const fileKinds: Record<string, string> = {
@@ -21,7 +27,7 @@ const fileKinds: Record<string, string> = {
 
 export function fileTypeLabel(file: ChatProjectFile) {
   const ext = fileExtension(file);
-  return fileKinds[ext] ?? (ext && ext.length <= 5 ? ext.toUpperCase() : "");
+  return Object.hasOwn(fileKinds, ext) ? fileKinds[ext]! : (ext && ext.length <= 5 ? ext.toUpperCase() : "");
 }
 
 export function fileMeta(file: ChatProjectFile) {

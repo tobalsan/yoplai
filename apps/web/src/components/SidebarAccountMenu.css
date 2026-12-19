@@ -10,9 +10,9 @@
   height: 30px;
   overflow: hidden;
   border-radius: 50%;
-  background: var(--bg-raised);
-  color: var(--text-secondary);
-  box-shadow: inset 0 0 0 1px var(--border-default);
+  background: var(--hover);
+  color: var(--ink-muted);
+  box-shadow: inset 0 0 0 1px var(--line-control);
   font-size: 12px;
   font-weight: 600;
 }
@@ -26,10 +26,10 @@
   max-height: calc(100dvh - 68px);
   overflow-y: auto;
   padding: 6px;
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--line-control);
   border-radius: 10px;
-  background: var(--bg-surface);
-  box-shadow: 0 12px 32px var(--shadow-md), 0 2px 6px var(--shadow-md);
+  background: var(--surface);
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--scrim) 50%, transparent), 0 2px 6px color-mix(in srgb, var(--scrim) 50%, transparent);
 }
 
 .account-menu-item {
@@ -42,7 +42,7 @@
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--text-primary);
+  color: var(--ink);
   font: inherit;
   font-size: 14px;
   text-align: left;
@@ -51,12 +51,12 @@
 }
 
 .account-menu-item:is(:hover, :focus-visible):not(:disabled) {
-  background: var(--bg-raised);
+  background: var(--hover);
 }
 
 .account-menu-item:focus-visible,
 .account-theme-switch button:focus-visible {
-  outline: 2px solid var(--text-secondary);
+  outline: 2px solid var(--ink-muted);
   outline-offset: -2px;
 }
 
@@ -65,18 +65,18 @@
   cursor: default;
 }
 
-.account-menu-item > i,
-.account-theme-row > span i {
+.account-menu-item > .lucide,
+.account-theme-row > span .lucide {
   width: 16px;
-  color: var(--text-secondary);
-  font-size: 13px;
+  color: var(--ink-muted);
+  height: 13px;
   text-align: center;
 }
 
 .account-menu-separator {
   margin: 6px 4px;
   border: none;
-  border-top: 1px solid var(--border-default);
+  border-top: 1px solid var(--line-control);
 }
 
 .account-theme-row,
@@ -97,7 +97,7 @@
   gap: 2px;
   padding: 3px;
   border-radius: 999px;
-  background: var(--bg-raised);
+  background: var(--hover);
 }
 
 .account-theme-switch button {
@@ -109,18 +109,18 @@
   border: 0;
   border-radius: 999px;
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--ink-muted);
   cursor: pointer;
 }
 
 .account-theme-switch button:hover,
 .account-theme-switch button[aria-checked="true"] {
-  color: var(--text-primary);
+  color: var(--ink);
 }
 
 .account-theme-switch button[aria-checked="true"] {
-  background: var(--bg-base);
-  box-shadow: 0 1px 3px var(--shadow-md);
+  background: var(--canvas);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--scrim) 50%, transparent);
 }
 
 .account-menu-identity {
@@ -142,14 +142,14 @@
 }
 
 .sidebar-account-name {
-  color: var(--text-primary);
+  color: var(--ink);
   font-size: 14px;
   font-weight: 600;
   line-height: 18px;
 }
 
 .sidebar-account-detail {
-  color: var(--text-tertiary);
+  color: var(--ink-faint);
   font-size: 12px;
   line-height: 16px;
 }
@@ -165,11 +165,11 @@
   text-decoration: none;
 }
 .account-menu-identity-link:hover,
-.account-menu-identity-link:focus-visible { background: var(--bg-raised); }
+.account-menu-identity-link:focus-visible { background: var(--hover); }
 .account-menu-identity-link .sidebar-account-body { flex: 1; }
 .sidebar-account-invite { color: var(--primary); }
 .account-menu-identity-chevron {
-  color: var(--text-tertiary);
+  color: var(--ink-faint);
   font-size: 10px;
   opacity: 0;
   transition: opacity 150ms ease-out;

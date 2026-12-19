@@ -1,3 +1,4 @@
+import { Icon } from "./ui/Icon";
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { fetchModelQuota, modelQuotaSavedSetting, QuotaForbiddenError, type ModelQuota } from "../api/model-quota";
 import { capabilities } from "../lib/capabilities";
@@ -27,7 +28,7 @@ const LOGOS: Record<string, LogoMark> = {
 
 function Logo(props: { provider: string }) {
   return (
-    <Show when={LOGOS[props.provider]} fallback={<i class="fa-solid fa-gauge-high quota-ring-logo" aria-hidden="true" />}>
+    <Show when={LOGOS[props.provider]} fallback={<Icon name="gauge" class="quota-ring-logo" aria-hidden="true" />}>
       {(mark) => (
         <svg class="quota-ring-logo" viewBox={mark().viewBox} aria-hidden="true">
           <For each={mark().paths}>{(path) => <path d={path.d} opacity={path.opacity} />}</For>
@@ -65,7 +66,7 @@ function RingButton(props: { ring: QuotaRingModel; pinned: boolean; onRef: (el: 
         </Show>
       </svg>
       <Logo provider={props.ring.provider} />
-      <Show when={props.ring.state === "error"}><span class="quota-ring-err" aria-hidden="true"><i class="fa-solid fa-exclamation" /></span></Show>
+      <Show when={props.ring.state === "error"}><span class="quota-ring-err" aria-hidden="true"><Icon name="exclamation-mark" size={8} /></span></Show>
     </button>
   );
 }
@@ -104,7 +105,7 @@ function Card(props: { ring: QuotaRingModel; pinned: boolean; top: number; onPoi
       )}</Show>
       <div class="quota-card-foot">
         <span>{props.ring.updated}</span>
-        <Show when={props.pinned}><a ref={props.linkRef} href={withBase("/settings/quota")}>Quota page <i class="fa-solid fa-arrow-right" aria-hidden="true" /></a></Show>
+        <Show when={props.pinned}><a ref={props.linkRef} href={withBase("/settings/quota")}>Quota page <Icon name="arrow-right" aria-hidden="true" /></a></Show>
       </div>
     </div>
   );

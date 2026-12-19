@@ -2,7 +2,7 @@
 
 .memory-group .durable-thread-count {
   font-variant-numeric: tabular-nums;
-  color: var(--text-tertiary);
+  color: var(--ink-faint);
 }
 
 .chat-panel-tabpanel {
@@ -10,8 +10,8 @@
 }
 
 /* Side panels (Memory, app views, Room, run) sit on the sidebar surface, like the Rooms mockups. */
-.chat-side-panel.durable-side-panel { background: var(--bg-surface); }
-.durable-side-panel .chat-panel-tab button:is(:hover, [aria-selected="true"]) { background: var(--bg-base); }
+.chat-side-panel.durable-side-panel { background: var(--surface); }
+.durable-side-panel .chat-panel-tab button:is(:hover, [aria-selected="true"]) { background: var(--canvas); }
 
 /* Same icon button as the Room panel header; centred on the h2 line below. */
 .memory-standalone-close {
@@ -26,21 +26,21 @@
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--ink-muted);
   font-size: 15px;
   cursor: pointer;
   transition: background-color 150ms ease-out, color 150ms ease-out;
 }
-.memory-standalone-close:hover { background: var(--bg-raised); color: var(--text-primary); }
-.memory-standalone-close:active { background: var(--border-default); }
-.memory-standalone-close:focus-visible { outline: 2px solid var(--text-secondary); outline-offset: 1px; }
+.memory-standalone-close:hover { background: var(--hover); color: var(--ink); }
+.memory-standalone-close:active { background: var(--line-control); }
+.memory-standalone-close:focus-visible { outline: 2px solid var(--ink-muted); outline-offset: 1px; }
 
 .memory-panel {
   flex: 1;
   min-height: 0;
   overflow: auto;
   padding: 20px 20px 24px;
-  color: var(--text-primary);
+  color: var(--ink);
   font-size: 13px;
 }
 
@@ -53,9 +53,9 @@
 
 .memory-gauge {
   padding: 12px;
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--line-control);
   border-radius: 8px;
-  background: var(--bg-base);
+  background: var(--canvas);
 }
 
 .memory-gauge-top {
@@ -69,7 +69,7 @@
 .memory-topic-toggle time,
 .memory-topic cite,
 .memory-empty {
-  color: var(--text-secondary);
+  color: var(--ink-muted);
   font-size: 11px;
 }
 
@@ -83,7 +83,7 @@
   margin-top: 8px;
   overflow: hidden;
   border-radius: 3px;
-  background: var(--border-default);
+  background: var(--line-control);
 }
 
 .memory-gauge-track span {
@@ -95,7 +95,7 @@
 .memory-group,
 .memory-plan {
   margin-top: 12px;
-  border-top: 1px solid var(--border-default);
+  border-top: 1px solid var(--line-control);
 }
 
 .memory-group summary {
@@ -121,7 +121,7 @@
 
 .memory-topic-toggle:hover,
 .memory-topic-toggle[aria-expanded="true"] {
-  background: var(--bg-raised);
+  background: var(--hover);
 }
 
 .memory-topic-toggle span {
@@ -131,8 +131,8 @@
   text-overflow: ellipsis;
 }
 
-.memory-topic-toggle i {
-  color: var(--text-secondary);
+.memory-topic-toggle .lucide {
+  color: var(--ink-muted);
   width: 14px;
 }
 
@@ -164,11 +164,11 @@
 
 .memory-topic-open .memory-topic-heading:hover,
 .memory-topic-open .memory-topic-heading:has(.memory-topic-toggle[aria-expanded="true"]) {
-  background: var(--bg-raised);
+  background: var(--hover);
 }
 
 .memory-topic-open .memory-topic-heading.memory-topic-confirming {
-  background: color-mix(in oklch, var(--primary) 7%, var(--bg-surface));
+  background: color-mix(in oklch, var(--primary) 7%, var(--surface));
   box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--primary) 26%, transparent);
 }
 
@@ -181,7 +181,7 @@
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--ink-muted);
   cursor: pointer;
 }
 
@@ -223,8 +223,8 @@
 
 .memory-topic-done .memory-topic-circle span {
   color: var(--on-ink);
-  border-color: var(--primary-solid);
-  background: var(--primary-solid);
+  border-color: var(--primary);
+  background: var(--primary);
 }
 
 .memory-topic-done .memory-topic-circle span::after {
@@ -234,7 +234,7 @@
 
 .memory-topic-done .memory-topic-toggle span {
   text-decoration: line-through;
-  color: var(--text-secondary);
+  color: var(--ink-muted);
 }
 
 .memory-topic-actions {
@@ -263,21 +263,21 @@
 }
 
 .memory-topic-cancel {
-  color: var(--text-secondary);
+  color: var(--ink-muted);
   background: transparent;
 }
 
-.memory-topic-cancel:enabled:hover { background: var(--bg-raised); color: var(--text-primary); }
+.memory-topic-cancel:enabled:hover { background: var(--hover); color: var(--ink); }
 .memory-topic-cancel:disabled { opacity: 0.6; cursor: default; }
 
 .memory-topic-mark-done {
   position: relative;
-  background: var(--primary-solid);
+  background: var(--primary);
   color: var(--on-ink);
 }
 
 .memory-topic-mark-done:not([aria-busy="true"]):hover {
-  background: color-mix(in oklch, var(--primary-solid) 88%, var(--on-ink));
+  background: color-mix(in oklch, var(--primary) 88%, var(--on-ink));
 }
 
 .memory-topic-mark-done[aria-busy="true"] { cursor: progress; }
@@ -287,14 +287,14 @@
   position: absolute;
   inset: 0;
   margin: auto;
-  border-color: rgb(255 255 255 / 40%);
+  border-color: color-mix(in srgb, currentColor 40%, transparent);
   border-top-color: currentColor;
 }
 
 .memory-topic-circle:focus-visible,
 .memory-topic-cancel:focus-visible,
 .memory-topic-mark-done:focus {
-  outline: 2px solid var(--text-secondary);
+  outline: 2px solid var(--ink-muted);
   outline-offset: -2px;
 }
 
@@ -306,7 +306,7 @@
   flex-wrap: wrap;
   gap: 6px;
   padding: 2px 10px 6px var(--memory-circle-size);
-  color: var(--text-secondary);
+  color: var(--ink-muted);
   font-size: 12px;
   line-height: 16px;
 }
@@ -316,14 +316,14 @@
   border: 0;
   border-radius: 4px;
   background: transparent;
-  color: var(--text-primary);
+  color: var(--ink);
   font: inherit;
   text-decoration: underline;
   text-underline-offset: 3px;
   cursor: pointer;
 }
 
-.memory-topic-error button:enabled:hover { background: var(--bg-raised); }
+.memory-topic-error button:enabled:hover { background: var(--hover); }
 .memory-topic-error button:disabled { opacity: 0.6; cursor: default; }
 
 @media (pointer: coarse) {
@@ -337,8 +337,8 @@
 .memory-topic-content blockquote {
   margin: 8px 0;
   padding: 8px 10px;
-  border-inline-start: 2px solid var(--border-default);
-  background: var(--bg-raised);
+  border-inline-start: 2px solid var(--line-control);
+  background: var(--hover);
   overflow-wrap: anywhere;
 }
 
@@ -358,11 +358,11 @@
 
 .memory-refs button,
 .memory-error button {
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--line-control);
   border-radius: 5px;
   padding: 4px 7px;
-  background: var(--bg-raised);
-  color: var(--text-primary);
+  background: var(--hover);
+  color: var(--ink);
   cursor: pointer;
 }
 
@@ -378,7 +378,7 @@
 
 .memory-plan h4 {
   margin: 10px 0 4px;
-  color: var(--text-secondary);
+  color: var(--ink-muted);
   font-size: 12px;
 }
 
@@ -392,8 +392,8 @@
 .chat-side-panel-overlay.durable-side-panel {
   inset-inline-start: auto;
   width: min(100%, 420px) !important;
-  border-inline-start: 1px solid var(--border-default);
-  box-shadow: var(--shadow-md);
+  border-inline-start: 1px solid var(--line-control);
+  box-shadow: color-mix(in srgb, var(--scrim) 50%, transparent);
   animation: memory-panel-enter 180ms ease-out;
 }
 

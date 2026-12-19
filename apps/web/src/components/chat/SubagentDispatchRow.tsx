@@ -1,3 +1,4 @@
+import { Icon } from "../ui/Icon";
 import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js";
 import type { FeedToolCall, SubagentRun } from "@mage/shared/types";
 import { createCopyFeedback } from "../CopyButton";
@@ -5,14 +6,14 @@ import { ThreadWorking } from "./ThreadWorking";
 import { subagentElapsed, subagentIsRunning, type ChatSubagents } from "./chat-subagents";
 import { subagentGist, subagentSummary } from "./subagent-gist";
 
-const working = { icon: "", label: "Working", verb: "working" };
+const working = { icon: "loader-circle", label: "Working", verb: "working" } as const;
 export const subagentStatuses = {
   starting: working,
   running: working,
-  done: { icon: "fa-circle-check", label: "Done", verb: "finished" },
-  error: { icon: "fa-circle-xmark", label: "Failed", verb: "failed" },
-  interrupted: { icon: "fa-circle-stop", label: "Stopped", verb: "stopped" },
-};
+  done: { icon: "circle-check", label: "Done", verb: "finished" },
+  error: { icon: "circle-x", label: "Failed", verb: "failed" },
+  interrupted: { icon: "circle-stop", label: "Stopped", verb: "stopped" },
+} as const;
 
 const cliNames = {
   pi: "Pi CLI",
@@ -104,8 +105,8 @@ export function SubagentDispatchRow(props: {
       data-subagent-call={props.call.id} classList={{ "subagent-dispatch-flash": props.flashing === props.call.id }}>
       <div class="subagent-dispatch-header">
         <button type="button" class="feed-subagent-toggle" aria-expanded={expanded()} onClick={() => setExpanded(!expanded())}>
-          <i class="feed-subagent-chevron fa-solid fa-chevron-right" aria-hidden="true" />
-          <Show when={running()} fallback={<i class={`feed-subagent-status fa-solid ${status().icon}`} role="img" aria-label={status().label} />}>
+          <Icon name="chevron-right" class="feed-subagent-chevron" aria-hidden="true" />
+          <Show when={running()} fallback={<Icon name={status().icon} class="feed-subagent-status" role="img" aria-label={status().label} />}>
             <ThreadWorking decorative />
           </Show>
           <span class="feed-subagent-summary">

@@ -1,3 +1,4 @@
+import { Icon } from "./ui/Icon";
 import { For, Show, createResource, createSignal, onCleanup } from "solid-js";
 import { createImportToken, fetchImportTokens, revokeImportToken, type CreatedImportToken } from "../api/skills";
 import type { GatewayName } from "../api/gateway";
@@ -60,16 +61,16 @@ export function SkillImportDialog(props: { onClose: () => void; gateway?: Gatewa
       <li><span>Copy the prompt and paste it into Claude or ChatGPT. For 24 hours, it can send skill files to your library. <strong>If you want to import specific skills, do not forget to customize the prompt to name them first.</strong></span></li>
       <li>Turn on the skills that you want. Imported skills stay off until you turn them on.</li>
     </ol>
-    <Show when={created()} fallback={<div class="skill-dialog-start"><Button variant="primary" icon="fa-solid fa-key" disabled={busy() || unknown()} onClick={() => void run(async () => { const token = await createImportToken(gateway); if (disposed) return; setCreated(token); await refetch(); })}>Generate import token</Button></div>}>{(token) => <Show when={!addressProblem()} fallback={<p class="skill-dialog-status" role="alert">{addressProblem()} Revoke the token below, then generate a new one.</p>}><section class="skill-dialog-token" aria-label="New import token">
-      <p class="skill-dialog-notice"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true" />Copy the prompt now. The token shows only once. It expires {formatDate(token().expiresAt)}.</p>
+    <Show when={created()} fallback={<div class="skill-dialog-start"><Button variant="primary" icon="key-round" disabled={busy() || unknown()} onClick={() => void run(async () => { const token = await createImportToken(gateway); if (disposed) return; setCreated(token); await refetch(); })}>Generate import token</Button></div>}>{(token) => <Show when={!addressProblem()} fallback={<p class="skill-dialog-status" role="alert">{addressProblem()} Revoke the token below, then generate a new one.</p>}><section class="skill-dialog-token" aria-label="New import token">
+      <p class="skill-dialog-notice"><Icon name="triangle-exclamation-point" aria-hidden="true" />Copy the prompt now. The token shows only once. It expires {formatDate(token().expiresAt)}.</p>
       <Show when={gateway !== undefined}><p class="skill-dialog-status" role="note">{IMPORT_REACH_NOTE}</p></Show>
       <div class="skill-dialog-field">
-        <div class="skill-dialog-field-head"><span>Prompt to paste</span><Button variant="primary" icon={copied() === "prompt" ? "fa-solid fa-check" : "fa-regular fa-copy"} onClick={() => void copy("prompt", token().prompt)} disabled={busy()}>{copyLabel("prompt", "Copy prompt")}</Button></div>
+        <div class="skill-dialog-field-head"><span>Prompt to paste</span><Button variant="primary" icon={copied() === "prompt" ? "check" : "copy"} onClick={() => void copy("prompt", token().prompt)} disabled={busy()}>{copyLabel("prompt", "Copy prompt")}</Button></div>
         <textarea aria-label="Import prompt" readonly rows={8} value={token().prompt} />
       </div>
       <div class="skill-dialog-field">
         <div class="skill-dialog-field-head"><span>Token only</span></div>
-        <div class="skill-dialog-inline"><input aria-label="Import token" readonly value={token().token} /><Button icon={copied() === "token" ? "fa-solid fa-check" : "fa-regular fa-copy"} onClick={() => void copy("token", token().token)} disabled={busy()}>{copyLabel("token", "Copy token")}</Button></div>
+        <div class="skill-dialog-inline"><input aria-label="Import token" readonly value={token().token} /><Button icon={copied() === "token" ? "check" : "copy"} onClick={() => void copy("token", token().token)} disabled={busy()}>{copyLabel("token", "Copy token")}</Button></div>
       </div>
     </section></Show>}</Show>
     <section class="skill-dialog-section" aria-labelledby="skill-import-active">
@@ -81,7 +82,7 @@ export function SkillImportDialog(props: { onClose: () => void; gateway?: Gatewa
           <ul class="skill-dialog-list">
             <For each={tokens()?.tokens}>{(token) => <li>
               <div><strong>Import token</strong><span>Expires {formatDate(token.expiresAt)}</span></div>
-              <Button icon="fa-solid fa-ban" aria-label={`Revoke import token ${token.id}`} disabled={busy() || unknown()} onClick={() => void run(async () => { await revokeImportToken(token.id, gateway); if (disposed) return; if (created()?.id === token.id) setCreated(undefined); await refetch(); })}>Revoke</Button>
+              <Button icon="ban" aria-label={`Revoke import token ${token.id}`} disabled={busy() || unknown()} onClick={() => void run(async () => { await revokeImportToken(token.id, gateway); if (disposed) return; if (created()?.id === token.id) setCreated(undefined); await refetch(); })}>Revoke</Button>
             </li>}</For>
           </ul>
         </Show>

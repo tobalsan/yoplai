@@ -1,3 +1,4 @@
+import { Icon } from "../components/ui/Icon";
 import { A, useLocation, useNavigate, useParams } from "@solidjs/router";
 import { createMemo, Show } from "solid-js";
 import { dashboardDateFormat, rowTargets } from "../components/DashboardListRow";
@@ -59,7 +60,7 @@ export function Dashboard() {
       <FrameView target={target()} mode="panel" onNavigate={followDashboard} renderHeader={(checkedChatHref) => (
         <header class="dashboards-header dashboard-view-header">
           <A class="agent-form-back" href={dashboardHref(shared() ? "shared" : "owned", scopeForGateway(preferences.chosen("dashboards")))}>
-            <i class="fa-solid fa-arrow-left" aria-hidden="true" />
+            <Icon name="arrow-left" aria-hidden="true" />
             {shared() ? "Shared with me" : "Your dashboards"}
           </A>
           <div class="dashboard-view-heading">
@@ -72,11 +73,11 @@ export function Dashboard() {
             <div class="dashboard-view-actions">
               <Show when={checkedChatHref ? checkedChatHref() : localTargets()?.chat}>{(href) =>
                 <A class="dashboard-view-action" href={href()} title={askLabel()}>
-                  <i class="fa-solid fa-comment" aria-hidden="true" /><span>{askLabel()}</span>
+                  <Icon name="message-circle" aria-hidden="true" /><span>{askLabel()}</span>
                 </A>
               }</Show>
               <a class="dashboard-view-action" href={openHref()} target="_blank" rel="noopener noreferrer">
-                <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true" />Open in new tab
+                <Icon name="external-link" aria-hidden="true" />Open in new tab
               </a>
             </div>
           </div>

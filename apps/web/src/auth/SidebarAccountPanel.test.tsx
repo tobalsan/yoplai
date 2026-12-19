@@ -65,7 +65,7 @@ describe("SidebarAccountPanel", () => {
     setCapabilitiesForTests({ multiUser: true });
     const dispose = render(() => <SidebarAccountPanel />, document.body);
     const toggle = getByRole(document.body, "button", { name: "Settings" });
-    expect(toggle.querySelector(".fa-gear")).not.toBeNull();
+    expect(toggle.querySelector(".lucide-settings")).not.toBeNull();
     expect(toggle.getAttribute("aria-haspopup")).toBe("menu");
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(document.body.textContent).not.toContain("TU");
@@ -83,8 +83,8 @@ describe("SidebarAccountPanel", () => {
     expect(items.map((item) => item.textContent?.trim())).toEqual(["Settings", "Archive", "Sign out"]);
     expect(items[0].getAttribute("href")).toBe("/settings");
     expect(items[1].getAttribute("href")).toBe("/archive");
-    expect(menu.querySelector(".fa-box-archive")).not.toBeNull();
-    expect(menu.querySelector(".fa-right-from-bracket")).not.toBeNull();
+    expect(menu.querySelector(".lucide-archive")).not.toBeNull();
+    expect(menu.querySelector(".lucide-log-out")).not.toBeNull();
     const rows = Array.from(menu.children).map((row) => row.textContent?.trim());
     expect(rows.slice(-2)).toEqual(["TUTest Usertest@example.com", "Sign out"]);
     expect(within(menu).getByRole("radiogroup", { name: "Theme" })).toBeTruthy();

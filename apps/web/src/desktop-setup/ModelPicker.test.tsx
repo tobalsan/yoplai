@@ -112,7 +112,7 @@ it("gives each extra CLI its own Device tab with its name and icon", () => {
     ]);
     expect(panel.queryByRole("option", { name: /Aster/ })).toBeNull();
     const antigravityTab = device.getByRole("tab", { name: "Antigravity" });
-    expect(antigravityTab.querySelector(".fa-terminal")).toBeTruthy();
+    expect(antigravityTab.querySelector(".lucide-terminal")).toBeTruthy();
     fireEvent.click(antigravityTab);
     expect(within(getByRole(root, "tabpanel", { name: "Antigravity" })).getByRole("option", { name: /Aster/ })).toBeTruthy();
     fireEvent.click(device.getByRole("tab", { name: "Grok CLI" }));

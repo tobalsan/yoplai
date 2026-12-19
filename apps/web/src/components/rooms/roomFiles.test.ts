@@ -32,6 +32,6 @@ it("trusts the extension over the declared type", () => {
 });
 
 it("uses the Word icon for modern and legacy Word documents", () => {
-  expect(fileIcons.docx).toBe("fa-file-word");
-  expect(fileIcons.doc).toBe("fa-file-word");
+  expect(fileIcons.docx).toBe("file-type-corner");
+  expect(fileIcons.doc).toBe("file-type-corner");
 });

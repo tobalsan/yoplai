@@ -13,15 +13,15 @@
   min-width: 0;
   margin: 0 auto 0 0;
   overflow: hidden;
-  color: var(--text-primary);
+  color: var(--ink);
   font-size: 15px;
   font-weight: 600;
   white-space: nowrap;
 }
 
-.room-toolbar-hash { color: var(--text-tertiary); font-size: 18px; font-weight: 500; }
+.room-toolbar-hash { color: var(--ink-faint); font-size: 18px; font-weight: 500; }
 .room-toolbar-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.room-toolbar-sub { color: var(--text-secondary); font-size: 13px; font-weight: 400; }
+.room-toolbar-sub { color: var(--ink-muted); font-size: 13px; font-weight: 400; }
 
 .room-pill {
   display: inline-flex;
@@ -30,26 +30,26 @@
   gap: 7px;
   height: 32px;
   padding: 0 12px 0 6px;
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--line-control);
   border-radius: 999px;
-  background: var(--bg-surface);
-  color: var(--text-primary);
+  background: var(--surface);
+  color: var(--ink);
   font: inherit;
   font-size: 13px;
   cursor: pointer;
 }
 
-.room-pill:hover { background: var(--bg-raised); }
+.room-pill:hover { background: var(--hover); }
 .room-pill[aria-pressed="true"] {
-  background: var(--bg-raised);
-  border-color: color-mix(in srgb, var(--text-primary) 25%, var(--border-default));
+  background: var(--hover);
+  border-color: color-mix(in srgb, var(--ink) 25%, var(--line-control));
 }
-.room-pill:focus-visible { outline: 2px solid var(--text-secondary); outline-offset: 1px; }
-.room-pill .room-faces { --faces-ring: var(--bg-surface); }
-.room-pill:is(:hover, [aria-pressed="true"]) .room-faces { --faces-ring: var(--bg-raised); }
+.room-pill:focus-visible { outline: 2px solid var(--ink-muted); outline-offset: 1px; }
+.room-pill .room-faces { --faces-ring: var(--surface); }
+.room-pill:is(:hover, [aria-pressed="true"]) .room-faces { --faces-ring: var(--hover); }
 .room-pill .room-faces:empty { display: none; }
 .room-share-pill { gap: 8px; padding: 0 12px; }
-.room-share-pill i { color: var(--text-secondary); font-size: 12px; }
+.room-share-pill .lucide { color: var(--ink-muted); width: 12px; height: 12px; }
 
 .room-view .room-body { min-height: 0; }
 
@@ -71,10 +71,10 @@
   padding: 0 0 0 44px;
   border: 0;
   background: transparent;
-  color: var(--text-primary);
+  color: var(--ink);
 }
 
-[data-theme="light"] .room-view .room-messages .message.user { color: var(--text-primary); }
+[data-theme="light"] .room-view .room-messages .message.user { color: var(--ink); }
 
 .room-view .message.user .message-time,
 .room-assistant-attribution {
@@ -83,18 +83,18 @@
   align-items: baseline;
   gap: 8px;
   margin: 1px 0 3px;
-  color: var(--text-primary);
+  color: var(--ink);
   font-size: 14.5px;
   text-align: left;
 }
 
 .room-view .feed-sender { font-size: 14.5px; font-weight: 600; }
-.room-view .feed-sender-tag { color: var(--text-tertiary); font-size: 11.5px; font-weight: 400; }
+.room-view .feed-sender-tag { color: var(--ink-faint); font-size: 11.5px; font-weight: 400; }
 .room-view .message.user .feed-sender-tag:first-of-type { font-size: 12.5px; }
 
 .room-view .message-time time,
 .room-assistant-attribution time {
-  color: var(--text-tertiary);
+  color: var(--ink-faint);
   font-size: 12px;
   font-weight: 400;
   font-variant-numeric: tabular-nums;
@@ -136,7 +136,7 @@
   inset: -6px -12px -16px;
   z-index: -1;
   border-radius: 10px;
-  background: color-mix(in srgb, var(--text-primary) 3%, transparent);
+  background: color-mix(in srgb, var(--ink) 3%, transparent);
   opacity: 0;
   pointer-events: none;
   transition: opacity 120ms ease-out;
@@ -159,8 +159,8 @@
 /* Scrollbar hidden until the feed scrolls, like the chat history list (createScrollReveal). */
 .room-view .room-messages { scrollbar-width: thin; scrollbar-color: transparent transparent; transition: scrollbar-color 300ms ease; }
 .room-view .room-messages::-webkit-scrollbar-thumb { background: transparent; border-radius: 999px; }
-.room-view .room-messages.scrolling { scrollbar-color: var(--border-default) transparent; }
-.room-view .room-messages.scrolling::-webkit-scrollbar-thumb { background: var(--border-default); }
+.room-view .room-messages.scrolling { scrollbar-color: var(--line-control) transparent; }
+.room-view .room-messages.scrolling::-webkit-scrollbar-thumb { background: var(--line-control); }
 
 .room-empty {
   width: 100%;
@@ -175,9 +175,9 @@
   height: 56px;
   place-items: center;
   border-radius: 14px;
-  background: var(--bg-surface);
-  box-shadow: inset 0 0 0 1px var(--border-default);
-  color: var(--text-secondary);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line-control);
+  color: var(--ink-muted);
   font-size: 28px;
 }
 
@@ -191,7 +191,7 @@
 
 .room-empty p {
   margin: 0;
-  color: var(--text-secondary);
+  color: var(--ink-muted);
   font-size: 14.5px;
   line-height: 1.55;
 }
@@ -210,9 +210,9 @@
 .room-empty-action {
   display: inline-flex;
   align-items: center;
-  border: 1px solid var(--border-default);
-  background: var(--bg-surface);
-  color: var(--text-primary);
+  border: 1px solid var(--line-control);
+  background: var(--surface);
+  color: var(--ink);
   font: inherit;
   cursor: pointer;
 }
@@ -235,9 +235,9 @@
   font-weight: 500;
 }
 
-.room-empty-action i { color: var(--text-secondary); font-size: 11px; }
-.room-empty-chip:hover, .room-empty-action:hover { background: var(--bg-raised); }
-.room-empty-chip:focus-visible, .room-empty-action:focus-visible { outline: 2px solid var(--text-secondary); outline-offset: 1px; }
+.room-empty-action .lucide { color: var(--ink-muted); width: 11px; height: 11px; }
+.room-empty-chip:hover, .room-empty-action:hover { background: var(--hover); }
+.room-empty-chip:focus-visible, .room-empty-action:focus-visible { outline: 2px solid var(--ink-muted); outline-offset: 1px; }
 
 @media (max-width: 720px) {
   .room-toolbar-sub, .room-pill-label, .room-share-pill { display: none; }
@@ -252,7 +252,7 @@
     inset: auto 0 0;
     max-height: 88dvh;
     border-radius: 14px 14px 0 0;
-    border-top: 1px solid var(--border-default);
+    border-top: 1px solid var(--line-control);
     animation: room-sheet-enter 180ms ease-out;
   }
 
@@ -266,7 +266,7 @@
     inset: 0;
     z-index: 45;
     border: 0;
-    background: rgb(0 0 0 / 38%);
+    background: var(--scrim);
   }
 }
 
@@ -276,15 +276,15 @@
 
 .room-ended-trace {
   margin: 8px 16px 0;
-  color: var(--text-secondary);
+  color: var(--ink-muted);
   font-size: 13px;
 }
 
 .room-archived {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   margin: 0 16px 16px; padding: 12px 16px;
-  border: 1px solid var(--border-default); border-radius: 10px;
-  background: var(--bg-surface); color: var(--text-secondary); font-size: 14px;
+  border: 1px solid var(--line-control); border-radius: 10px;
+  background: var(--surface); color: var(--ink-muted); font-size: 14px;
 }
 
 /* Reply in thread sits under a room message, left-aligned with its text like the agent replies' actions. */
@@ -292,7 +292,7 @@
 .room-view .feed-user-actions .copy-button { width: 28px; height: 28px; padding: 0; justify-content: center; }
 .room-view .feed-row:has(> .feed-user-actions) { gap: 0; }
 
-.room-thread-loading { padding: 16px; color: var(--text-secondary); font-size: 13px; }
+.room-thread-loading { padding: 16px; color: var(--ink-muted); font-size: 13px; }
 
 /* On a phone the header names the open thread instead of the room. */
 .room-toolbar-thread { display: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; }

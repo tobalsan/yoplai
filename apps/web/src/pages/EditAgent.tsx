@@ -1,3 +1,4 @@
+import { Icon } from "../components/ui/Icon";
 import { missingChannelSettings } from "../lib/auto-form-schema";
 import { releaseCatalogChanged } from "../api/release-catalog";
 import { decodeRouteParam } from "../lib/path";
@@ -215,7 +216,7 @@ function AgentVisibility(props: { agentId: string; public: boolean; canManage: b
       {/* The title sits on a wrapper because disabled buttons do not always show it. */}
       <span class="edit-agent-visibility" title={tooltip()}>
         <button type="button" class="edit-agent-visibility-toggle" aria-label="Agent visibility" aria-pressed={props.public} disabled={busy() || !props.canManage} onClick={() => void toggle()}>
-          <i class={props.public ? "fa-solid fa-globe" : "fa-solid fa-lock"} aria-hidden="true" />
+          <Icon name={props.public ? "globe" : "lock"} aria-hidden="true" />
           {busy() ? "Saving…" : props.public ? "Public" : "Private"}
         </button>
       </span>
@@ -793,7 +794,7 @@ export function EditAgent() {
                 aria-pressed={showPrivateItems()}
                 title={showPrivateItems() ? "Hide other users’ private items" : "Show other users’ private items"}
                 onClick={togglePrivateItems}
-              ><i class={showPrivateItems() ? "fa-solid fa-eye" : "fa-solid fa-eye-slash"} aria-hidden="true" /></button>
+              ><Icon name={showPrivateItems() ? "eye" : "eye-off"} aria-hidden="true" /></button>
             </Show>
           </div>
         </Show>
@@ -1049,7 +1050,7 @@ export function EditAgent() {
           display: flex;
           align-items: flex-end;
           margin-top: 28px;
-          border-bottom: 1px solid var(--border-default);
+          border-bottom: 1px solid var(--line-control);
         }
 
         .edit-agent-tabs {
@@ -1064,13 +1065,13 @@ export function EditAgent() {
           border: 0;
           border-bottom: 2px solid transparent;
           background: none;
-          color: var(--text-secondary);
+          color: var(--ink-muted);
           cursor: pointer;
         }
 
         .edit-agent-tabs button[aria-selected="true"] {
           border-bottom-color: var(--primary);
-          color: var(--text-primary);
+          color: var(--ink);
         }
 
         .edit-agent-private-toggle {
@@ -1084,17 +1085,17 @@ export function EditAgent() {
           border: 0;
           border-radius: 6px;
           background: transparent;
-          color: var(--text-muted);
+          color: var(--ink-faint);
           font-size: 14px;
           cursor: pointer;
         }
         .edit-agent-private-toggle:hover,
-        .edit-agent-private-toggle:active { background: var(--bg-raised); color: var(--text-secondary); }
+        .edit-agent-private-toggle:active { background: var(--hover); color: var(--ink-muted); }
         .edit-agent-private-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
         .edit-agent-dashboards {
           max-width: 800px;
-          color: var(--text-secondary);
+          color: var(--ink-muted);
         }
 
         .edit-agent-dashboard-list {
@@ -1102,33 +1103,33 @@ export function EditAgent() {
           padding: 0;
         }
 
-        .edit-agent-subpages { margin-top: 20px; font-size: 13px; color: var(--text-secondary); }
+        .edit-agent-subpages { margin-top: 20px; font-size: 13px; color: var(--ink-muted); }
         .edit-agent-subpages p { margin: 4px 0 8px; font-size: 12px; }
         .edit-agent-subpages ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
         .edit-agent-subpages li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
         .edit-agent-subpage-actions { margin-left: auto; }
-        .edit-agent-subpages strong { color: var(--text-primary); }
+        .edit-agent-subpages strong { color: var(--ink); }
         .edit-agent-subpages span { font-size: 12px; }
 
         .edit-agent-back {
           display: inline-block;
           margin-bottom: 20px;
           font-size: 14px;
-          color: var(--text-secondary);
+          color: var(--ink-muted);
           text-decoration: none;
         }
 
         .edit-agent-back:hover {
-          color: var(--text-primary);
+          color: var(--ink);
         }
 
         .loading, .error {
           padding: 24px 0;
-          color: var(--text-tertiary);
+          color: var(--ink-faint);
         }
 
         .error {
-          color: #e55;
+          color: var(--danger);
         }
 
         .edit-agent-header {
@@ -1141,7 +1142,7 @@ export function EditAgent() {
           width: 72px;
           height: 72px;
           border-radius: 14px;
-          background: var(--bg-raised);
+          background: var(--hover);
           display: flex;
           align-items: center;
           justify-content: center;
@@ -1168,13 +1169,13 @@ export function EditAgent() {
           margin: 0;
           font-size: 24px;
           font-weight: 700;
-          color: var(--text-primary);
+          color: var(--ink);
         }
 
         .edit-agent-role {
           margin-top: 4px;
           font-size: 14px;
-          color: var(--text-tertiary);
+          color: var(--ink-faint);
           overflow: hidden;
           text-overflow: ellipsis;
           white-space: nowrap;
@@ -1196,7 +1197,7 @@ export function EditAgent() {
           margin: 0 0 4px;
           font-size: 16px;
           font-weight: 600;
-          color: var(--text-primary);
+          color: var(--ink);
         }
 
         .edit-agent-team-head {
@@ -1222,23 +1223,23 @@ export function EditAgent() {
         .edit-agent-team-pill {
           padding: 5px 12px;
           border-radius: 999px;
-          border: 1px solid var(--border-default);
+          border: 1px solid var(--line-control);
           background: transparent;
-          color: var(--text-tertiary);
+          color: var(--ink-faint);
           font-size: 13px;
           cursor: pointer;
           transition: color 0.15s ease-out, border-color 0.15s ease-out, background 0.15s ease-out;
         }
 
         .edit-agent-team-pill:hover:not(:disabled) {
-          color: var(--text-primary);
-          border-color: var(--text-tertiary);
+          color: var(--ink);
+          border-color: var(--ink-faint);
         }
 
         .edit-agent-team-pill.selected {
           background: color-mix(in oklab, var(--primary) 14%, transparent);
           border-color: color-mix(in oklab, var(--primary) 45%, transparent);
-          color: var(--text-primary);
+          color: var(--ink);
         }
 
         .edit-agent-team-pill:disabled {
@@ -1255,12 +1256,12 @@ export function EditAgent() {
           background: none;
           padding: 0;
           font-size: 13px;
-          color: var(--text-tertiary);
+          color: var(--ink-faint);
           cursor: pointer;
         }
 
         .edit-agent-team-cancel:hover {
-          color: var(--text-primary);
+          color: var(--ink);
         }
 
         .edit-agent-team-select {
@@ -1268,15 +1269,15 @@ export function EditAgent() {
           min-width: 0;
           padding: 8px 10px;
           border-radius: 6px;
-          border: 1px solid var(--border-default);
-          background: var(--bg-raised);
-          color: var(--text-primary);
+          border: 1px solid var(--line-control);
+          background: var(--hover);
+          color: var(--ink);
           font-size: 14px;
         }
 
         .edit-agent-team-warning {
           font-size: 13px;
-          color: #d97706;
+          color: var(--warning);
           margin: 0;
         }
 
@@ -1298,8 +1299,8 @@ export function EditAgent() {
           gap: 6px;
         }
 
-        .edit-agent-visibility-toggle i {
-          font-size: 11px;
+        .edit-agent-visibility-toggle .lucide {
+          width: 11px; height: 11px;
         }
 
         .edit-agent-team-button:disabled,
@@ -1310,7 +1311,7 @@ export function EditAgent() {
 
         .edit-agent-team-error {
           font-size: 13px;
-          color: #e55;
+          color: var(--danger);
           margin: 0;
         }
 
@@ -1324,7 +1325,7 @@ export function EditAgent() {
 
         .edit-agent-ext-empty {
           font-size: 13px;
-          color: var(--text-tertiary);
+          color: var(--ink-faint);
         }
 
         .edit-agent-ext-loading {
@@ -1334,14 +1335,14 @@ export function EditAgent() {
           min-height: 120px;
           justify-content: center;
           font-size: 13px;
-          color: var(--text-secondary);
+          color: var(--ink-muted);
         }
 
         .edit-agent-ext-spinner {
           width: 18px;
           height: 18px;
-          border: 2px solid var(--border-default);
-          border-top-color: var(--text-secondary);
+          border: 2px solid var(--line-control);
+          border-top-color: var(--ink-muted);
           border-radius: 50%;
           animation: edit-agent-ext-spin 0.8s linear infinite;
         }
@@ -1364,8 +1365,8 @@ export function EditAgent() {
           padding: 14px;
           min-height: 120px;
           border-radius: 10px;
-          border: 1px solid var(--border-default);
-          background: var(--bg-raised);
+          border: 1px solid var(--line-control);
+          background: var(--hover);
         }
 
         .edit-agent-ext-open {
@@ -1384,7 +1385,7 @@ export function EditAgent() {
         }
 
         .edit-agent-ext-open:hover {
-          background: var(--bg-hover, rgba(120, 120, 120, 0.08));
+          background: var(--hover);
         }
 
         .edit-agent-ext-icon {
@@ -1392,10 +1393,11 @@ export function EditAgent() {
           width: 44px;
           height: 44px;
           border-radius: 8px;
-          background: #fff;
+          color-scheme: light;
+          background: Canvas;
           padding: 6px;
-          border: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.06));
-          color: var(--text-tertiary);
+          border: 1px solid var(--line);
+          color: var(--ink-faint);
           display: flex;
           align-items: center;
           justify-content: center;
@@ -1431,14 +1433,14 @@ export function EditAgent() {
         .edit-agent-ext-name {
           font-size: 14px;
           font-weight: 600;
-          color: var(--text-primary);
+          color: var(--ink);
         }
 
-        .edit-agent-ext-system { display: inline-block; margin-left: 8px; border: 1px solid var(--border-default); border-radius: 4px; padding: 1px 5px; font-size: 10px; color: var(--text-secondary); }
+        .edit-agent-ext-system { display: inline-block; margin-left: 8px; border: 1px solid var(--line-control); border-radius: 4px; padding: 1px 5px; font-size: 10px; color: var(--ink-muted); }
 
         .edit-agent-ext-desc {
           font-size: 12px;
-          color: var(--text-tertiary);
+          color: var(--ink-faint);
           overflow: hidden;
           display: -webkit-box;
           -webkit-line-clamp: 3;
@@ -1458,8 +1460,8 @@ export function EditAgent() {
         }
 
         .edit-agent-ext-add {
-          border: 1px solid var(--border-default);
-          color: var(--text-secondary);
+          border: 1px solid var(--line-control);
+          color: var(--ink-muted);
           font-size: 20px;
           line-height: 1;
           text-decoration: none;
@@ -1467,13 +1469,13 @@ export function EditAgent() {
         }
 
         .edit-agent-ext-add:hover {
-          background: var(--bg-hover, rgba(120, 120, 120, 0.08));
-          color: var(--text-primary);
+          background: var(--hover);
+          color: var(--ink);
         }
 
         .edit-agent-ext-check {
-          background: rgba(22, 163, 74, 0.12);
-          color: #16a34a;
+          background: var(--success-wash);
+          color: var(--success);
         }
 
         .edit-agent-ext-check svg {

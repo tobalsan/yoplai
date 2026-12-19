@@ -1,4 +1,5 @@
 import { createEffect, createSignal, createUniqueId, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { Icon } from "../ui/Icon";
 
 export function ChatToolbarOverflow(props: { children: JSX.Element }) {
   const [compact, setCompact] = createSignal(false);
@@ -47,11 +48,7 @@ export function ChatToolbarOverflow(props: { children: JSX.Element }) {
           aria-controls={id}
           onClick={() => setOpen(!open())}
         >
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <circle cx="5" cy="12" r="1.6" />
-            <circle cx="12" cy="12" r="1.6" />
-            <circle cx="19" cy="12" r="1.6" />
-          </svg>
+          <Icon name="ellipsis" aria-hidden="true" />
         </button>
       </Show>
       <div id={id} class="chat-overflow-controls" hidden={compact() && !open()}>

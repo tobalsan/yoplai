@@ -1,3 +1,4 @@
+import { Icon } from "./ui/Icon";
 import { createFileDrop } from "./chat/file-drop";
 import { PendingAttachments } from "./chat/PendingAttachments";
 import { DURABLE_MAIN_SESSION_ID, isDurableChatId, targetsDurableMain } from "@mage/shared/types";
@@ -1374,18 +1375,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
           class="back-btn"
           aria-label={projectId() ? "Back to project" : "Go back"}
         >
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <path d="M19 12H5M12 19l-7-7 7-7" />
-          </svg>
+          <Icon name="arrow-left" />
         </A>
         <div class="agent-info">
           <div class="agent-avatar-wrap">
@@ -1416,7 +1406,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
             <Show when={project()}>
               {(proj) => (
                 <A href={`/p/${projectId()}`} class="chat-project-chip">
-                  <i class="fa-solid fa-folder" />
+                  <Icon name="folder" />
                   <span>{proj().name}</span>
                 </A>
               )}
@@ -1470,7 +1460,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
         <button type="button" class="agent-settings-btn" classList={{ "agent-settings-active": settingsOpen() }}
           aria-label="Agent settings" title="Agent settings" aria-expanded={settingsOpen()} ref={settingsButton}
           onClick={() => settingsOpen() ? requestSettingsClose() : setSettingsOpen(true)}>
-          <i class="fa-solid fa-sliders" aria-hidden="true" />
+          <Icon name="sliders-horizontal" aria-hidden="true" />
         </button>
         <ChatSettingsMenu beforePick={afterSettings} agentId={params.agentId} settingsAgentId={params.agentId} sessionId={session.appSessionId()} projectId={projectId()} onPick={startFreshChat} />
       </div>
@@ -1601,7 +1591,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
                   aria-label={`Remove note ${index() + 1}`}
                   onClick={() => annotations.remove(note.id)}
                 >
-                  <i class="fa-solid fa-xmark" aria-hidden="true" />
+                  <Icon name="x" aria-hidden="true" />
                 </button>
               </li>
             )}
@@ -1649,12 +1639,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
           }
           onClick={() => fileInputRef?.click()}
         >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path
-              fill="currentColor"
-              d="M16.5 6.5v9.1a4.5 4.5 0 0 1-9 0V6.3a3.3 3.3 0 0 1 6.6 0v8.8a2.1 2.1 0 1 1-4.2 0V7.2h1.6v7.9a.5.5 0 1 0 1 0V6.3a1.7 1.7 0 0 0-3.4 0v9.3a2.9 2.9 0 0 0 5.8 0V6.5h1.6z"
-            />
-          </svg>
+          <Icon name="paperclip" aria-hidden="true" />
         </button>
           <textarea
             ref={textareaRef}
@@ -1693,21 +1678,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
               }
               aria-label="Send message"
             >
-              <svg
-                class="send-icon"
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-              >
-                <path
-                  d="M5 12h14M12 5l7 7-7 7"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                />
-              </svg>
+              <Icon name="arrow-up" class="send-icon" aria-hidden="true" />
             </button>
           }
         >
@@ -1718,9 +1689,10 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
             onClick={() => void handleStop()}
             aria-label="Stop agent"
           >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-              <rect x="6" y="6" width="12" height="12" rx="2" />
+            <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor">
+              <rect width="10" height="10" rx="2" />
             </svg>
+            <span class="stop-btn-label">Stop</span>
           </button>
         </Show>
         </div>

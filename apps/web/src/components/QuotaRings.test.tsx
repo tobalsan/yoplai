@@ -54,7 +54,7 @@ describe("QuotaRings", () => {
     await mount();
     const [ring] = rings();
     expect(ring!.getAttribute("aria-label")).toBe("Antigravity: Gemini 5-hour window 38% used, weekly 46% used");
-    expect(ring!.querySelector("i.fa-gauge-high")).toBeNull();
+    expect(ring!.querySelector("svg.lucide-gauge")).toBeNull();
     expect(ring!.querySelector("svg.quota-ring-logo path")?.namespaceURI).toBe("http://www.w3.org/2000/svg");
   });
 
@@ -92,7 +92,7 @@ describe("QuotaRings", () => {
     const marks = Object.fromEntries(rings().map((ring) => [ring.getAttribute("aria-label")!.split(":")[0], ring]));
     expect(marks["OpenCode Go"]!.querySelectorAll("svg.quota-ring-logo path")).toHaveLength(2);
     expect(marks["Grok"]!.querySelectorAll("svg.quota-ring-logo path")).toHaveLength(2);
-    expect(marks["someday"]!.querySelector("i.fa-gauge-high")).not.toBeNull();
+    expect(marks["someday"]!.querySelector("svg.lucide-gauge")).not.toBeNull();
   });
 
   it("shows no rings when usage limits are turned off, even with readings", async () => {

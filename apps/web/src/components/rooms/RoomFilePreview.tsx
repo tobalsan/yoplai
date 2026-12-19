@@ -1,3 +1,4 @@
+import { Icon } from "../ui/Icon";
 import { createSignal, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { Portal } from "solid-js/web";
 import DOMPurify from "dompurify";
@@ -10,7 +11,7 @@ import { Button } from "../ui/Button";
 import { Viewer } from "../viewer/Viewer";
 import { formatFeedDay } from "../chat/FeedTranscript";
 import "./RoomFilePreview.css";
-import { fileIcons, fileExtension, fileTypeLabel, roomFileBlobType, roomFileKind, type RoomFileKind } from "./roomFiles";
+import { fileTypeLabel, roomFileBlobType, roomFileIcon, roomFileKind, type RoomFileKind } from "./roomFiles";
 import { csvRows } from "./parseCsv";
 import { cappedRoomSheet, readRoomSpreadsheet, ROOM_SHEET_COLUMN_LIMIT, RoomSpreadsheetPreview } from "./RoomSpreadsheetPreview";
 
@@ -35,22 +36,23 @@ async function previewDocument(body: string, kind: "markdown" | "docx") {
   const style = getComputedStyle(document.documentElement);
   const mono = style.getPropertyValue("--mono").trim();
   const token = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback;
-  const ink = token("--text-primary", "#111827");
-  const muted = token("--text-muted", "#6b6b6b");
-  const line = token("--border-default", "#d4d4d4");
+  const ink = token("--ink", "CanvasText");
+  const muted = token("--ink-faint", "GrayText");
+  const line = token("--line-control", "GrayText");
   return `<!doctype html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:${kind === "docx" ? "; img-src data:" : ""}">
 <style>
+:root { color-scheme: ${style.colorScheme || "light dark"}; }
 ${faces}
-html { background: ${token("--bg-surface", "#fff")}; color: ${ink}; }
+html { background: ${token("--surface", "Canvas")}; color: ${ink}; }
 body { margin: 0; padding: 24px; font: 15px/1.6 ${style.fontFamily || "system-ui, sans-serif"}; overflow-wrap: anywhere; }
 h1, h2, h3, h4 { line-height: 1.25; margin: 1.4em 0 .5em; }
 h1:first-child, h2:first-child, h3:first-child, p:first-child { margin-top: 0; }
-a[href] { color: ${token("--primary", "#2563eb")}; }
+a[href] { color: ${token("--primary", "LinkText")}; }
 img { max-width: 100%; height: auto; }
 ul, ol { padding-inline-start: 1.5em; }
 blockquote { margin: 1em 0; padding-left: 14px; border-left: 3px solid ${line}; color: ${muted}; }
-code, pre { font: 13px/1.5 ${mono}; background: ${token("--bg-raised", "#ebebeb")}; border-radius: 4px; }
+code, pre { font: 13px/1.5 ${mono}; background: ${token("--hover", "Canvas")}; border-radius: 4px; }
 code { padding: 1px 5px; } pre { padding: 12px; overflow: auto; } pre code { padding: 0; background: none; }
 table { border-collapse: collapse; } th, td { border: 1px solid ${line}; padding: 6px 10px; } hr { border: 0; border-top: 1px solid ${line}; }
 </style></head><body>${body}</body></html>`;
@@ -99,7 +101,7 @@ async function load(room: RoomRef, file: ChatProjectFile, kind: Exclude<RoomFile
 function Pane(props: { file: ChatProjectFile; note?: string }) {
   const size = () => formatFileSize(props.file.size);
   return <div class="room-file-pane">
-    <i class={"fa-solid room-file-pane-icon " + (fileIcons[fileExtension(props.file)] ?? "fa-file")} aria-hidden="true" />
+    <Icon name={roomFileIcon(props.file)} class="room-file-pane-icon" aria-hidden="true" />
     <h2>{props.file.name}</h2>
     <Show when={props.note}><p>{props.note}</p></Show>
     <dl>

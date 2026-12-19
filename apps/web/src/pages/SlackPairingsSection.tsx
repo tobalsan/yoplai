@@ -1,3 +1,4 @@
+import { Icon } from "../components/ui/Icon";
 import { For, Show, type Accessor } from "solid-js";
 import { fetchSlackPairings, isSlackPairingUnavailable, unpairSlackAccount, type SlackPairing } from "../api/connections";
 import type { GatewayName } from "../api/gateway";
@@ -37,7 +38,7 @@ export function SlackPairingsSection(props: {
           <For each={pairings()}>{(pairing) => {
             const key = `${pairing.workspaceId}:${pairing.slackUserId}`;
             return <li class="account-pairing">
-              <span class="account-pairing-channel" aria-hidden="true"><i class="fa-brands fa-slack" /></span>
+              <span class="account-pairing-channel" aria-hidden="true"><Icon name="hash" /></span>
               <div>
                 <strong>Slack user {pairing.slackUserId}</strong>
                 <span>Workspace {pairing.workspaceId} · Paired {new Date(pairing.pairedAt).toLocaleDateString()}</span>

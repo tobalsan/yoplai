@@ -117,10 +117,10 @@ it("shows CLI states, limits version and path to present tools, and copies a log
     // A runtime shows its extension's icon; one without an icon keeps the terminal glyph.
     expect(rows.getByRole("listitem", { name: "Coding CLI: Signed in" }).querySelector(".local-clis-tile img")?.getAttribute("src"))
       .toBe("data:image/svg+xml;base64,PHN2Zy8+");
-    expect(rows.getByRole("listitem", { name: "Coding CLI: Signed in" }).querySelector(".fa-terminal")).toBeNull();
+    expect(rows.getByRole("listitem", { name: "Coding CLI: Signed in" }).querySelector(".lucide-terminal")).toBeNull();
     const plain = rows.getByRole("listitem", { name: "Provider CLI: Installed" });
     expect(plain.querySelector(".local-clis-tile img")).toBeNull();
-    expect(plain.querySelector(".local-clis-tile .fa-terminal")).toBeTruthy();
+    expect(plain.querySelector(".local-clis-tile .lucide-terminal")).toBeTruthy();
     const signedOut = within(rows.getByRole("listitem", { name: "Login CLI: Signed out" }));
     expect(signedOut.getByText("5.6.7")).toBeTruthy();
     expect(signedOut.getByText("/opt/example/bin/login")).toBeTruthy();

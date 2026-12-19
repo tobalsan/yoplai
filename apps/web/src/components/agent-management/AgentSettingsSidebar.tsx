@@ -1,3 +1,4 @@
+import { Icon } from "../ui/Icon";
 import { configuredPlatformName } from "../../lib/capabilities";
 import { For, Show, createEffect, createMemo, createResource, createSignal, createUniqueId, onCleanup, onMount } from "solid-js";
 import type { ThinkLevel } from "@mage/shared/types";
@@ -33,7 +34,7 @@ export function AgentSettingsSidebar(props: SidebarProps) {
       <header class="agent-settings-header">
         <h2 id={titleId}>Agent settings</h2>
         <button class="agent-settings-close" type="button" aria-label="Close agent settings" ref={close} onClick={props.onClose}>
-          <i aria-hidden="true" class="fa-solid fa-xmark" />
+          <Icon aria-hidden="true" name="x" />
         </button>
       </header>
       <Show when={settings.error}><div class="agent-settings-content">
@@ -257,7 +258,7 @@ function SettingsForm(props: SidebarProps & { initial: AgentSettings }) {
         <div>
           <h4>Global skills</h4><p>Always on for every agent.</p>
           <For each={initial.skills.global}>{(skill) => <div class="agent-skill-row"><span title={skill.description}>{skill.name}</span>
-            <span class="agent-skill-status"><i class="fa-solid fa-lock" aria-hidden="true" /> Always on</span>
+            <span class="agent-skill-status"><Icon name="lock" aria-hidden="true" /> Always on</span>
           </div>}</For>
         </div>
         <div>

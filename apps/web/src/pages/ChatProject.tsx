@@ -1,3 +1,4 @@
+import { Icon, type IconName } from "../components/ui/Icon";
 import { A, useNavigate, useParams } from "@solidjs/router";
 import { RemoteAgentMark } from "../components/RemoteAgentMark";
 import { For, Show, createEffect, createResource, createSignal, onCleanup } from "solid-js";
@@ -41,12 +42,12 @@ function relativeTime(timestamp: number): string {
   return new Date(timestamp).toLocaleDateString();
 }
 
-function getFileIcon(mimeType?: string): string {
-  if (!mimeType) return "fa-file";
-  if (mimeType.startsWith("image/")) return "fa-file-image";
-  if (mimeType === "application/pdf") return "fa-file-pdf";
-  if (mimeType.startsWith("text/") || mimeType.includes("json") || mimeType.includes("xml")) return "fa-file-lines";
-  return "fa-file";
+function getFileIcon(mimeType?: string): IconName {
+  if (!mimeType) return "file";
+  if (mimeType.startsWith("image/")) return "file-image";
+  if (mimeType === "application/pdf") return "file-type";
+  if (mimeType.startsWith("text/") || mimeType.includes("json") || mimeType.includes("xml")) return "file-text";
+  return "file";
 }
 
 const IS_MAC =
@@ -314,7 +315,7 @@ export function ChatProject() {
         <>
           <header class="project-header">
             <div class="project-title-row">
-              <i class="fa-solid fa-folder project-title-icon" aria-hidden="true" />
+              <Icon name="folder" class="project-title-icon" aria-hidden="true" />
               <Show when={!editingTitle()} fallback={
                 <input
                   ref={focusTitleInput}
@@ -339,7 +340,7 @@ export function ChatProject() {
                     title="Click to rename"
                   >
                     {item().name}
-                    <i class="fa-solid fa-pencil project-title-pencil" aria-hidden="true" />
+                    <Icon name="pencil" class="project-title-pencil" aria-hidden="true" />
                   </button>
                 </h1>
               </Show>
@@ -354,7 +355,7 @@ export function ChatProject() {
               </Show>
             </div>
             <div class="project-header-actions">
-              <Button variant="primary" icon="fa-solid fa-plus" onClick={() => setChoosingAgent(true)}>
+              <Button variant="primary" icon="plus" onClick={() => setChoosingAgent(true)}>
                 New chat
               </Button>
               <div class="project-menu-wrap">
@@ -366,7 +367,7 @@ export function ChatProject() {
                   aria-expanded={menuOpen()}
                   aria-haspopup="menu"
                 >
-                  <i class="fa-solid fa-ellipsis-vertical" aria-hidden="true" />
+                  <Icon name="ellipsis-vertical" aria-hidden="true" />
                 </Button>
                 <Show when={menuOpen()}>
                   <div class="project-menu" role="menu">
@@ -417,10 +418,10 @@ export function ChatProject() {
                 fallback={
                   <Show when={!sessions.loading && !sessions.error}>
                     <div class="project-empty-state">
-                    <i class="fa-solid fa-folder-open" aria-hidden="true" />
+                    <Icon name="folder-open" aria-hidden="true" />
                     <p>No chats yet</p>
                     <p>Start one with New chat, or move chats here from their ⋯ menu in the sidebar.</p>
-                    <Button variant="primary" icon="fa-solid fa-plus" onClick={() => setChoosingAgent(true)}>
+                    <Button variant="primary" icon="plus" onClick={() => setChoosingAgent(true)}>
                       New chat
                     </Button>
                     </div>
@@ -441,7 +442,7 @@ export function ChatProject() {
                             <div class="project-chat-meta">
                               {agent()?.name || session.agentId} · {relativeTime(session.lastActivity)}
                               <Show when={session.pinned != null}>
-                                {" "}· <i class="fa-solid fa-thumbtack" aria-hidden="true" /> Pinned
+                                {" "}· <Icon name="pin" aria-hidden="true" /> Pinned
                               </Show>
                             </div>
                           </div>
@@ -458,7 +459,7 @@ export function ChatProject() {
                 <div class="project-card-header">
                   <h2 id="instructions-heading" class="project-card-label">Instructions</h2>
                   <span class="project-card-edit">
-                    <Button variant="ghost" icon="fa-solid fa-pen" onClick={() => openEditor("instructions")}>
+                    <Button variant="ghost" icon="pen" onClick={() => openEditor("instructions")}>
                       {projectData()?.instructions?.trim() ? "Edit" : "Add"}
                     </Button>
                   </span>
@@ -478,7 +479,7 @@ export function ChatProject() {
                   <h2 id="files-heading" class="project-card-label">Files</h2>
                   <Button
                     variant="ghost"
-                    icon="fa-solid fa-arrow-up-from-bracket"
+                    icon="upload"
                     disabled={uploading()}
                     onClick={() => fileInputRef?.click()}
                   >
@@ -517,7 +518,7 @@ export function ChatProject() {
                     <ul class="project-file-list">
                       <For each={fileItems()}>{(file) => (
                         <li class="project-file-row">
-                          <i class={`fa-solid ${getFileIcon(file.mimeType)} project-file-icon`} aria-hidden="true" />
+                          <Icon name={getFileIcon(file.mimeType)} class="project-file-icon" aria-hidden="true" />
                           <div class="project-file-main">
                             <div class="project-file-name" title={file.name}>{file.name}</div>
                             <div class="project-file-meta">
@@ -536,7 +537,7 @@ export function ChatProject() {
                             onClick={() => setDeletingFile(file.id)}
                             aria-label={`Delete ${file.name}`}
                           >
-                            <i class="fa-solid fa-xmark" aria-hidden="true" />
+                            <Icon name="x" aria-hidden="true" />
                           </button>
                         </li>
                       )}</For>
@@ -573,7 +574,7 @@ export function ChatProject() {
                             onClick={() => setDeletingReference(reference.id)}
                             aria-label={`Remove reference ${reference.title}`}
                           >
-                            <i class="fa-solid fa-xmark" aria-hidden="true" />
+                            <Icon name="x" aria-hidden="true" />
                           </button>
                         </li>
                       )}</For>
@@ -590,7 +591,7 @@ export function ChatProject() {
                   </div>
                   <Show when={!notes.error}>
                     <span class="project-card-edit">
-                      <Button variant="ghost" icon="fa-solid fa-pen" disabled={notes.loading} onClick={() => openEditor("notes")}>
+                      <Button variant="ghost" icon="pen" disabled={notes.loading} onClick={() => openEditor("notes")}>
                         {notesData()?.text?.trim() ? "Edit" : "Add"}
                       </Button>
                     </span>
@@ -745,7 +746,7 @@ export function ChatProject() {
           max-width: 1100px;
           margin: 0 auto;
           padding: 32px 40px;
-          color: var(--text-primary);
+          color: var(--ink);
         }
 
         @media (max-width: 900px) {
@@ -758,8 +759,8 @@ export function ChatProject() {
           margin: 0 0 16px;
           padding: 12px 14px;
           border-radius: 8px;
-          background: color-mix(in srgb, var(--tone-error, #dc2626) 10%, transparent);
-          color: var(--tone-error, #dc2626);
+          background: color-mix(in srgb, var(--danger) 10%, transparent);
+          color: var(--danger);
           font-size: 13px;
         }
 
@@ -776,7 +777,7 @@ export function ChatProject() {
 
         .project-title-icon {
           font-size: 20px;
-          color: var(--text-secondary);
+          color: var(--ink-muted);
         }
 
         .project-title {
@@ -801,7 +802,7 @@ export function ChatProject() {
         }
 
         .project-title-button:hover {
-          background: var(--bg-raised);
+          background: var(--hover);
         }
 
         .project-title-button:hover .project-title-pencil {
@@ -810,7 +811,7 @@ export function ChatProject() {
 
         .project-title-pencil {
           font-size: 14px;
-          color: var(--text-tertiary);
+          color: var(--ink-faint);
           opacity: 0;
           transition: opacity 150ms;
         }
@@ -818,10 +819,10 @@ export function ChatProject() {
         .project-title-input {
           flex: 1;
           min-width: 0;
-          border: 1px solid var(--border-default);
+          border: 1px solid var(--line-control);
           border-radius: 6px;
-          background: var(--bg-input, var(--bg-overlay));
-          color: var(--text-primary);
+          background: var(--surface);
+          color: var(--ink);
           font-size: 22px;
           font-weight: 650;
           font-family: inherit;
@@ -839,7 +840,7 @@ export function ChatProject() {
 
         .project-meta {
           font-size: 13px;
-          color: var(--text-secondary);
+          color: var(--ink-muted);
           margin-bottom: 16px;
         }
 
@@ -859,11 +860,11 @@ export function ChatProject() {
           right: 0;
           margin-top: 4px;
           min-width: 160px;
-          background: var(--bg-surface);
-          border: 1px solid var(--border-default);
+          background: var(--surface);
+          border: 1px solid var(--line-control);
           border-radius: 8px;
           padding: 4px;
-          box-shadow: 0 4px 12px var(--shadow-md);
+          box-shadow: 0 4px 12px color-mix(in srgb, var(--scrim) 50%, transparent);
           z-index: 10;
         }
 
@@ -874,7 +875,7 @@ export function ChatProject() {
           border: none;
           border-radius: 6px;
           background: transparent;
-          color: var(--text-primary);
+          color: var(--ink);
           font-size: 13px;
           font-family: inherit;
           text-align: left;
@@ -883,11 +884,11 @@ export function ChatProject() {
         }
 
         .project-menu-item:hover {
-          background: var(--bg-raised);
+          background: var(--hover);
         }
 
         .project-menu-item--danger {
-          color: var(--tone-error, #dc2626);
+          color: var(--danger);
         }
 
         .project-body {
@@ -907,7 +908,7 @@ export function ChatProject() {
           margin: 0 0 12px;
           font-size: 11px;
           font-weight: 700;
-          color: var(--text-tertiary);
+          color: var(--ink-faint);
           text-transform: uppercase;
           letter-spacing: 0.08em;
         }
@@ -925,13 +926,13 @@ export function ChatProject() {
           padding: 10px 12px;
           border-radius: 8px;
           background: transparent;
-          color: var(--text-primary);
+          color: var(--ink);
           text-decoration: none;
           transition: background 150ms;
         }
 
         .project-chat-row:hover {
-          background: var(--bg-raised);
+          background: var(--hover);
         }
 
         .project-chat-avatar {
@@ -941,11 +942,11 @@ export function ChatProject() {
           flex-shrink: 0;
           display: grid;
           place-items: center;
-          background: var(--bg-raised);
+          background: var(--hover);
           overflow: hidden;
           font-size: 13px;
           font-weight: 600;
-          color: var(--text-secondary);
+          color: var(--ink-muted);
         }
 
         .project-chat-avatar img {
@@ -969,32 +970,32 @@ export function ChatProject() {
 
         .project-chat-meta {
           font-size: 12px;
-          color: var(--text-secondary);
+          color: var(--ink-muted);
           margin-top: 2px;
         }
 
-        .project-chat-meta i {
-          font-size: 11px;
-          color: var(--text-tertiary);
+        .project-chat-meta .lucide {
+          width: 11px; height: 11px;
+          color: var(--ink-faint);
         }
 
         .project-empty-state {
           padding: 48px 32px;
           text-align: center;
-          border: 1px solid var(--border-subtle);
+          border: 1px solid var(--line);
           border-radius: 10px;
-          background: var(--bg-surface);
+          background: var(--surface);
         }
 
-        .project-empty-state > i {
-          font-size: 32px;
-          color: var(--text-tertiary);
+        .project-empty-state > .lucide {
+          width: 32px; height: 32px;
+          color: var(--ink-faint);
           margin-bottom: 12px;
         }
 
         .project-empty-state p {
           margin: 0 0 8px;
-          color: var(--text-secondary);
+          color: var(--ink-muted);
           font-size: 14px;
           line-height: 1.5;
         }
@@ -1004,8 +1005,8 @@ export function ChatProject() {
         }
 
         .project-card {
-          background: var(--bg-surface);
-          border: 1px solid var(--border-default);
+          background: var(--surface);
+          border: 1px solid var(--line-control);
           border-radius: 10px;
           padding: 14px 16px;
           margin-bottom: 16px;
@@ -1025,14 +1026,14 @@ export function ChatProject() {
         .project-card-label {
           font-size: 11px;
           font-weight: 700;
-          color: var(--text-tertiary);
+          color: var(--ink-faint);
           text-transform: uppercase;
           letter-spacing: 0.08em;
         }
 
         .project-card-hint {
           font-size: 12px;
-          color: var(--text-tertiary);
+          color: var(--ink-faint);
         }
 
         .project-card-body {
@@ -1043,10 +1044,10 @@ export function ChatProject() {
         }
 
         .project-card-body--dragging {
-          border: 2px dashed var(--border-default);
+          border: 2px dashed var(--line-control);
           border-radius: 8px;
           padding: 8px;
-          background: var(--bg-raised);
+          background: var(--hover);
         }
 
         .project-file-input {
@@ -1056,8 +1057,8 @@ export function ChatProject() {
         .project-file-uploading {
           padding: 8px 10px;
           border-radius: 6px;
-          background: var(--bg-raised);
-          color: var(--text-secondary);
+          background: var(--hover);
+          color: var(--ink-muted);
           font-size: 12px;
         }
 
@@ -1091,7 +1092,7 @@ export function ChatProject() {
 
         .project-file-row:hover,
         .project-reference-row:hover {
-          background: var(--bg-raised);
+          background: var(--hover);
         }
 
         .project-file-row:hover .project-file-remove,
@@ -1101,7 +1102,7 @@ export function ChatProject() {
 
         .project-file-icon {
           font-size: 14px;
-          color: var(--text-tertiary);
+          color: var(--ink-faint);
           flex-shrink: 0;
           margin-top: 2px;
         }
@@ -1128,7 +1129,7 @@ export function ChatProject() {
           align-items: baseline;
           gap: 4px;
           font-size: 12px;
-          color: var(--text-secondary);
+          color: var(--ink-muted);
           margin-top: 2px;
           white-space: nowrap;
         }
@@ -1141,12 +1142,12 @@ export function ChatProject() {
         }
 
         .project-file-error {
-          color: var(--tone-error, #dc2626);
+          color: var(--danger);
         }
 
         .project-reference-description {
           font-size: 12px;
-          color: var(--text-secondary);
+          color: var(--ink-muted);
           margin-top: 2px;
         }
 
@@ -1156,7 +1157,7 @@ export function ChatProject() {
           border: none;
           border-radius: 4px;
           background: transparent;
-          color: var(--text-tertiary);
+          color: var(--ink-faint);
           cursor: pointer;
           opacity: 0;
           transition: opacity 150ms, background 150ms;
@@ -1165,8 +1166,8 @@ export function ChatProject() {
 
         .project-file-remove:hover,
         .project-reference-remove:hover {
-          background: color-mix(in srgb, var(--tone-error, #dc2626) 15%, transparent);
-          color: var(--tone-error, #dc2626);
+          background: color-mix(in srgb, var(--danger) 15%, transparent);
+          color: var(--danger);
         }
 
         .project-file-remove:focus-visible,
@@ -1178,7 +1179,7 @@ export function ChatProject() {
           margin: 0;
           padding: 8px 0;
           font-size: 12px;
-          color: var(--text-secondary);
+          color: var(--ink-muted);
           line-height: 1.5;
         }
 
@@ -1206,7 +1207,7 @@ export function ChatProject() {
         .project-card-empty {
           margin: 0;
           font-size: 13px;
-          color: var(--text-tertiary);
+          color: var(--ink-faint);
         }
 
         .project-markdown {
@@ -1214,7 +1215,7 @@ export function ChatProject() {
           overflow-y: auto;
           font-size: 13px;
           line-height: 1.55;
-          color: var(--text-primary);
+          color: var(--ink);
           overflow-wrap: anywhere;
           scrollbar-width: thin;
           scrollbar-gutter: stable;
@@ -1224,7 +1225,7 @@ export function ChatProject() {
 
         .project-card:hover .project-markdown,
         .project-markdown:focus-within {
-          scrollbar-color: var(--scrollbar-thumb) transparent;
+          scrollbar-color: var(--ink-faint) transparent;
         }
 
         .project-markdown::-webkit-scrollbar {
@@ -1241,7 +1242,7 @@ export function ChatProject() {
         }
 
         .project-card:hover .project-markdown::-webkit-scrollbar-thumb {
-          background: var(--scrollbar-thumb);
+          background: var(--ink-faint);
         }
 
         .project-markdown h1,
@@ -1255,7 +1256,7 @@ export function ChatProject() {
           font-weight: 650;
           text-transform: none;
           letter-spacing: normal;
-          color: var(--text-primary);
+          color: var(--ink);
         }
 
         .project-markdown p,
@@ -1278,10 +1279,10 @@ export function ChatProject() {
           height: 60vh;
           box-sizing: border-box;
           resize: none;
-          border: 1px solid var(--border-default);
+          border: 1px solid var(--line-control);
           border-radius: 6px;
-          background: var(--bg-overlay);
-          color: var(--text-primary);
+          background: var(--raised);
+          color: var(--ink);
           padding: 10px 12px;
           font-size: 13px;
           line-height: 1.55;
@@ -1306,12 +1307,12 @@ export function ChatProject() {
         .project-not-found {
           padding: 80px 20px;
           text-align: center;
-          color: var(--text-secondary);
+          color: var(--ink-muted);
           font-size: 14px;
         }
 
         .project-not-found a {
-          color: var(--text-primary);
+          color: var(--ink);
         }
 
         .project-loading,
@@ -1320,15 +1321,15 @@ export function ChatProject() {
           margin: 0;
           padding: 16px 0;
           font-size: 13px;
-          color: var(--text-tertiary);
+          color: var(--ink-faint);
           text-align: center;
         }
 
         .project-inline-error {
           padding: 12px;
           border-radius: 8px;
-          background: color-mix(in srgb, var(--tone-error, #dc2626) 10%, transparent);
-          color: var(--tone-error, #dc2626);
+          background: color-mix(in srgb, var(--danger) 10%, transparent);
+          color: var(--danger);
           font-size: 13px;
           display: flex;
           align-items: center;
@@ -1339,7 +1340,7 @@ export function ChatProject() {
         .agent-picker-subtitle {
           margin: -8px 0 12px;
           font-size: 13px;
-          color: var(--text-secondary);
+          color: var(--ink-muted);
         }
 
         .agent-picker-list {
@@ -1356,7 +1357,7 @@ export function ChatProject() {
           border: none;
           border-radius: 8px;
           background: transparent;
-          color: var(--text-primary);
+          color: var(--ink);
           font-family: inherit;
           text-align: left;
           cursor: pointer;
@@ -1364,7 +1365,7 @@ export function ChatProject() {
         }
 
         .agent-picker-row:hover {
-          background: var(--bg-raised);
+          background: var(--hover);
         }
 
         .agent-picker-avatar {
@@ -1374,11 +1375,11 @@ export function ChatProject() {
           flex-shrink: 0;
           display: grid;
           place-items: center;
-          background: var(--bg-raised);
+          background: var(--hover);
           overflow: hidden;
           font-size: 13px;
           font-weight: 600;
-          color: var(--text-secondary);
+          color: var(--ink-muted);
         }
 
         .agent-picker-avatar img {
@@ -1399,7 +1400,7 @@ export function ChatProject() {
 
         .agent-picker-description {
           font-size: 12px;
-          color: var(--text-secondary);
+          color: var(--ink-muted);
           margin-top: 2px;
           overflow: hidden;
           text-overflow: ellipsis;

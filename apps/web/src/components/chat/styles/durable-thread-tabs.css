@@ -8,8 +8,8 @@
   gap: 4px;
   min-width: 0;
   padding-inline: 12px;
-  border-bottom: 1px solid var(--border-default);
-  background: var(--bg-base);
+  border-bottom: 1px solid var(--line-control);
+  background: var(--canvas);
 }
 
 .durable-thread-tabs {
@@ -29,18 +29,18 @@
   align-items: center;
   min-height: 40px;
   border-bottom: 2px solid transparent;
-  color: var(--text-secondary);
+  color: var(--ink-muted);
   transition:
     background-color 120ms,
     color 120ms;
 }
 .durable-thread-item:hover {
-  background: var(--bg-raised);
-  color: var(--text-primary);
+  background: var(--hover);
+  color: var(--ink);
 }
 .durable-thread-item.selected {
-  color: var(--text-primary);
-  border-bottom-color: var(--primary);
+  color: var(--ink);
+  border-bottom-color: currentColor;
 }
 .durable-thread-drop-before::before,
 .durable-thread-drop-after::after {
@@ -85,7 +85,7 @@
   text-overflow: ellipsis;
 }
 .durable-thread-tab:focus-visible {
-  outline: 2px solid var(--text-secondary);
+  outline: 2px solid var(--ink-muted);
   outline-offset: -4px;
   border-radius: 6px;
 }
@@ -100,8 +100,8 @@
   font: inherit;
   font-size: 13px;
   font-weight: 600;
-  color: var(--text-primary);
-  background: var(--bg-base);
+  color: var(--ink);
+  background: var(--canvas);
   border: 1px solid var(--primary);
   border-radius: 4px;
   outline: none;
@@ -116,22 +116,23 @@
   display: grid;
   place-items: center;
 }
-/* Main is the conversation itself, not a tab: a place name with no box, underline or
-   icon, a hairline divider after it, and it stays put while threads scroll beneath it. */
+/* Main stays anchored as the conversation name, with the tab selection indicator.
+   A hairline divider separates it from the scrollable threads. */
 .durable-thread-item.durable-thread-main {
   position: sticky;
   left: 0;
   z-index: 1;
   border-bottom-color: transparent;
-  background: var(--bg-base);
-  color: var(--text-muted); /* 4.9:1 light, 5.7:1 dark; --text-tertiary misses AA in light */
+  background: var(--canvas);
+  color: var(--ink-faint); /* 4.9:1 light, 5.7:1 dark; --text-tertiary misses AA in light */
 }
 .durable-thread-item.durable-thread-main:hover {
-  background: var(--bg-base);
-  color: var(--text-secondary);
+  background: var(--canvas);
+  color: var(--ink-muted);
 }
 .durable-thread-item.durable-thread-main.selected {
-  color: var(--text-primary);
+  color: var(--ink);
+  border-bottom-color: currentColor;
 }
 .durable-thread-main .durable-thread-tab {
   padding: 0 8px 0 4px;
@@ -148,7 +149,7 @@
   width: 1px;
   height: 18px;
   margin: 0 8px 0 6px;
-  background: var(--border-default);
+  background: var(--line-control);
 }
 .durable-thread-main-dot {
   position: absolute;
@@ -172,7 +173,7 @@
   border-radius: 5px;
   padding: 0;
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--ink-muted);
   font-size: 11px;
   cursor: pointer;
   opacity: 0;
@@ -205,14 +206,14 @@
   opacity: 0;
 }
 .durable-thread-close:hover {
-  background: color-mix(in oklch, var(--text-primary) 10%, transparent);
-  color: var(--text-primary);
+  background: color-mix(in oklch, var(--ink) 10%, transparent);
+  color: var(--ink);
 }
 .durable-thread-close:active {
-  background: color-mix(in oklch, var(--text-primary) 16%, transparent);
+  background: color-mix(in oklch, var(--ink) 16%, transparent);
 }
 .durable-thread-close:focus-visible {
-  outline: 2px solid var(--text-secondary);
+  outline: 2px solid var(--ink-muted);
   outline-offset: 0;
   opacity: 1;
 }
@@ -238,11 +239,11 @@
   min-height: 40px;
   padding-inline: 9px;
   font-size: 12px;
-  color: var(--text-secondary);
+  color: var(--ink-muted);
 }
 .durable-thread-action:hover {
-  color: var(--text-primary);
-  background: var(--bg-raised);
+  color: var(--ink);
+  background: var(--hover);
 }
 .durable-thread-action:disabled {
   opacity: 0.5;
@@ -267,10 +268,10 @@
   align-items: center;
   gap: 6px;
   min-height: 40px;
-  padding: 0 9px 0 10px;
+  padding: 0 6px;
   border: 0;
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--ink-muted);
   font: inherit;
   font-size: 12px;
   cursor: pointer;
@@ -280,20 +281,19 @@
     color 120ms;
 }
 
-.durable-thread-trigger i {
-  font-size: 9px;
+.durable-thread-trigger .lucide {
   transition: transform 160ms var(--ease-out);
 }
 .durable-thread-trigger:hover,
 .durable-thread-trigger[aria-expanded="true"] {
-  background: var(--bg-raised);
-  color: var(--text-primary);
+  background: var(--hover);
+  color: var(--ink);
 }
-.durable-thread-trigger[aria-expanded="true"] i {
+.durable-thread-trigger[aria-expanded="true"] .lucide {
   transform: rotate(180deg);
 }
 .durable-thread-trigger:focus-visible {
-  outline: 2px solid var(--text-secondary);
+  outline: 2px solid var(--ink-muted);
   outline-offset: -4px;
   border-radius: 6px;
 }
@@ -306,17 +306,17 @@
   display: flex;
   flex-direction: column;
   max-height: min(460px, calc(100vh - 120px));
-  background: var(--bg-surface);
-  border: 1px solid var(--border-default);
+  background: var(--surface);
+  border: 1px solid var(--line-control);
   border-radius: 10px;
   box-shadow:
-    0 2px 4px var(--shadow-md),
-    0 12px 32px -6px var(--shadow-md);
+    0 2px 4px color-mix(in srgb, var(--scrim) 50%, transparent),
+    0 12px 32px -6px color-mix(in srgb, var(--scrim) 50%, transparent);
   transform-origin: top right;
   animation: durable-thread-pop-in 140ms var(--ease-out);
 }
 :root:not([data-theme="light"]) .durable-thread-pop {
-  border-color: #303030;
+  border-color: var(--line-control);
 }
 @keyframes durable-thread-pop-in {
   from {
@@ -332,20 +332,20 @@
   height: 44px;
   flex: none;
   padding: 0 6px 0 14px;
-  border-bottom: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--line);
 }
 :root:not([data-theme="light"]) .durable-thread-pop-head {
-  border-bottom-color: var(--border-default);
+  border-bottom-color: var(--line-control);
 }
 .durable-thread-pop-title {
   font-size: 12px;
   font-weight: 600;
-  color: var(--text-primary);
+  color: var(--ink);
 }
 .durable-thread-pop-title span {
   display: inline-block;
   margin-left: 4px;
-  color: var(--text-tertiary);
+  color: var(--ink-faint);
   font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
@@ -356,25 +356,25 @@
   border: 0;
   border-radius: 7px;
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--ink-muted);
   cursor: pointer;
   display: grid;
   place-items: center;
   font-size: 12px;
 }
 .durable-thread-icon-btn:hover {
-  background: var(--bg-raised);
-  color: var(--text-primary);
+  background: var(--hover);
+  color: var(--ink);
 }
 .durable-thread-icon-btn:focus-visible {
-  outline: 2px solid var(--text-secondary);
+  outline: 2px solid var(--ink-muted);
   outline-offset: -2px;
 }
 .durable-thread-pop-head.searching {
   padding-left: 12px;
 }
 .durable-thread-pop-head .durable-thread-lens {
-  color: var(--text-tertiary);
+  color: var(--ink-faint);
   font-size: 12px;
   width: 14px;
   text-align: center;
@@ -387,10 +387,10 @@
   background: transparent;
   outline: none;
   font-size: 13px;
-  color: var(--text-primary);
+  color: var(--ink);
 }
 .durable-thread-pop-head input::placeholder {
-  color: var(--text-tertiary);
+  color: var(--ink-faint);
 }
 .durable-thread-pop-head input::-webkit-search-cancel-button {
   display: none;
@@ -408,7 +408,7 @@
   overflow-y: auto;
   padding: 4px;
   scrollbar-width: thin;
-  scrollbar-color: var(--border-default) transparent;
+  scrollbar-color: var(--line-control) transparent;
 }
 .durable-thread-pop-item {
   position: relative;
@@ -432,7 +432,7 @@
   grid-area: title;
   font-size: 13px;
   font-weight: 500;
-  color: var(--text-primary);
+  color: var(--ink);
   line-height: 18px;
   white-space: nowrap;
   overflow: hidden;
@@ -441,7 +441,7 @@
 .durable-thread-row .durable-thread-preview {
   grid-area: preview;
   font-size: 12px;
-  color: var(--text-tertiary);
+  color: var(--ink-faint);
   line-height: 16px;
   white-space: nowrap;
   overflow: hidden;
@@ -451,20 +451,20 @@
   grid-area: age;
   align-self: center;
   font-size: 11px;
-  color: var(--text-tertiary);
+  color: var(--ink-faint);
   font-variant-numeric: tabular-nums;
   line-height: 18px;
 }
 .durable-thread-row .durable-thread-age .durable-thread-go {
   display: none;
-  color: var(--text-secondary);
+  color: var(--ink-muted);
   font-weight: 500;
 }
 .durable-thread-pop-item:is(:hover, :focus-within) .durable-thread-row:enabled {
-  background: var(--bg-raised);
+  background: var(--hover);
 }
 .durable-thread-pop-item:is(:hover, :focus-within) .durable-thread-row:enabled .durable-thread-preview {
-  color: var(--text-secondary);
+  color: var(--ink-muted);
 }
 .durable-thread-pop-item:is(:hover, :focus-within) .durable-thread-row:enabled .durable-thread-when {
   display: none;
@@ -477,7 +477,7 @@
 }
 .durable-thread-row:focus-visible {
   outline: none;
-  box-shadow: inset 0 0 0 1.5px var(--text-tertiary);
+  box-shadow: inset 0 0 0 1.5px var(--ink-faint);
 }
 .durable-thread-row:disabled {
   cursor: default;
@@ -498,7 +498,7 @@
   border-radius: 6px;
   padding: 0;
   background: transparent;
-  color: var(--text-tertiary);
+  color: var(--ink-faint);
   font-size: 11px;
   cursor: pointer;
   opacity: 0;
@@ -516,13 +516,13 @@
 }
 .durable-thread-delete:hover {
   color: var(--danger);
-  background: color-mix(in oklch, var(--danger-solid) 12%, transparent);
+  background: color-mix(in oklch, var(--danger) 12%, transparent);
 }
 .durable-thread-delete:active {
-  background: color-mix(in oklch, var(--danger-solid) 18%, transparent);
+  background: color-mix(in oklch, var(--danger) 18%, transparent);
 }
 .durable-thread-delete:focus-visible {
-  outline: 2px solid var(--text-secondary);
+  outline: 2px solid var(--ink-muted);
   outline-offset: -2px;
 }
 
@@ -533,13 +533,13 @@
   min-height: max(34px, var(--durable-thread-confirm-height));
   padding: 4px 4px 4px 10px;
   border-radius: 7px;
-  background: color-mix(in oklch, var(--danger-solid) 7%, var(--bg-surface));
-  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--danger-solid) 24%, transparent);
+  background: color-mix(in oklch, var(--danger) 7%, var(--surface));
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--danger) 24%, transparent);
   animation: durable-thread-confirm-in 160ms var(--ease-out);
 }
 @keyframes durable-thread-confirm-in {
   from {
-    background: var(--bg-raised);
+    background: var(--hover);
     box-shadow: inset 0 0 0 1px transparent;
   }
 }
@@ -551,7 +551,7 @@
   font-size: 13px;
   font-weight: 500;
   line-height: 18px;
-  color: var(--text-primary);
+  color: var(--ink);
   white-space: nowrap;
 }
 .durable-thread-confirm-btn {
@@ -568,11 +568,11 @@
 }
 .durable-thread-confirm-btn.cancel {
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--ink-muted);
 }
 .durable-thread-confirm-btn.cancel:enabled:hover {
-  background: var(--bg-raised);
-  color: var(--text-primary);
+  background: var(--hover);
+  color: var(--ink);
 }
 .durable-thread-confirm-btn.delete {
   background: var(--danger);
@@ -588,7 +588,7 @@
 }
 .durable-thread-confirm-btn:focus-visible,
 .durable-thread-confirm-btn.delete:focus {
-  outline: 2px solid var(--text-secondary);
+  outline: 2px solid var(--ink-muted);
   outline-offset: 1px;
 }
 .durable-thread-confirm-btn:disabled {
@@ -599,7 +599,7 @@
   opacity: 1;
 }
 .durable-thread-confirm-btn.delete .durable-thread-spin {
-  border-color: rgb(255 255 255 / 40%);
+  border-color: color-mix(in srgb, currentColor 40%, transparent);
   border-top-color: currentColor;
 }
 .durable-thread-item-error {
@@ -614,21 +614,21 @@
 .durable-thread-item-error button {
   border: 0;
   background: none;
-  color: var(--text-secondary);
+  color: var(--ink-muted);
   font-size: 12px;
   font-weight: 500;
   text-decoration: underline;
   text-underline-offset: 3px;
-  text-decoration-color: var(--border-default);
+  text-decoration-color: var(--line-control);
   cursor: pointer;
   padding: 2px 4px;
   border-radius: 4px;
 }
 .durable-thread-item-error button:enabled:hover {
-  color: var(--text-primary);
+  color: var(--ink);
 }
 .durable-thread-item-error button:focus-visible {
-  outline: 2px solid var(--text-secondary);
+  outline: 2px solid var(--ink-muted);
   outline-offset: 1px;
 }
 .durable-thread-item-error button:disabled {
@@ -639,8 +639,8 @@
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  border: 1.5px solid var(--border-default);
-  border-top-color: var(--text-secondary);
+  border: 1.5px solid var(--line-control);
+  border-top-color: var(--ink-muted);
   animation: durable-thread-spin 0.7s linear infinite;
   display: inline-block;
   vertical-align: -2px;
@@ -668,11 +668,11 @@
 .durable-thread-pop-empty b {
   font-size: 13px;
   font-weight: 500;
-  color: var(--text-primary);
+  color: var(--ink);
 }
 .durable-thread-pop-empty span {
   font-size: 12px;
-  color: var(--text-tertiary);
+  color: var(--ink-faint);
   line-height: 1.45;
   max-width: 260px;
   text-wrap: balance;
@@ -681,30 +681,30 @@
   margin-top: 6px;
   border: 0;
   background: none;
-  color: var(--text-secondary);
+  color: var(--ink-muted);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
   text-decoration: underline;
   text-underline-offset: 3px;
-  text-decoration-color: var(--border-default);
+  text-decoration-color: var(--line-control);
   padding: 4px 6px;
   border-radius: 5px;
 }
 .durable-thread-link-btn:hover {
-  color: var(--text-primary);
+  color: var(--ink);
 }
 .durable-thread-link-btn:focus-visible {
-  outline: 2px solid var(--text-secondary);
+  outline: 2px solid var(--ink-muted);
 }
 
 .durable-thread-pop-foot {
   flex: none;
   padding: 4px;
-  border-top: 1px solid var(--border-subtle);
+  border-top: 1px solid var(--line);
 }
 :root:not([data-theme="light"]) .durable-thread-pop-foot {
-  border-top-color: var(--border-default);
+  border-top-color: var(--line-control);
 }
 .durable-thread-new-row {
   display: flex;
@@ -716,24 +716,24 @@
   border: 0;
   border-radius: 7px;
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--ink-muted);
   font-size: 13px;
   cursor: pointer;
   text-align: left;
 }
-.durable-thread-new-row i {
+.durable-thread-new-row .lucide {
   width: 14px;
   text-align: center;
-  font-size: 11px;
+  height: 11px;
 }
 .durable-thread-new-row:enabled:hover,
 .durable-thread-new-row:focus-visible {
-  background: var(--bg-raised);
-  color: var(--text-primary);
+  background: var(--hover);
+  color: var(--ink);
   outline: none;
 }
 .durable-thread-new-row:focus-visible {
-  box-shadow: inset 0 0 0 1.5px var(--text-tertiary);
+  box-shadow: inset 0 0 0 1.5px var(--ink-faint);
 }
 .durable-thread-new-row:disabled {
   opacity: 0.5;
@@ -743,7 +743,7 @@
 @media (prefers-reduced-motion: reduce) {
   .durable-thread-pop,
   .durable-thread-trigger,
-  .durable-thread-trigger i {
+  .durable-thread-trigger .lucide {
     animation: none;
     transition: none;
   }
@@ -809,7 +809,7 @@
 
 .durable-thread-error {
   padding: 8px 12px;
-  color: var(--text-primary);
+  color: var(--ink);
   font-size: 12px;
 }
 
@@ -871,7 +871,7 @@
   padding: 8px 10px 4px;
   font-size: 11px;
   font-weight: 600;
-  color: var(--text-tertiary);
+  color: var(--ink-faint);
 }
 
 /* Rooms: on a phone the tab strip keeps only Room and the open thread, and every thread lives in the Threads menu. */

@@ -1,3 +1,4 @@
+import { Icon } from "../components/ui/Icon";
 import { agentIdFromName } from "@mage/shared/ribbon-avatar";
 import { A, useBeforeLeave, useNavigate } from "@solidjs/router";
 import { For, Show, createEffect, createMemo, createResource, createSignal, onCleanup, onMount } from "solid-js";
@@ -109,7 +110,7 @@ export function NewAgent() {
   };
 
   return <main class="new-agent-page">
-    <A class="agent-form-back" href="/agents"><i class="fa-solid fa-arrow-left" aria-hidden="true" /> Agents</A>
+    <A class="agent-form-back" href="/agents"><Icon name="arrow-left" aria-hidden="true" /> Agents</A>
     <h1>{name().trim() || "New agent"}</h1>
     <form class="agent-edit-fields" onSubmit={submit}>
       <Show when={gateways()?.some((target) => target.name !== undefined)}>

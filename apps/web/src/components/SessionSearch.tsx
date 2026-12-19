@@ -1,3 +1,4 @@
+import { Icon } from "./ui/Icon";
 import {
   batch,
   createEffect,
@@ -209,7 +210,7 @@ function SearchPalette(props: { onClose: () => void }) {
     <div class="session-search">
       <Modal title="Search chats" titleHidden onClose={props.onClose} size="lg">
         <div class="session-search-field">
-          <i class="fa-solid fa-magnifying-glass" aria-hidden="true" />
+          <Icon name="search" aria-hidden="true" />
           <input
             role="combobox"
             aria-label="Search chats"
@@ -281,40 +282,40 @@ function SearchPalette(props: { onClose: () => void }) {
       }
       .session-search .ui-modal { width: min(640px, 100%); max-height: 80dvh; }
       .session-search .ui-modal__body { padding: 0; gap: 0; }
-      .session-search-field { display: flex; align-items: center; gap: 12px; padding: 0 16px; color: var(--text-secondary); }
+      .session-search-field { display: flex; align-items: center; gap: 12px; padding: 0 16px; color: var(--ink-muted); }
       .session-search-field input {
         width: 100%; min-width: 0; min-height: 56px; padding: 16px 0;
-        border: none; outline: none; background: transparent; color: var(--text-primary);
-        font: inherit; font-size: 16px; caret-color: var(--text-primary);
+        border: none; outline: none; background: transparent; color: var(--ink);
+        font: inherit; font-size: 16px; caret-color: var(--ink);
       }
-      .session-search-field input::placeholder { color: var(--text-secondary); opacity: 1; }
-      .session-search-state { padding: 24px 16px; color: var(--text-secondary); font-size: 14px; }
-      .session-search-state[role="alert"] { color: var(--tone-error); }
+      .session-search-field input::placeholder { color: var(--ink-muted); opacity: 1; }
+      .session-search-state { padding: 24px 16px; color: var(--ink-muted); font-size: 14px; }
+      .session-search-state[role="alert"] { color: var(--danger); }
       .session-search-results {
         max-height: min(56vh, 480px); overflow-y: auto; padding: 8px;
-        border-top: 1px solid var(--border-subtle); scrollbar-width: thin;
-        scrollbar-color: var(--scrollbar-thumb) transparent;
+        border-top: 1px solid var(--line); scrollbar-width: thin;
+        scrollbar-color: var(--ink-faint) transparent;
       }
-      .session-search-group-title { margin: 8px 12px 4px; color: var(--text-secondary); font-size: 13px; font-weight: 600; }
+      .session-search-group-title { margin: 8px 12px 4px; color: var(--ink-muted); font-size: 13px; font-weight: 600; }
       .session-search-result {
         display: flex; gap: 12px; width: 100%; min-height: 64px; padding: 12px;
-        border: none; border-radius: 6px; background: transparent; color: var(--text-primary);
+        border: none; border-radius: 6px; background: transparent; color: var(--ink);
         font: inherit; text-align: left; cursor: pointer;
       }
-      .session-search-result:hover, .session-search-result[aria-selected="true"] { background: var(--bg-raised); }
-      .session-search-result:active { background: var(--border-default); }
-      .session-search-result:focus-visible { outline: 2px solid var(--text-secondary); outline-offset: -2px; }
+      .session-search-result:hover, .session-search-result[aria-selected="true"] { background: var(--hover); }
+      .session-search-result:active { background: var(--line-control); }
+      .session-search-result:focus-visible { outline: 2px solid var(--ink-muted); outline-offset: -2px; }
       .session-search-avatar {
         display: grid; place-items: center; flex: 0 0 32px; width: 32px; height: 32px;
-        border-radius: 8px; background: var(--bg-base); color: var(--text-secondary); font-size: 16px;
+        border-radius: 8px; background: var(--canvas); color: var(--ink-muted); font-size: 16px;
       }
       .session-search-avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
       .session-search-copy { display: flex; flex: 1; flex-direction: column; gap: 4px; min-width: 0; }
       .session-search-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; }
-      .session-search-meta { color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
-      .session-search-snippet { color: var(--text-secondary); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+      .session-search-meta { color: var(--ink-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+      .session-search-snippet { color: var(--ink-muted); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
       .session-search mark, .session-search ::selection {
-        background: color-mix(in srgb, var(--tone-user) 25%, transparent); color: var(--text-primary);
+        background: color-mix(in srgb, var(--success) 25%, transparent); color: var(--ink);
       }
       .session-search mark { font-weight: 650; }
       @media (max-width: 480px) {

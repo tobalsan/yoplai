@@ -698,7 +698,7 @@ it("shows Steering across the pending echo and Steered when the turn ends", () =
   const pending = getByText(root, "Steering");
   expect(pending.parentElement?.textContent).not.toContain("Local user");
   expect(pending.getAttribute("title")).toBe("Sent into Iris's current turn. Iris reads it before the next step.");
-  expect(pending.querySelector(".fa-solid.fa-arrow-turn-down")).toBeTruthy();
+  expect(pending.querySelector(".lucide-corner-down-right")).toBeTruthy();
 
   frame([first, followUp, { id: "m_3", role: "seam", timestamp: later, text: "Context compacted", reason: "threshold", carried: { firstKept: "m_2", indexed: 0 } }], live);
   const placed = getByText(root, "Steering");
@@ -715,12 +715,12 @@ it("shows a queue downgrade in the pending footer and removes it when placed", (
   const pending = addPendingSend("Start over", "interrupt");
   const interrupting = getByText(root, "Interrupting");
   expect(interrupting.getAttribute("title")).toBe("Stopped Iris's current turn. It starts again from this message.");
-  expect(interrupting.querySelector(".fa-solid.fa-hand")).toBeTruthy();
+  expect(interrupting.querySelector(".lucide-hand")).toBeTruthy();
 
   pending.setInTurn("queue");
   expect(queryByText(root, "Interrupting")).toBeNull();
   const queued = getByText(root, "Queued");
-  expect(queued.querySelector(".fa-regular.fa-clock")).toBeTruthy();
+  expect(queued.querySelector(".lucide-clock")).toBeTruthy();
   expect(queued.getAttribute("title")).toBe("Iris answers this after finishing the current turn.");
 
   frame([{ id: "m_1", role: "user", sender: "Local user", timestamp: later, text: "Start over" }]);
@@ -737,7 +737,7 @@ it.each([false, true])("only shows the stored interrupt label outside rooms (roo
     expect(queryByText(root, "Interrupted the agent")).toBeNull();
   } else {
     const label = getByText(root, "Interrupted the agent");
-    expect(label.querySelector(".fa-solid.fa-hand")).toBeTruthy();
+    expect(label.querySelector(".lucide-hand")).toBeTruthy();
     expect(label.getAttribute("title")).toBe("Stopped the agent's current turn. It starts again from this message.");
   }
 });

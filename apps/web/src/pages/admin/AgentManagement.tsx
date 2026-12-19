@@ -1,3 +1,4 @@
+import { Icon } from "../../components/ui/Icon";
 import { configuredPlatformName } from "../../lib/capabilities";
 import "../AccountSettingsRows.css";
 import "./AgentManagement.css";
@@ -49,9 +50,9 @@ function CliAccessDialog(props: {
   return <ConfirmDialog class="cli-access-dialog" title={`Let ${audience().who} use the CLIs on ${props.place}?`}
     descriptionId={risksId} confirmLabel={audience().allow} onConfirm={props.onConfirm} onCancel={props.onCancel}>
     <ul class="cli-access-risks" id={risksId}>
-      <li><i class="fa-solid fa-key" aria-hidden="true" /><span>They use the CLI logins on {props.place} in place of their own.</span></li>
-      <li><i class="fa-solid fa-terminal" aria-hidden="true" /><span>The CLIs run with full access and no sandbox. Anyone you allow can run commands there as the user that runs {configuredPlatformName()}.</span></li>
-      <li><i class="fa-solid fa-file-contract" aria-hidden="true" /><span>Personal plans such as Claude Pro or Max don't allow shared use. Check each CLI provider's terms first.</span></li>
+      <li><Icon name="key-round" aria-hidden="true" /><span>They use the CLI logins on {props.place} in place of their own.</span></li>
+      <li><Icon name="terminal" aria-hidden="true" /><span>The CLIs run with full access and no sandbox. Anyone you allow can run commands there as the user that runs {configuredPlatformName()}.</span></li>
+      <li><Icon name="file-badge" aria-hidden="true" /><span>Personal plans such as Claude Pro or Max don't allow shared use. Check each CLI provider's terms first.</span></li>
     </ul>
   </ConfirmDialog>;
 }
@@ -116,7 +117,7 @@ function PermissionRow(props: {
       <p class="permission-level" id={`${id}-level`} aria-live="polite">{props.levelLines[selected()]}</p>
       <Show when={props.setting.locked}>
         <p class="permission-lock" id={`${id}-lock`}>
-          <i class="fa-solid fa-lock" aria-hidden="true" />
+          <Icon name="lock" aria-hidden="true" />
           <span>Set in <code>mage.json</code>. Remove <code>{props.configKey}</code> there to change it here.</span>
         </p>
       </Show>
@@ -129,12 +130,12 @@ function PermissionRow(props: {
         ref={(button) => { buttons[index()] = button; }} onKeyDown={(event) => moveSelection(event, index())}
         aria-checked={selected() === value} tabIndex={selected() === value ? 0 : -1}
         disabled={props.setting.locked} onClick={(event) => pick(value, event.currentTarget)}>
-        <Show when={saving() === value}><i class="fa-solid fa-circle-notch fa-spin" aria-hidden="true" /></Show>
+        <Show when={saving() === value}><Icon name="loader-circle" aria-hidden="true" /></Show>
         <span>{label}</span>
       </button>}</For>
     </div>
     <Show when={failed()}>
-      <p class="permission-error" role="alert"><i class="fa-solid fa-circle-exclamation" aria-hidden="true" />Couldn't save. Try again.</p>
+      <p class="permission-error" role="alert"><Icon name="circle-exclamation-point" aria-hidden="true" />Couldn't save. Try again.</p>
     </Show>
     <Show when={props.cliGatewayLabel}>{(place) =>
       <Show when={confirming()} keyed>{(level) =>
@@ -184,8 +185,8 @@ function ManagementSettings(props: { gateway: GatewayName }) {
     </section>
     <style>{`
       .agent-management-subagents { max-width: 680px; margin-top: 44px; }
-      .agent-management-section-heading { margin: 0 0 12px; color: var(--text-primary); font-size: 18px; font-weight: 700; line-height: 1.5; }
-      .agent-management-subagents > p { margin: -8px 0 22px; color: var(--text-secondary); font-size: 14px; }
+      .agent-management-section-heading { margin: 0 0 12px; color: var(--ink); font-size: 18px; font-weight: 700; line-height: 1.5; }
+      .agent-management-subagents > p { margin: -8px 0 22px; color: var(--ink-muted); font-size: 14px; }
     `}</style>
   </>;
 }

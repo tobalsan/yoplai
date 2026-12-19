@@ -1,3 +1,4 @@
+import { Icon, type IconName } from "./Icon";
 import { For, Show, createEffect, createSignal, onCleanup, type JSX } from "solid-js";
 import "./ActionMenu.css";
 
@@ -13,7 +14,7 @@ export function createMenuDismiss(open: () => boolean, root: () => HTMLElement |
   });
 }
 
-type MenuItem = { label: string; icon?: string; danger?: boolean; checked?: boolean; onSelect: () => void };
+type MenuItem = { label: string; icon?: IconName; danger?: boolean; checked?: boolean; onSelect: () => void };
 
 export function ActionMenu(props: { label: string; class: string; trigger: JSX.Element; items: MenuItem[]; disabled?: boolean }) {
   const [open, setOpen] = createSignal(false);
@@ -38,9 +39,9 @@ export function ActionMenu(props: { label: string; class: string; trigger: JSX.E
       <div class="action-menu" role="menu" aria-label={props.label} ref={list} onKeyDown={navigate}>
         <For each={props.items}>{(item) => <button type="button" role="menuitem" classList={{ "action-menu-danger-item": item.danger }}
           onClick={() => { setOpen(false); trigger.focus(); item.onSelect(); }}>
-          <Show when={item.icon}><i class={item.icon} aria-hidden="true" /></Show>
+          <Show when={item.icon}>{(name) => <Icon name={name()} aria-hidden="true" />}</Show>
           <span>{item.label}</span>
-          <Show when={item.checked}><i class="fa-solid fa-check action-menu-check" aria-hidden="true" /></Show>
+          <Show when={item.checked}><Icon name="check" class="action-menu-check" aria-hidden="true" /></Show>
         </button>}</For>
       </div>
     </Show>

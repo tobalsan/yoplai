@@ -63,7 +63,7 @@ export default defineConfig({
     // `--shard` splits files by measured duration (vitest.durations.json) instead of by path hash.
     sequence: { sequencer: BalancedSequencer },
     deps: {
-      inline: ["solid-js", "solid-js/web", "@solidjs/router"],
+      inline: ["solid-js", "solid-js/web", "@solidjs/router", "lucide-solid"],
     },
   },
 });

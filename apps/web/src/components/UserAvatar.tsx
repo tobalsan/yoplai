@@ -1,3 +1,4 @@
+import { Icon } from "./ui/Icon";
 import { Show, createSignal } from "solid-js";
 
 export function UserAvatar(props: {
@@ -17,7 +18,7 @@ export function UserAvatar(props: {
     .split(/\s+/).slice(0, 2).map((part) => part[0]!.toUpperCase()).join("");
   const image = () => props.image && props.image !== failedImage() ? props.image
     : props.fallbackImage && props.fallbackImage !== failedFallback() ? props.fallbackImage : undefined;
-  const fallback = () => props.iconFallback ? <i class="fa-solid fa-user" /> : initials();
+  const fallback = () => props.iconFallback ? <Icon name="user" /> : initials();
   return (
     <span class={props.class} aria-hidden="true" style={{ overflow: "hidden" }}>
       <Show when={props.iconFallback ? !image() || image() !== loadedImage() : !image()}>{fallback()}</Show>

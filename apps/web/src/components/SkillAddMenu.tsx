@@ -1,3 +1,4 @@
+import { Icon } from "./ui/Icon";
 import { For, Show, createEffect, createSignal, onCleanup, onMount, type Accessor } from "solid-js";
 import type { SkillAddAction } from "../lib/skills-sidebar";
 import "./SkillsSidebar.css";
@@ -61,7 +62,7 @@ function SkillAddMenu(props: {
         if (props.action()?.disabled !== false) return;
         closeAndFocus();
         item.run();
-      }}><i class={item.icon} aria-hidden="true" />{item.label}</button>}
+      }}><Icon name={item.icon} aria-hidden="true" />{item.label}</button>}
     </For>
   </div>;
 }

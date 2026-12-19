@@ -1,3 +1,4 @@
+import { Icon } from "../../components/ui/Icon";
 import { configuredPlatformName } from "../../lib/capabilities";
 import { For, Show, createComputed, createMemo, createResource, createSignal, createUniqueId, onCleanup, type JSX } from "solid-js";
 import type { ReleaseCatalogRow, ReleaseCatalogView } from "@mage/shared";
@@ -186,11 +187,11 @@ export function ReleaseCatalog(props: {
       <Show when={data()}>
         <div class="release-catalog-toolbar">
           <label class="release-catalog-search">
-            <i class="fa-solid fa-magnifying-glass" aria-hidden="true" />
+            <Icon name="search" aria-hidden="true" />
             <input aria-label="Search the catalog" type="search" placeholder="Search the catalog" value={search()} onInput={(event) => setSearch(event.currentTarget.value)} />
           </label>
           <Show when={props.canWrite}>
-            <Button icon="fa-solid fa-rotate" disabled={catalog.loading} onClick={() => void refetch("refresh")}>Refresh</Button>
+            <Button icon="refresh-cw" disabled={catalog.loading} onClick={() => void refetch("refresh")}>Refresh</Button>
           </Show>
         </div>
         <div class="release-catalog-filters" aria-label="Categories" role="group">
@@ -212,7 +213,7 @@ export function ReleaseCatalog(props: {
                   <Show when={entry.state !== "available" || !props.canWrite || unknownRows()[entry.id]}>
                     <span class="release-catalog-badge" data-state={unknownRows()[entry.id] ? "unknown" : justUpdated(entry) ? "updated" : entry.state}>
                       <Show when={entry.state === "installed" && !justUpdated(entry) && !unknownRows()[entry.id]}>
-                        <i class="fa-solid fa-check" aria-hidden="true" />
+                        <Icon name="check" aria-hidden="true" />
                       </Show>
                       {unknownRows()[entry.id] ? "Outcome unknown" : justUpdated(entry) ? "Updated" : badge(entry)}
                     </span>
@@ -271,23 +272,23 @@ export function ReleaseCatalog(props: {
         gap: 8px;
         min-height: 36px;
         padding: 0 10px;
-        border: 1px solid var(--border-default);
+        border: 1px solid var(--line-control);
         border-radius: 8px;
-        color: var(--text-secondary);
+        color: var(--ink-muted);
         font-size: 13px;
       }
-      .release-catalog-search:focus-within { outline: 2px solid var(--text-primary); outline-offset: 1px; }
+      .release-catalog-search:focus-within { outline: 2px solid var(--ink); outline-offset: 1px; }
       .release-catalog-search input {
         width: 100%;
         border: 0;
         padding: 0;
         background: transparent;
-        color: var(--text-primary);
+        color: var(--ink);
         font: inherit;
         outline: none;
       }
       .release-catalog-toolbar > .ui-button { min-height: 36px; }
-      .release-catalog-toolbar p { margin: 0; align-self: center; color: var(--text-secondary); }
+      .release-catalog-toolbar p { margin: 0; align-self: center; color: var(--ink-muted); }
       .release-catalog-filters {
         flex-wrap: nowrap;
         gap: 6px;
@@ -298,7 +299,7 @@ export function ReleaseCatalog(props: {
       }
       .release-catalog-filters button { flex-shrink: 0; text-transform: capitalize; }
       .release-catalog-filters button, .release-catalog-badge {
-        border: 1px solid var(--border-default);
+        border: 1px solid var(--line-control);
         border-radius: 999px;
         font-family: inherit;
         font-size: 0.8rem;
@@ -306,32 +307,32 @@ export function ReleaseCatalog(props: {
         padding: 4px 10px;
       }
       .release-catalog-filters button {
-        background: var(--bg-base);
-        color: var(--text-secondary);
+        background: var(--canvas);
+        color: var(--ink-muted);
         padding: 3px 8px;
         font-size: 0.75rem;
         white-space: nowrap;
         cursor: pointer;
       }
-      .release-catalog-filters button:hover { background: var(--bg-raised); }
+      .release-catalog-filters button:hover { background: var(--hover); }
       .release-catalog-filters button { min-height: 28px; }
       .release-catalog-filters button:focus-visible, .release-catalog-title:focus-visible {
-        outline: 2px solid var(--text-primary);
+        outline: 2px solid var(--ink);
         outline-offset: 2px;
       }
       .release-catalog-filters button[aria-pressed="true"] {
-        border-color: var(--text-primary);
-        background: var(--bg-surface);
-        color: var(--text-primary);
+        border-color: var(--ink);
+        background: var(--surface);
+        color: var(--ink);
       }
-      .release-catalog-row + .release-catalog-row { border-top: 1px solid var(--border-default); }
+      .release-catalog-row + .release-catalog-row { border-top: 1px solid var(--line-control); }
       .release-catalog-row > .top-row { border-bottom: 0; }
       .release-catalog-title {
         align-self: start;
         border: 0;
         padding: 0;
         background: none;
-        color: var(--text-primary);
+        color: var(--ink);
         font: inherit;
         font-weight: 600;
         text-align: left;
@@ -340,7 +341,7 @@ export function ReleaseCatalog(props: {
       .release-catalog-title:hover, .release-catalog-title[aria-expanded="true"] { text-decoration: underline; }
       .release-catalog-actions { align-items: center; }
       .release-catalog .top-sub { font-variant-numeric: tabular-nums; }
-      .release-catalog-badge { background: var(--bg-raised); color: var(--text-secondary); }
+      .release-catalog-badge { background: var(--hover); color: var(--ink-muted); }
       .release-catalog-badge[data-state="installed"] {
         display: inline-flex;
         align-items: center;
@@ -348,21 +349,21 @@ export function ReleaseCatalog(props: {
         padding: 0 2px;
         border: 0;
         background: transparent;
-        color: var(--text-secondary);
+        color: var(--ink-muted);
       }
-      .release-catalog-badge[data-state="installed"] i { color: var(--tone-live); }
+      .release-catalog-badge[data-state="installed"] .lucide { color: var(--success); }
       .release-catalog-badge[data-state="updated"] {
-        background: color-mix(in srgb, var(--tone-user) 15%, var(--bg-raised));
-        color: var(--text-primary);
+        background: color-mix(in srgb, var(--success) 15%, var(--hover));
+        color: var(--ink);
       }
       .release-catalog-badge[data-state="update"] {
-        background: color-mix(in srgb, var(--tone-live) 18%, var(--bg-raised));
-        color: var(--text-primary);
+        background: color-mix(in srgb, var(--ink) 18%, var(--hover));
+        color: var(--ink);
       }
-      .release-catalog-detail { margin: 0; padding: 0 18px 12px; color: var(--text-secondary); font-size: 0.875rem; }
-      .release-catalog-detail.top-error { color: var(--tone-error); }
+      .release-catalog-detail { margin: 0; padding: 0 18px 12px; color: var(--ink-muted); font-size: 0.875rem; }
+      .release-catalog-detail.top-error { color: var(--danger); }
       .release-catalog-detail p { margin: 0 0 6px; max-width: 70ch; text-wrap: pretty; }
-      .release-catalog-detail a { color: var(--text-primary); text-decoration: underline; }
+      .release-catalog-detail a { color: var(--ink); text-decoration: underline; }
       .release-catalog-runtime { margin-top: 12px; max-width: 36rem; overflow-wrap: anywhere; }
       .release-catalog-runtime-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
       .release-catalog-runtime [role="status"]:not(:empty) { margin-top: 6px; }
