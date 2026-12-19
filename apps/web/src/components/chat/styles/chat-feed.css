@@ -974,7 +974,7 @@
           min-height: 34px;
           padding: 0 0 6px 2px;
           color: var(--ink-muted);
-          font: 400 var(--type-sm)/var(--leading-sm) var(--font);
+          font: 400 var(--type-md)/22px var(--font);
         }
 
         .device-approval {
