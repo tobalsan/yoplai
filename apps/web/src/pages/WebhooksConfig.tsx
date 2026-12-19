@@ -1077,8 +1077,9 @@ const STYLES = `
 .wh-list-head h2 { margin: 0; color: var(--ink-muted); font: 600 13px/18px var(--font); }
 .wh-list { margin: 0; padding: 0; list-style: none; }
 .wh-row { padding: 14px 0; border-bottom: 1px solid var(--line); }
-.wh-row-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font: 600 14px/20px var(--font); }
+.wh-row-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 2px; font: 600 14px/20px var(--font); }
 .wh-row-head strong { font-weight: 600; overflow-wrap: anywhere; }
+.wh-row-head .wh-badge { margin-inline-start: 8px; }
 .wh-actions { display: flex; align-items: center; gap: 2px; margin-left: auto; }
 .wh-badge { display: inline-flex; align-items: center; min-height: 20px; padding: 0 7px; border-radius: var(--r-full); font: 500 11px/14px var(--font); background: var(--sunken); color: var(--ink-muted); }
 .wh-pending { background: var(--warning-wash); color: var(--warning); }
@@ -1226,6 +1227,7 @@ const STYLES = `
 @media (max-width: 640px) {
   .webhooks-page { padding: 72px 16px 24px; }
   .wh-list-head { flex-direction: column; align-items: stretch; gap: 4px; }
+  .panel-surface-body .wh-list-head .wh-add { position: relative; inset-inline-start: -10px; }
   .wh-backdrop .schedule-dialog { width: 100%; }
   .wh-backdrop .wh-dialog { width: 100%; padding: 18px 16px 14px; }
   .wh-row2 { grid-template-columns: 1fr; }
