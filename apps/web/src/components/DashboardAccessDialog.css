@@ -7,7 +7,7 @@
 }
 .share-dialog .ui-modal__body { overflow: visible; }
 .share-add, .share-person { display: flex; align-items: center; }
-.share-add { gap: 8px; margin-bottom: 24px; }
+.share-add { gap: 8px; margin-bottom: 20px; }
 .share-dialog .share-add .share-picker {
   flex: 1;
   min-width: 0;
@@ -27,7 +27,7 @@
   margin: 0 0 8px; color: var(--ink-muted); font-weight: 600;
   font-size: var(--type-sm); line-height: var(--leading-sm);
 }
-.share-list { list-style: none; margin: 0 0 26px; padding: 0; }
+.share-list { list-style: none; margin: 0 0 22px; padding: 0; }
 .share-person { gap: 12px; padding: 10px 0; }
 .share-person + .share-person { border-top: 1px solid var(--line); }
 .share-person__text {
@@ -52,10 +52,10 @@
 .share-general { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 4px 0 6px; }
 .share-general__icon .lucide { width: 16px; height: 16px; }
 .share-general__copy { display: grid; justify-items: start; }
-.share-access { padding: 0; color: var(--ink); font-size: var(--type-md); line-height: var(--leading-md); font-weight: 500; }
+.share-access { min-height: 28px; padding: 0; color: var(--ink); font-size: var(--type-md); line-height: var(--leading-md); font-weight: 500; }
 .share-general__detail { color: var(--ink-muted); font-size: var(--type-sm); line-height: var(--leading-sm); }
 .share-note {
-  display: flex; align-items: flex-start; gap: 8px; margin: 14px 0 0;
+  display: flex; align-items: flex-start; gap: 8px; margin: 14px 0 12px;
   color: var(--ink-faint); font-size: var(--type-xs); line-height: var(--leading-xs);
 }
 .share-note .lucide { flex: none; width: 14px; height: 14px; margin-top: 1px; }

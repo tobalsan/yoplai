@@ -15,7 +15,7 @@
 
 .nr-where { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .nr-wo {
-  display: grid; grid-template-columns: 18px minmax(0, 1fr); align-items: start; gap: 12px; min-height: 52px; padding: 10px 12px;
+  display: grid; grid-template-columns: 18px minmax(0, 1fr); align-items: start; gap: 12px; min-height: 58px; padding: 10px 12px;
   border: 0; border-radius: var(--r-md); background: transparent; box-shadow: inset 0 0 0 1px var(--line-control);
   color: var(--ink); font: inherit; text-align: left; cursor: pointer;
 }
@@ -25,7 +25,7 @@
 .nr-radio { width: 18px; height: 18px; margin-top: 1px; border-radius: var(--r-full); box-shadow: inset 0 0 0 1.5px var(--line-control); }
 .nr-wo[aria-checked="true"] .nr-radio { box-shadow: inset 0 0 0 5px var(--ink); }
 .nr-wo b { display: block; overflow-wrap: anywhere; font-size: var(--type-md); line-height: var(--leading-md); font-weight: 500; }
-.nr-wo span span { display: block; font-size: var(--type-xs); line-height: var(--leading-xs); color: var(--ink-muted); }
+.nr-wo span span { display: block; margin-top: 2px; font-size: var(--type-xs); line-height: var(--leading-xs); color: var(--ink-muted); }
 
 .nr-picker { border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--line-control); overflow: hidden; }
 .nr-search {
@@ -33,7 +33,7 @@
   border-bottom: 1px solid var(--line); color: var(--ink-faint); font-size: var(--type-md);
 }
 .nr-search .lucide { width: 16px; height: 16px; }
-.nr-picks { max-height: 232px; overflow-y: auto; padding: 4px; }
+.nr-picks { max-height: 232px; margin-top: 6px; overflow-y: auto; padding: 4px; }
 /* Scrollbar hidden until the list scrolls, like the chat history list (createScrollReveal). */
 .nr-picks { scrollbar-width: thin; scrollbar-color: transparent transparent; transition: scrollbar-color 300ms ease; }
 .nr-picks::-webkit-scrollbar { width: 6px; }

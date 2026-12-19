@@ -8,6 +8,7 @@
   border-radius: 14px;
   background: var(--raised);
   box-shadow: inset 0 0 0 1px var(--line), var(--elev-3);
+  -webkit-font-smoothing: antialiased;
 }
 .room-dialog .ui-modal__header {
   flex: none;
@@ -32,12 +33,14 @@
 .room-dialog .ui-button {
   height: 32px;
   padding: 0 12px;
+  border: 0;
   border-radius: var(--r-md);
   font-size: var(--type-sm);
   line-height: var(--leading-sm);
   font-weight: 500;
   white-space: nowrap;
 }
+.room-dialog .ui-button--secondary { box-shadow: inset 0 0 0 1px var(--line-control); }
 .room-dialog .ui-button--secondary:hover:not(:disabled) { background: var(--hover); }
 .room-dialog .ui-button--primary { padding-inline: 14px; background: var(--ink); color: var(--on-ink); }
 .room-dialog .ui-button--primary:hover:not(:disabled) { background: var(--ink); opacity: .88; }

@@ -134,7 +134,13 @@ export function ArchivedRooms() {
 }
 
 const styles = `
-  .archived-rooms { margin-top: 32px; }
+  .archived-rooms {
+    margin: 32px -16px 0; padding: 16px;
+    background: var(--surface); -webkit-font-smoothing: antialiased;
+  }
+  @media (max-width: 760px) {
+    .archived-rooms { margin-inline: -18px; }
+  }
   .archived-rooms #archived-rooms-heading {
     margin: 0 0 4px; color: var(--ink); font-size: var(--type-2xl); line-height: var(--leading-2xl); font-weight: 600;
   }
@@ -144,9 +150,9 @@ const styles = `
   .archived-rooms-list { margin: 0; padding: 0; list-style: none; }
   .archived-room {
     display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 12px; align-items: center;
-    padding: 10px 0;
+    margin-inline: -8px; padding: 10px 8px; border-radius: var(--r-md);
   }
-  .archived-room + .archived-room { border-top: 1px solid var(--line); }
+  .archived-room + .archived-room { box-shadow: 0 -1px 0 var(--line); }
   .archived-room:hover { background: var(--hover); }
   .archived-room-hash {
     display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--r-md);
@@ -158,7 +164,7 @@ const styles = `
   .archived-room-title { color: var(--ink); font-size: var(--type-md); line-height: var(--leading-md); font-weight: 500; }
   .archived-room-meta { color: var(--ink-muted); font-size: var(--type-sm); line-height: var(--leading-sm); }
   .archived-room-actions { display: flex; gap: 4px; }
-  .archived-room-actions .ui-button { border: 0; background: transparent; box-shadow: inset 0 0 0 1px var(--line-control); }
+  .archived-room-actions .ui-button { border: 0; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line-control); font-weight: 500; }
   .archived-room-actions .ui-button:hover { background: var(--field); }
   .archived-room-actions .archived-room-delete { color: var(--danger); }
   .archived-room-actions .archived-room-delete:hover { background: var(--danger-wash); }
