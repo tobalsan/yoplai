@@ -96,6 +96,11 @@
   margin: 8px 0 20px;
 }
 
+/* The row gap contributes 12px below separators on answer and event rows. */
+.direct-feed-row:not(.feed-user-row) > .feed-day {
+  margin-bottom: 8px;
+}
+
 .direct-feed-row.feed-user-row {
   gap: 0;
   margin-bottom: 24px;
