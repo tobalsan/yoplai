@@ -3100,6 +3100,7 @@ describe("ChatView abort handling", () => {
       if (url === prefix + "/capabilities") {
         return Response.json({ version: 2, agents: ["ledger"], multiUser: false, extensions: { scheduler: true } });
       }
+      if (url === "/api/relay/device-links") return Response.json([]);
       if (url === prefix + "/schedules" && init?.method === "POST") {
         exists = true;
         return Response.json(job, { status: 201 });

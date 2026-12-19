@@ -112,7 +112,12 @@ it("switches a multi-user job between Mine and Team", async () => {
   fireEvent.click(panel.getByRole("menuitemradio", { name: "Runs with Mine", checked: false }));
   await panel.findByText(/ · Mine$/);
   fireEvent.click(more);
-  fireEvent.click(panel.getByRole("menuitemradio", { name: "Runs with Team", checked: false }));
+  const team = await waitFor(() => {
+    const option = panel.getByRole("menuitemradio", { name: "Runs with Team", checked: false });
+    expect(option.getAttribute("aria-disabled")).toBeNull();
+    return option;
+  });
+  fireEvent.click(team);
   await panel.findByText(/ · Team$/);
   expect(fetchFixture).toHaveBeenCalledWith("/api/schedules/ledger/bank", expect.objectContaining({ method: "PATCH", body: '{"credentialMode":"owner"}' }));
   expect(fetchFixture).toHaveBeenCalledWith("/api/schedules/ledger/bank", expect.objectContaining({ method: "PATCH", body: '{"credentialMode":"team"}' }));
