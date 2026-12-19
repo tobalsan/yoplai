@@ -141,7 +141,17 @@
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  .room-view .panel-surface-header .room-panel-icon-btn { width: 44px; height: 44px; }
+  .room-view .room-run-head .room-panel-icon-btn { width: 44px; height: 44px; }
+  :is(.room-panel-h, .room-docs-content > .panel-surface-header) .room-panel-icon-btn {
+    position: relative;
+    margin-inline: 7px;
+  }
+  :is(.room-panel-h, .room-docs-content > .panel-surface-header) .room-panel-icon-btn::after {
+    /* Extend the touch target into the body padding and clear the room bar. */
+    position: absolute;
+    inset: -4px -7px -10px;
+    content: "";
+  }
   :is(.room-panel-rm, .room-panel-working, .room-panel-access, .room-panel-link) { position: relative; }
   :is(.room-panel-rm, .room-panel-working, .room-panel-access, .room-panel-link)::after {
     position: absolute;
