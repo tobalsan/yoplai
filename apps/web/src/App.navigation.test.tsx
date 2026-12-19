@@ -226,13 +226,13 @@ it("shows chat and Recent while the sidebar waits for top extensions", async () 
   }
 });
 
-it("keeps the chat transcript and Agent Settings drawer visible while models load", async () => {
+it("keeps the chat transcript and Settings panel visible while models load", async () => {
   multiUser = true;
   history.replaceState({}, "", "/chat/demo");
   const settings = holdResponse("/api/agents/demo/settings");
   dispose = render(() => <App />, root);
   const transcript = await findByRole(root, "region", { name: "Chat transcript" });
-  const settingsButton = getByRole(root, "button", { name: "Agent settings" });
+  const settingsButton = within(getByRole(root, "banner")).getByRole("button", { name: "Settings", exact: true });
   const editableSettings = {
     name: agent.name,
     canEditAgent: true,
@@ -242,8 +242,8 @@ it("keeps the chat transcript and Agent Settings drawer visible while models loa
 
   settingsButton.click();
   await settings.requested;
-  const drawer = getByRole(root, "dialog", { name: "Agent settings" });
-  expect(within(drawer).getByText("Loading agent settings…")).toBeTruthy();
+  const panel = getByRole(root, "region", { name: "Settings" });
+  expect(within(panel).getByText("Loading agent settings…")).toBeTruthy();
   const models = holdResponse("/api/agent-management/models");
 
   try {
@@ -251,14 +251,14 @@ it("keeps the chat transcript and Agent Settings drawer visible while models loa
     await models.requested;
 
     expect(transcript.isConnected, "Chat transcript stays on screen while models load").toBe(true);
-    expect(getByRole(root, "dialog", { name: "Agent settings" })).toBe(drawer);
-    const modelPicker = within(drawer).getByRole<HTMLButtonElement>("button", { name: /^Model:/ });
+    expect(getByRole(root, "region", { name: "Settings" })).toBe(panel);
+    const modelPicker = within(panel).getByRole<HTMLButtonElement>("button", { name: /^Model:/ });
     expect(modelPicker.disabled).toBe(true);
 
     models.release({ models: [] });
     await waitFor(() => expect(modelPicker.disabled).toBe(false));
-    within(drawer).getByRole("button", { name: "Close agent settings" }).click();
-    expect(queryByRole(root, "dialog", { name: "Agent settings" })).toBeNull();
+    within(panel).getByRole("button", { name: "Close panel" }).click();
+    expect(queryByRole(root, "region", { name: "Settings" })).toBeNull();
     expect(getByRole(root, "region", { name: "Chat transcript" })).toBe(transcript);
   } finally {
     models.release({ models: [] });

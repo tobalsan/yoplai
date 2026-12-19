@@ -29,6 +29,8 @@ Breaking changes are marked **⚠ BREAKING**.
 - Durable chat and room traces show tool timing and short CLI tool output previews.
 
 ### Changed
+- Edit agent settings beside the conversation, with unsaved changes protected when leaving the panel. ([ALG-1032](https://linear.app/algodyn/issue/ALG-1032))
+
 
 - Room threads show the source message’s time and can jump to it in the room feed. The thread composer has a mention button, and the phone toolbar can return to Room. ([ALG-1056](https://linear.app/algodyn/issue/ALG-1056))
 

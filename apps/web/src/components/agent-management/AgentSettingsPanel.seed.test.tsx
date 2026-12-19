@@ -3,7 +3,7 @@ import { findByRole, waitFor } from "@testing-library/dom";
 import { render } from "solid-js/web";
 import { expect, it, vi } from "vitest";
 import type { Model } from "../../desktop-setup/api";
-import { AgentSettingsSidebar } from "./AgentSettingsSidebar";
+import { AgentSettingsPanel } from "./AgentSettingsPanel";
 
 const big: Model = {
   provider: "opencode", model: "opencode/big-pickle", name: "Big Pickle", source: "opencode", runtime: "opencode",
@@ -26,8 +26,8 @@ it("names a local agent's model from the app's list while its own read is still 
     return new Response(null, { status: 404 });
   });
   const root = document.body.appendChild(document.createElement("div"));
-  const dispose = render(() => <AgentSettingsSidebar agent={{ id: "fixture", name: "Fixture", sdk: "opencode" }}
-    onClose={() => {}} onDirty={() => {}} onSaving={() => {}} onAgentChanged={() => {}} onSaved={() => {}} />, root);
+  const dispose = render(() => <AgentSettingsPanel agent={{ id: "fixture", name: "Fixture", sdk: "opencode" }}
+    onDirty={() => {}} onSaving={() => {}} onAgentChanged={() => {}} />, root);
   try {
     await findByRole(root, "button", { name: /^Model: Big Pickle, OpenCode CLI · Local CLI/ });
     expect(root.textContent).not.toContain("Source not set");
@@ -56,8 +56,8 @@ it("does not name a linked gateway agent's model from the local list", async () 
     return new Response(null, { status: 404 });
   });
   const root = document.body.appendChild(document.createElement("div"));
-  const dispose = render(() => <AgentSettingsSidebar agent={{ id: "fixture", name: "Fixture", sdk: "opencode", gateway: "east" }}
-    onClose={() => {}} onDirty={() => {}} onSaving={() => {}} onAgentChanged={() => {}} onSaved={() => {}} />, root);
+  const dispose = render(() => <AgentSettingsPanel agent={{ id: "fixture", name: "Fixture", sdk: "opencode", gateway: "east" }}
+    onDirty={() => {}} onSaving={() => {}} onAgentChanged={() => {}} />, root);
   try {
     await waitFor(() => expect(finish).toBeDefined());
     expect(root.textContent).not.toContain("Big Pickle");

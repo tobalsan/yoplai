@@ -4,20 +4,20 @@ import { For } from "solid-js";
 import { render } from "solid-js/web";
 import { expect, it, vi } from "vitest";
 import type { Model } from "../../desktop-setup/api";
-import { AgentSettingsSidebar } from "./AgentSettingsSidebar";
+import { AgentSettingsPanel } from "./AgentSettingsPanel";
 
 const row = (name: string): Model => ({
   provider: "opencode", model: "opencode/big-pickle", name, source: "opencode", runtime: "opencode",
   credentialType: "oauth", default: true, ready: false, free: false,
 });
 vi.mock("../../desktop-setup/SetupGate", () => ({ useOptionalSetup: () => ({ models: () => [row("App list")] }) }));
-// Stand-in field: shows the list the sidebar passes and lets the test fire a model access change.
-vi.mock("./ModelField", () => ({
+// Stand-in field: shows the list the panel passes and lets the test fire a model access change.
+vi.mock("./ModelField", async (importOriginal) => ({
+  ...await importOriginal<typeof import("./ModelField")>(),
   ModelField: (props: { label?: string; models: Model[]; onAccessChanged?: () => unknown }) => <section aria-label={props.label ?? "Model"}>
     <For each={props.models}>{(model) => <span>{model.name}</span>}</For>
     <button type="button" onClick={() => void props.onAccessChanged?.()}>Access changed</button>
   </section>,
-  ReasoningField: () => null,
 }));
 
 it("keeps its own last answer, not the app's list, while it reads again", async () => {
@@ -35,8 +35,8 @@ it("keeps its own last answer, not the app's list, while it reads again", async 
     return new Response(null, { status: 404 });
   });
   const root = document.body.appendChild(document.createElement("div"));
-  const dispose = render(() => <AgentSettingsSidebar agent={{ id: "fixture", name: "Fixture", sdk: "opencode" }}
-    onClose={() => {}} onDirty={() => {}} onSaving={() => {}} onAgentChanged={() => {}} onSaved={() => {}} />, root);
+  const dispose = render(() => <AgentSettingsPanel agent={{ id: "fixture", name: "Fixture", sdk: "opencode" }}
+    onDirty={() => {}} onSaving={() => {}} onAgentChanged={() => {}} />, root);
   const field = () => getByRole(root, "region", { name: "Model" });
   try {
     // Before its first answer, the form names the model from the app's list.

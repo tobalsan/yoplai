@@ -3,6 +3,7 @@ import { createEffect, createSignal, onCleanup } from "solid-js";
 export function createFileDrop(options: {
   root: () => HTMLElement | undefined;
   canAttach: () => boolean;
+  ignore?: (target: EventTarget | null) => boolean;
   onFiles: (files: FileList) => void;
   refusal: () => string;
   onRefusal: (message: string) => void;
@@ -29,7 +30,7 @@ export function createFileDrop(options: {
 
     const handleRootDragEnter = (event: Event) => {
       const dragEvent = event as DragEvent;
-      if (!isFileDragEvent(dragEvent) || !options.canAttach()) return;
+      if (!isFileDragEvent(dragEvent) || !options.canAttach() || options.ignore?.(event.target)) return;
       dragEvent.preventDefault();
       fileDragDepth += 1;
       setIsFileDragActive(true);
@@ -38,6 +39,7 @@ export function createFileDrop(options: {
     const handleRootDragOver = (event: Event) => {
       const dragEvent = event as DragEvent;
       if (!isFileDragEvent(dragEvent)) return;
+      if (options.ignore?.(event.target)) { resetFileDragState(); return; }
       if (!options.canAttach()) return;
       dragEvent.preventDefault();
       if (dragEvent.dataTransfer) dragEvent.dataTransfer.dropEffect = "copy";
@@ -55,9 +57,10 @@ export function createFileDrop(options: {
       const dragEvent = event as DragEvent;
       if (!isFileDragEvent(dragEvent)) return;
       dragEvent.preventDefault();
+      resetFileDragState();
+      if (options.ignore?.(event.target)) return;
       const files = dragEvent.dataTransfer?.files;
       const dropError = options.refusal();
-      resetFileDragState();
       if (dropError) {
         options.onRefusal(dropError);
         return;

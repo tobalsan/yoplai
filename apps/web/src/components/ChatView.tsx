@@ -9,8 +9,7 @@ import { createFileDrop } from "./chat/file-drop";
 import { ComposerAttachmentNotices } from "./chat/PendingAttachments";
 import { ComposerSend, ComposerSurface } from "./chat/ComposerSurface";
 import { DURABLE_MAIN_SESSION_ID, isDurableChatId, targetsDurableMain } from "@mage/shared/types";
-import { AgentSettingsSidebar } from "./agent-management/AgentSettingsSidebar";
-import { createDiscardPrompt } from "./agent-management/discard";
+import { AgentSettingsPanel } from "./agent-management/AgentSettingsPanel";
 import { stripBase } from "../lib/path";
 import { createFirstChat } from "../desktop-setup/first-chat";
 import { setupRepairHref } from "../desktop-setup/repair";
@@ -288,35 +287,9 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
   const location = useLocation<{ mainAgentHome?: boolean; draftMessage?: string; feedSearch?: number }>();
   const modeEnabled = useDurableMode();
   const isPhone = useIsPhone();
-  const [settingsOpen, setSettingsOpen] = createSignal(false);
   const [settingsDirty, setSettingsDirty] = createSignal(false);
   const [settingsSaving, setSettingsSaving] = createSignal(false);
-  let settingsButton: HTMLButtonElement | undefined;
   let moreButton: HTMLButtonElement | undefined;
-  const focusSettingsTrigger = () => (isPhone() ? moreButton : settingsButton)?.focus();
-  const closeSettings = () => {
-    setSettingsDirty(false);
-    setSettingsOpen(false);
-  };
-  const discardSettings = createDiscardPrompt(() => settingsOpen() && settingsDirty(), "Discard unsaved changes?");
-  const afterSettings = (action: () => void) => {
-    if (settingsSaving()) return;
-    discardSettings.request(() => {
-      closeSettings();
-      action();
-    });
-  };
-  const requestSettingsClose = () => afterSettings(focusSettingsTrigger);
-  createEffect(() => {
-    if (!settingsOpen()) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || discardSettings.pending()) return;
-      event.preventDefault();
-      requestSettingsClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    onCleanup(() => window.removeEventListener("keydown", onKeyDown));
-  });
   const refreshAgentSettingsIdentity = () => {
     const id = params.agentId;
     void fetchAgent(id).then((updated) => {
@@ -475,8 +448,21 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
     content: () => <DeviceAccessPanel device={device} agentName={agentName()} gateway={extensionsGateway() ?? ""}
       scope={deviceScope()} draft={threads.draftActive()} />,
   };
+  const settingsPanel: PanelDefinition = {
+    id: "settings",
+    label: "Settings",
+    title: () => "Settings",
+    icon: () => <Icon name="sliders-horizontal" aria-hidden="true" />,
+    detail: () => "Model, instructions, avatar",
+    dirty: settingsDirty,
+    busy: settingsSaving,
+    content: () => <AgentSettingsPanel agent={agent.latest!} onDirty={setSettingsDirty}
+      onSaving={setSettingsSaving} onAgentChanged={refreshAgentSettingsIdentity} />,
+  };
+  const hasSettings = () => !agent.error && agent.latest?.id === params.agentId;
   const panels = createPanelHost(() => [
     ...(extensionsGateway() ? [devicePanel] : []),
+    ...(hasSettings() ? [settingsPanel] : []),
     extensionsPanel,
     ...(jobsAgentId() ? [jobsPanel] : []),
     ...(webhooksAgentId() ? [webhooksPanel] : []),
@@ -484,11 +470,11 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
   ], "agent-chat");
   useBeforeLeave((event) => {
     if (event.defaultPrevented) return;
-    if (settingsOpen() && settingsSaving()) { event.preventDefault(); return; }
-    if (panels.dirty() || (settingsOpen() && settingsDirty())) {
+    if (panels.busy()) { event.preventDefault(); return; }
+    if (panels.dirty()) {
       event.preventDefault();
-      afterSettings(() => panels.close(() => event.retry(true)));
-    } else if (settingsOpen()) closeSettings();
+      panels.close(() => event.retry(true));
+    }
   });
   const dropTopic = async (id: string, title: string) => {
     const agentId = params.agentId;
@@ -1206,6 +1192,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
   const addPendingFiles = (files: FileList | File[]) => composer().files.attachFiles(files);
   const drop = createFileDrop({
     root: () => chatViewRef,
+    ignore: (target) => target instanceof Element && !!target.closest(".chat-side-panel"),
     canAttach: canAttachFiles,
     refusal: getFileDropError,
     onFiles: addPendingFiles,
@@ -1544,7 +1531,6 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
   };
   const agentWorking = () => modeEnabled() ? !!agentActivity(params.agentId)?.running : isStreaming();
   const agentSubtitle = () => agent()?.role?.trim() || agent()?.description;
-  const toggleSettings = () => settingsOpen() ? requestSettingsClose() : setSettingsOpen(true);
   const log = () => feedChat()?.subagents.log();
   createEffect(on(panels.active, (active) => {
     if (active) feedChat()?.subagents.openLog(undefined);
@@ -1615,12 +1601,6 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
       <Show when={!isPhone()}>
         <div class="chat-toolbar-tools">
           <PanelButtons host={panels} leading />
-          <Tooltip label="Settings" placement="bottom">
-            <button type="button" class="chat-toolbar-button" aria-label="Agent settings"
-              aria-expanded={settingsOpen()} ref={settingsButton} onClick={toggleSettings}>
-              <Icon name="sliders-horizontal" />
-            </button>
-          </Tooltip>
           <PanelButtons host={panels} />
         </div>
       </Show>
@@ -1631,9 +1611,9 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
         sessionId={session.appSessionId()}
         projectId={projectId()}
         projectName={project()?.name}
-        beforePick={afterSettings}
+        beforePick={panels.close}
         onPick={startFreshChat}
-        onNewChat={shell() ? undefined : () => afterSettings(() => startFreshChat(params.agentId))}
+        onNewChat={shell() ? undefined : () => startFreshChat(params.agentId)}
         triggerRef={(element) => { moreButton = element; }}
         phoneTools={isPhone() ? (close) => <>
           <Show when={extensionsGateway()}>
@@ -1647,9 +1627,11 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
               {memoryRing()}Memory
             </button>
           </Show>
-          <button type="button" role="menuitem" onClick={() => { close(); toggleSettings(); }}>
-            <Icon name="sliders-horizontal" />Agent settings
-          </button>
+          <Show when={hasSettings()}>
+            <button type="button" role="menuitem" onClick={() => { close(); panels.open("settings", moreButton); }}>
+              <Icon name="sliders-horizontal" aria-hidden="true" />Agent settings
+            </button>
+          </Show>
         </> : undefined}
       />
       <Show when={isPhone()}><PanelButtons host={panels} phone /></Show>
@@ -1660,7 +1642,6 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
     <div
       ref={chatViewRef}
       class="chat-view"
-      inert={settingsOpen()}
       onClick={handleCodeCopy}
       classList={{
         "hero-mode": heroPhase() !== "off",
@@ -1906,7 +1887,8 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
       </Show>
       </div>
       <Show when={panels.active() || viewsCovered() || appViews.tabs().length > 0}>
-        <ChatSidePanel durableShell={shell()} phoneStage={isPhone()} label={log() ? "Subagent log" : undefined}>
+        <ChatSidePanel durableShell={shell()} phoneStage={isPhone()} keepConversation={panels.isOpen("settings")}
+          label={log() ? "Subagent log" : undefined}>
           <div class="chat-artifact-layer" hidden={viewsCovered()}>
             <ChatPanelTabs appViews={appViews} agentId={params.agentId} gateway={chatGateway()} gatewayPending={agent.loading}
               sessionId={session.appSessionId()} onUserMessage={handleViewMessage}
@@ -1929,15 +1911,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
         <style>{chatViewStyles}</style>
         {toolbar()}
       </PageToolbar>
-      <div class="agent-settings-host">
-        {body()}
-        <Show when={settingsOpen() && !agent.error && agent.latest}>
-          {(current) => <AgentSettingsSidebar agent={current()} onClose={requestSettingsClose} onDirty={setSettingsDirty}
-            onSaving={setSettingsSaving}
-            onAgentChanged={refreshAgentSettingsIdentity} onSaved={() => { closeSettings(); focusSettingsTrigger(); }} />}
-        </Show>
-      </div>
-      <discardSettings.Dialog />
+      {body()}
       <panels.Dialog />
     </DashboardAnnotationsContext.Provider>
   );

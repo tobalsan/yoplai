@@ -402,6 +402,23 @@ describe("ChatView abort handling", () => {
     vi.unstubAllGlobals();
   });
 
+  it("toggles Settings beside the conversation and keeps the composer usable", async () => {
+    const { container } = renderView();
+    const composer = getByRole(container, "textbox");
+    const toggle = await within(container).findByRole("button", { name: "Settings" });
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    toggle.click();
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    expect(getByRole(container, "region", { name: "Settings" })).toBeTruthy();
+    composer.focus();
+    expect(document.activeElement).toBe(composer);
+    fireEvent.input(composer, { target: { value: "A draft message" } });
+    toggle.click();
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    expect(queryByRole(container, "region", { name: "Settings" })).toBeNull();
+    expect((composer as HTMLTextAreaElement).value).toBe("A draft message");
+  });
+
   it("offers personal skills in read-only settings and guards a new chat before creating it", async () => {
     vi.stubGlobal("fetch", vi.fn(async (path: string) => path.endsWith("/settings")
       ? Response.json({
@@ -411,15 +428,15 @@ describe("ChatView abort handling", () => {
         })
       : Response.json({})));
     const { container } = renderView();
-    getByRole(container, "button", { name: "Agent settings" }).click();
-    await waitFor(() => expect(queryByRole(container, "dialog", { name: "Agent settings" })).not.toBeNull());
-    const settings = getByRole(container, "dialog", { name: "Agent settings" });
+    (await within(container).findByRole("button", { name: "Settings" })).click();
+    await waitFor(() => expect(queryByRole(container, "region", { name: "Settings" })).not.toBeNull());
+    const settings = getByRole(container, "region", { name: "Settings" });
     await waitFor(() => expect(queryByRole(settings, "switch", { name: "Writing preferences" })).not.toBeNull());
     expect(queryByRole(settings, "heading", { name: "Agent" })).not.toBeNull();
     expect(queryByText(settings, "Keeps draft notes.")).not.toBeNull();
     expect(queryByText(settings, "Legacy Copy Editor")).not.toBeNull();
-    expect(queryByRole(settings, "textbox", { name: "System prompt" })).toBeNull();
-    expect(queryByRole(settings, "checkbox", { name: "Use a fallback model" })).toBeNull();
+    expect(queryByRole(settings, "textbox", { name: "Instructions" })).toBeNull();
+    expect(queryByRole(settings, "switch", { name: "Use a fallback model" })).toBeNull();
     expect(queryByRole(settings, "button", { name: /^Fallback model:/ })).toBeNull();
     expect((getByRole(settings, "button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
     getByRole(settings, "switch", { name: "Writing preferences" }).click();
@@ -433,7 +450,7 @@ describe("ChatView abort handling", () => {
     clickNewChat(container);
     getByRole(getByRole(document.body, "alertdialog", { name: "Discard unsaved changes?" }), "button", { name: "Discard" }).click();
     expect(startNewChatMock).toHaveBeenCalledOnce();
-    expect(queryByRole(container, "dialog", { name: "Agent settings" })).toBeNull();
+    expect(queryByRole(container, "region", { name: "Settings" })).toBeNull();
   });
 
   // ALG-776 Testing Decisions, approved in Thinh's Groom GO, cover this sidebar seam.
@@ -451,11 +468,17 @@ describe("ChatView abort handling", () => {
     });
     vi.stubGlobal("fetch", fetchSettings);
     const { container } = renderView();
-    getByRole(container, "button", { name: "Agent settings" }).click();
-    const settings = await within(container).findByRole("dialog", { name: "Agent settings" });
+    (await within(container).findByRole("button", { name: "Settings" })).click();
+    const settings = await within(container).findByRole("region", { name: "Settings" });
     const picker = await within(settings).findByLabelText("Avatar image");
     const file = new File(["fixture"], "face.png", { type: "image/png" });
-    fireEvent.change(picker, { target: { files: [file] } });
+    if (ribbonAvatars) {
+      const avatar = getByRole(settings, "button", { name: "Customize avatar" });
+      avatar.dispatchEvent(createFileDragEvent("drop", [file]));
+      expect(queryByRole(container, "button", { name: /Remove face.png/ })).toBeNull();
+    } else {
+      fireEvent.change(picker, { target: { files: [file] } });
+    }
     getByRole(settings, "button", { name: "Save" }).click();
     const patch = () => fetchSettings.mock.calls.find(([path, init]) => path.endsWith("/settings") && init?.method === "PATCH");
     await waitFor(() => expect(patch()).toBeDefined());
@@ -475,23 +498,26 @@ describe("ChatView abort handling", () => {
     });
     vi.stubGlobal("fetch", fetchSettings);
     const { container } = renderView();
-    getByRole(container, "button", { name: "Agent settings" }).click();
-    await waitFor(() => expect(queryByRole(container, "dialog", { name: "Agent settings" })).not.toBeNull());
-    const settings = getByRole(container, "dialog", { name: "Agent settings" });
-    const checkbox = () => getByRole(settings, "checkbox", { name: "Use a fallback model" }) as HTMLInputElement;
+    (await within(container).findByRole("button", { name: "Settings" })).click();
+    await waitFor(() => expect(queryByRole(container, "region", { name: "Settings" })).not.toBeNull());
+    const settings = getByRole(container, "region", { name: "Settings" });
+    const fallbackSwitch = () => getByRole(settings, "switch", { name: "Use a fallback model" }) as HTMLInputElement;
     const save = () => getByRole(settings, "button", { name: "Save" }) as HTMLButtonElement;
     const discard = () => getByRole(settings, "button", { name: "Discard" }) as HTMLButtonElement;
-    await waitFor(() => expect(checkbox().checked).toBe(false));
+    await waitFor(() => expect(fallbackSwitch().getAttribute("aria-checked")).toBe("false"));
     expect(queryByRole(settings, "button", { name: /^Fallback model:/ })).toBeNull();
-    checkbox().click();
+    fallbackSwitch().click();
     const picker = getByRole(settings, "button", { name: "Fallback model: Select a model" });
     expect(picker.textContent?.trim()).toBe("Select a model");
     expect(save().disabled).toBe(true);
     expect(discard().disabled).toBe(false);
     discard().click();
     const prompt = getByRole(document.body, "alertdialog", { name: "Discard unsaved changes?" });
-    getByRole(prompt, "button", { name: "Keep editing" }).click();
-    checkbox().click();
+    const keep = getByRole(prompt, "button", { name: "Keep editing" });
+    fireEvent.keyDown(keep, { key: ".", ctrlKey: true });
+    expect(queryAllByRole(document.body, "alertdialog", { name: "Discard unsaved changes?" })).toEqual([prompt]);
+    keep.click();
+    fallbackSwitch().click();
     expect(queryByRole(settings, "button", { name: /^Fallback model:/ })).toBeNull();
     expect(discard().disabled).toBe(true);
     expect(fetchSettings.mock.calls.some(([, init]) => init?.method === "PATCH")).toBe(false);
@@ -518,16 +544,16 @@ describe("ChatView abort handling", () => {
     });
     vi.stubGlobal("fetch", fetchSettings);
     const { container } = renderView();
-    const panel = () => getByRole(container, "dialog", { name: "Agent settings" });
-    const checkbox = () => getByRole(panel(), "checkbox", { name: "Use a fallback model" }) as HTMLInputElement;
-    const open = () => getByRole(container, "button", { name: "Agent settings" }).click();
+    const panel = () => getByRole(container, "region", { name: "Settings" });
+    const fallbackSwitch = () => getByRole(panel(), "switch", { name: "Use a fallback model" }) as HTMLInputElement;
+    const open = async () => (await within(container).findByRole("button", { name: "Settings" })).click();
     const save = () => getByRole(panel(), "button", { name: "Save" }).click();
     const patches = () => fetchSettings.mock.calls
       .filter(([url, init]) => url.endsWith("/settings") && init?.method === "PATCH")
       .map(([, init]) => JSON.parse(String(init?.body)));
-    open();
-    await waitFor(() => expect(checkbox().checked).toBe(false));
-    checkbox().click();
+    await open();
+    await waitFor(() => expect(fallbackSwitch().getAttribute("aria-checked")).toBe("false"));
+    fallbackSwitch().click();
     const picker = getByRole(panel(), "button", { name: /^Fallback model:/ }) as HTMLButtonElement;
     await waitFor(() => expect(picker.disabled).toBe(false));
     picker.click();
@@ -535,12 +561,10 @@ describe("ChatView abort handling", () => {
     getByRole(panel(), "option", { name: /Backup Model/ }).click();
     save();
     await waitFor(() => expect(patches()).toEqual([{ fallbackModel: { provider: "fictional-provider", model: "fictional-backup" } }]));
-    await waitFor(() => expect(queryByRole(container, "dialog", { name: "Agent settings" })).toBeNull());
-
-    open();
-    await waitFor(() => expect(checkbox().checked).toBe(true));
+    await within(panel()).findByRole("button", { name: "Save" });
+    await waitFor(() => expect(fallbackSwitch().getAttribute("aria-checked")).toBe("true"));
     await waitFor(() => expect(getByRole(panel(), "button", { name: /^Fallback model: Backup Model/ })).toBeTruthy());
-    checkbox().click();
+    fallbackSwitch().click();
     save();
     await waitFor(() => expect(patches()).toEqual([
       { fallbackModel: { provider: "fictional-provider", model: "fictional-backup" } },
@@ -596,31 +620,33 @@ describe("ChatView abort handling", () => {
     });
     vi.stubGlobal("fetch", fetchSettings);
     const { container } = renderView();
-    getByRole(container, "button", { name: "Agent settings" }).click();
-    await waitFor(() => expect(queryByRole(container, "dialog", { name: "Agent settings" })).not.toBeNull());
-    const settings = getByRole(container, "dialog", { name: "Agent settings" });
+    (await within(container).findByRole("button", { name: "Settings" })).click();
+    await waitFor(() => expect(queryByRole(container, "region", { name: "Settings" })).not.toBeNull());
+    const settings = getByRole(container, "region", { name: "Settings" });
     await waitFor(() => expect(queryByRole(settings, "switch", { name: "Writing preferences" })).not.toBeNull());
     const role = getByRole<HTMLInputElement>(settings, "textbox", { name: "Role" });
     expect(role.value).toBe("Copy editor");
     expect(queryByRole(settings, "textbox", { name: "Description" })).not.toBeNull();
-    expect(queryByRole(settings, "textbox", { name: "System prompt" })).not.toBeNull();
-    fireEvent.input(role, { target: { value: "Draft Companion" } });
+    expect(queryByRole(settings, "textbox", { name: "Instructions" })).not.toBeNull();
+    fireEvent.input(role, { target: { value: "  Draft Companion  " } });
     const detailReads = fetchAgentMock.mock.calls.length;
     fetchAgentMock.mockRejectedValueOnce(new Error("Detail temporarily offline"));
     getByRole(settings, "switch", { name: "Writing preferences" }).click();
     getByRole(settings, "button", { name: "Save" }).click();
     await waitFor(() => expect(fetchSettings.mock.calls.some(([path]) => path.endsWith("/user-skills"))).toBe(true));
     const [, patch] = fetchSettings.mock.calls.find(([path, init]) => path.endsWith("/settings") && init?.method === "PATCH") ?? [];
-    expect(patch?.body).toBe('{"role":"Draft Companion"}');
+    expect(patch?.body).toBe('{"role":"  Draft Companion  "}');
     expect(fetchAgentMock).toHaveBeenCalledTimes(detailReads);
-    getByRole(settings, "button", { name: "Close agent settings" }).click();
+    getByRole(settings, "button", { name: "Close panel" }).click();
     clickNewChat(container);
     expect(queryByRole(document.body, "alertdialog")).toBeNull();
     expect(startNewChatMock).not.toHaveBeenCalled();
     reply(Response.json({ ok: true }));
-    await waitFor(() => expect(queryByRole(container, "dialog", { name: "Agent settings" })).toBeNull());
-    expect(fetchAgentMock).toHaveBeenCalledTimes(detailReads + 1);
-    expect(getByRole(container, "button", { name: "Agent settings" })).toBeTruthy();
+    await waitFor(() => expect(fetchAgentMock).toHaveBeenCalledTimes(detailReads + 1));
+    expect(getByRole(container, "region", { name: "Settings" })).toBe(settings);
+    expect(role.value).toBe("Draft Companion");
+    expect(getByRole<HTMLButtonElement>(settings, "button", { name: "Save" }).disabled).toBe(true);
+    expect(getByRole(container, "button", { name: "Settings" })).toBeTruthy();
   });
 
   it("starts fresh before opening a dashboard and keeps it through the first message and session resolution", async () => {
@@ -3521,6 +3547,7 @@ describe("ChatView abort handling", () => {
         const extensions = getByRole(container, "button", { name: label });
         expect(extensions.getAttribute("aria-pressed")).toBe("false");
         extensions.click();
+        if (phone) getByRole(container, "tab", { name: "Extensions" }).click();
         expect(getByRole(container, "region", { name: "Extensions" })).toBeTruthy();
         expect(extensions.getAttribute("aria-pressed")).toBe("true");
         extensions.click();
@@ -3542,7 +3569,7 @@ describe("ChatView abort handling", () => {
           expect(getByRole(container, "tab", { name: "Memory", selected: true })).toBeTruthy();
           tools.click();
           expect(tools.getAttribute("aria-pressed")).toBe("false");
-          expect(queryByRole(container, "button", { name: "Agent settings" })).toBeNull();
+          expect(queryByRole(container, "button", { name: "Settings" })).toBeNull();
           expect(queryByRole(container, "button", { name: "Access to this Mac" })).toBeNull();
           more.click();
           const device = await within(getByRole(container, "menu")).findByRole("menuitemcheckbox", { name: "Access to this Mac" });
@@ -3559,7 +3586,11 @@ describe("ChatView abort handling", () => {
           expect(queryByRole(container, "region", { name: "Memory" })).toBeNull();
           more.click();
           getByRole(container, "menuitem", { name: "Agent settings" }).click();
-          getByRole(container, "button", { name: "Close agent settings" }).click();
+          expect(getByRole(container, "tab", { name: "Settings", selected: true })).toBeTruthy();
+          getByRole(container, "tab", { name: "Memory" }).click();
+          getByRole(container, "tab", { name: "Settings" }).click();
+          expect(getByRole(container, "region", { name: "Settings" })).toBeTruthy();
+          getByRole(container, "button", { name: "Close panel" }).click();
           expect(document.activeElement).toBe(more);
         }
         if (shell && !phone) {
@@ -5027,6 +5058,10 @@ describe("ChatView abort handling", () => {
     };
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), "http://localhost");
+      if (url.pathname.endsWith("/agents/agent-1/settings")) return Response.json({
+        name: "Orchard", canEditAgent: true, skills: { global: [], agent: [], user: [] },
+      });
+      if (url.pathname.endsWith("/agent-management/models")) return Response.json({ models: [] });
       if (url.pathname.endsWith("/memory")) return Response.json({
         topics: [], plan: { goals: [], nextSteps: [], updatedAt: null },
         gauge: { inputTokens: 0, ceilingTokens: null },
@@ -5078,7 +5113,30 @@ describe("ChatView abort handling", () => {
       fireEvent.click(getByRole(container, "button", { name: "Copy run ID" }));
       expect(clipboard).toHaveBeenCalledWith("survey");
       const memory = getByRole(container, "button", { name: "Memory" });
-      memory.click();
+      if (!thread) {
+        const toggle = getByRole(container, "button", { name: "Settings" });
+        toggle.click();
+        const panel = getByRole(container, "region", { name: "Settings" });
+        const name = await within(panel).findByRole<HTMLInputElement>("textbox", { name: "Name" });
+        fireEvent.input(name, { target: { value: "Draft orchard" } });
+        for (const attempt of [
+          () => memory.click(),
+          () => getByRole(panel, "button", { name: "Close panel" }).click(),
+          () => toggle.click(),
+          () => fireEvent.keyDown(name, { key: "Escape" }),
+          () => fireEvent.keyDown(name, { key: ".", ctrlKey: true }),
+          () => getByRole(container, "button", { name: "View log" }).click(),
+        ]) {
+          attempt();
+          const prompt = getByRole(document.body, "alertdialog", { name: "Discard unsaved changes?" });
+          getByRole(prompt, "button", { name: "Keep editing" }).click();
+          expect(name.value).toBe("Draft orchard");
+          expect(toggle.getAttribute("aria-pressed")).toBe("true");
+          expect(queryByRole(container, "complementary", { name: "Subagent log" })).toBeNull();
+        }
+        memory.click();
+        getByRole(getByRole(document.body, "alertdialog", { name: "Discard unsaved changes?" }), "button", { name: "Discard" }).click();
+      } else memory.click();
       expect(getByRole(container, "region", { name: "Memory" })).toBeTruthy();
       fireEvent.click(getByRole(container, "button", { name: "View log" }));
       expect(queryByRole(container, "region", { name: "Memory" })).toBeNull();
@@ -7730,6 +7788,14 @@ describe("ChatView abort handling", () => {
 
   it("shows the file icon on the compact panel button and focuses its panel", async () => {
     enableAppViews();
+    const existingFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith("/agents/agent-1/settings")) return Promise.resolve(Response.json({
+        name: "Fixture", canEditAgent: true, skills: { global: [], agent: [], user: [] },
+      }));
+      if (String(input).endsWith("/agent-management/models")) return Promise.resolve(Response.json({ models: [] }));
+      return existingFetch(input, init);
+    });
     const measure = measureChatSpace();
     const { container, dispose, callbacks } = await startFullStream();
     try {
@@ -7740,6 +7806,19 @@ describe("ChatView abort handling", () => {
       expect(card).not.toBeNull();
       expect(card!.textContent).toContain("PDF");
       card!.click();
+      expect(document.activeElement).toBe(panel);
+      getByRole(container, "button", { name: "Settings" }).click();
+      const settings = getByRole(container, "region", { name: "Settings" });
+      const name = await within(settings).findByRole<HTMLInputElement>("textbox", { name: "Name" });
+      fireEvent.input(name, { target: { value: "Draft agent" } });
+      const open = getByRole(container, "button", { name: "Live report · open in a side panel tab" });
+      open.click();
+      const prompt = () => getByRole(document.body, "alertdialog", { name: "Discard unsaved changes?" });
+      getByRole(prompt(), "button", { name: "Keep editing" }).click();
+      expect(name.value).toBe("Draft agent");
+      open.click();
+      getByRole(prompt(), "button", { name: "Discard" }).click();
+      expect(queryByRole(container, "region", { name: "Settings" })).toBeNull();
       expect(document.activeElement).toBe(panel);
     } finally { dispose(); measure.mockRestore(); }
   });

@@ -4,12 +4,13 @@ export function canSplitPanel(rowWidth: number): boolean {
   return window.innerWidth > 768 && rowWidth >= 726;
 }
 
-export function ChatSidePanel(props: { children: JSX.Element; durableShell?: boolean; phoneStage?: boolean; label?: string; defaultWidth?: number }) {
+export function ChatSidePanel(props: { children: JSX.Element; durableShell?: boolean; phoneStage?: boolean; label?: string; defaultWidth?: number; keepConversation?: boolean }) {
   let panel!: HTMLElement;
   const [width, setWidth] = createSignal(0);
   const [overlay, setOverlay] = createSignal(false);
   const [available, setAvailable] = createSignal(0);
   const [dragging, setDragging] = createSignal(false);
+  const compactSplit = () => overlay() && props.keepConversation && !props.phoneStage;
   let resized = false;
   const clamp = (value: number) => Math.max(320, Math.min(value, available() - 406));
   const initial = () => props.defaultWidth ?? (available() - 6) / 2;
@@ -26,7 +27,12 @@ export function ChatSidePanel(props: { children: JSX.Element; durableShell?: boo
     measure();
     onCleanup(() => { observer.disconnect(); window.removeEventListener("resize", measure); });
   });
-  return <aside ref={panel} class="chat-side-panel" classList={{ "chat-side-panel-overlay": overlay(), "durable-side-panel": props.durableShell, "chat-side-panel-phone-stage": props.phoneStage }} style={{ width: `${width()}px` }} aria-label={props.label ?? "App view"} tabIndex={-1}>
+  return <aside ref={panel} class="chat-side-panel" classList={{
+    "chat-side-panel-overlay": overlay() && !compactSplit(),
+    "chat-side-panel-compact-split": compactSplit(),
+    "durable-side-panel": props.durableShell,
+    "chat-side-panel-phone-stage": props.phoneStage,
+  }} style={{ width: compactSplit() ? "calc((100% - 6px) / 2)" : `${width()}px` }} aria-label={props.label ?? "App view"} tabIndex={-1}>
     <div role="separator" aria-label="Resize app view" aria-orientation="vertical" aria-valuemin={320} aria-valuemax={Math.max(320, available() - 406)} aria-valuenow={Math.round(width())} tabIndex={0}
       class="chat-panel-resizer" classList={{ "chat-panel-resizer-dragging": dragging() }} title="Drag to resize, double-click to reset"
       onPointerDown={(event) => { setDragging(true); event.currentTarget.setPointerCapture(event.pointerId); event.preventDefault(); }}

@@ -14,6 +14,7 @@ export function ModelField(props: {
   models: Model[];
   value?: Omit<ModelChoice, "provider"> & { provider?: string };
   fallback?: boolean;
+  fieldTrigger?: boolean;
   authMode?: Agent["authMode"];
   disabled?: boolean;
   loading?: boolean;
@@ -24,17 +25,17 @@ export function ModelField(props: {
   const index = createMemo(() => new Map(props.models.map((model) => [modelKey(model), model])));
   const selected = createMemo(() => props.value && resolveModelChoice(props.models, props.value, props.authMode));
   return <ManagedModelPicker label={props.label} invalid={props.invalid} describedBy={props.describedBy} preferBelow={props.preferBelow} models={props.models} selected={selected()} unavailable={props.value} disabled={props.disabled === true} loading={props.loading}
-    fallback={props.fallback} local={props.local} onAccessChanged={props.onAccessChanged}
+    fallback={props.fallback} fieldTrigger={props.fieldTrigger} local={props.local} onAccessChanged={props.onAccessChanged}
     onSelect={(key) => { const model = index().get(key); if (model) props.onChange({ provider: model.provider, model: model.model, source: model.source, runtime: model.runtime }); }} />;
 }
 
-const reasoning: ReadonlyArray<readonly [ThinkLevel | "", string]> = [
+export const reasoningOptions: ReadonlyArray<readonly [ThinkLevel | "", string]> = [
   ["", "Default"], ["off", "Off"], ["minimal", "Minimal"], ["low", "Low"], ["medium", "Medium"],
   ["high", "High"], ["xhigh", "Extra high"], ["max", "Max"],
 ];
 
 export function reasoningLabel(value: string) {
-  return reasoning.find(([key]) => key === value)?.[1] ?? value;
+  return reasoningOptions.find(([key]) => key === value)?.[1] ?? value;
 }
 
 export function ReasoningField(props: { value: string | null; excludeMax?: boolean; disabled?: boolean; onChange: (value: ThinkLevel | null) => void }) {
@@ -44,8 +45,8 @@ export function ReasoningField(props: { value: string | null; excludeMax?: boole
     selected={value()} selectionLabel={label()} summary={<span>{label()}</span>}
     groups={(query) => [{
       id: "reasoning",
-      rows: reasoning.filter(([key, label]) => (!props.excludeMax || key !== "max") && label.toLowerCase().includes(query.trim().toLowerCase()))
+      rows: reasoningOptions.filter(([key, label]) => (!props.excludeMax || key !== "max") && label.toLowerCase().includes(query.trim().toLowerCase()))
         .map(([key, label]) => ({ id: key || "default", value: key, content: label })),
     }]}
-    onSelect={(key) => props.onChange(reasoning.find(([value]) => value === key)?.[0] || null)} />;
+    onSelect={(key) => props.onChange(reasoningOptions.find(([value]) => value === key)?.[0] || null)} />;
 }

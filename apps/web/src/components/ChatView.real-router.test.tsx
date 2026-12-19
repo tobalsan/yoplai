@@ -238,3 +238,46 @@ it("opens an old Full link in the saved mode and reloads chat history when anoth
   localStorage.removeItem("mage:detail-level");
   window.dispatchEvent(new StorageEvent("storage", { key: null }));
 });
+
+it("guards router navigation until Settings edits are discarded or saved", async () => {
+  const path = "/chat/pom%40ams";
+  window.history.replaceState({}, "", path);
+  const existingFetch = globalThis.fetch;
+  let finishSave!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => { finishSave = resolve; });
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).endsWith("/agents/pom%40ams/settings")) {
+      if (init?.method === "PATCH") return pending;
+      return json({ name: "Fixture", canEditAgent: true, skills: { global: [], agent: [], user: [] } });
+    }
+    if (String(input).endsWith("/agent-management/models")) return json({ models: [] });
+    return existingFetch(input, init);
+  });
+  const { container } = mountChat();
+  await waitFor(() => getByRole(container, "button", { name: "Settings" })).then((button) => button.click());
+  const panel = getByRole(container, "region", { name: "Settings" });
+  const name = await waitFor(() => getByRole<HTMLInputElement>(panel, "textbox", { name: "Name" }));
+  const back = getByRole(container, "link", { name: "Go back" });
+  fireEvent.input(name, { target: { value: "Draft name" } });
+  back.click();
+  const confirm = () => getByRole(document.body, "alertdialog", { name: "Discard unsaved changes?" });
+  getByRole(confirm(), "button", { name: "Keep editing" }).click();
+  expect(window.location.pathname).toBe(path);
+  expect(name.value).toBe("Draft name");
+
+  getByRole(panel, "button", { name: "Save" }).click();
+  const saving = getByRole<HTMLButtonElement>(panel, "button", { name: "Saving…" });
+  expect(saving.disabled).toBe(true);
+  back.click();
+  expect(window.location.pathname).toBe(path);
+  expect(queryByRole(document.body, "alertdialog")).toBeNull();
+  expect(name.value).toBe("Draft name");
+  finishSave(json({ ok: true }));
+  await waitFor(() => expect(getByRole<HTMLButtonElement>(panel, "button", { name: "Save" }).disabled).toBe(true));
+
+  fireEvent.input(name, { target: { value: "Discard this draft" } });
+  back.click();
+  getByRole(confirm(), "button", { name: "Discard" }).click();
+  await waitFor(() => expect(window.location.pathname).toBe("/agents"));
+  expect(queryByRole(container, "region", { name: "Settings" })).toBeNull();
+});
