@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { within } from "@testing-library/dom";
+import { fireEvent, within } from "@testing-library/dom";
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
 import type { RoomRunStatus } from "@mage/shared/types";
@@ -27,16 +27,22 @@ it.each(["feed then 404", "404 alone"])("discards held thinking when a room run 
     throw new Error(`Unexpected request: ${url}`);
   });
   vi.stubGlobal("fetch", fetch);
-  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
   const root = document.body.appendChild(document.createElement("div"));
   const [roomRuns, setRoomRuns] = createSignal<RoomRunStatus[]>([run]);
+  const onBack = vi.fn();
   let dispose: (() => void) | undefined;
   try {
     dispose = render(() => <RoomRunPanel room={{ id: "orchard" }}
       selection={{ agentId: run.agentId, messageId: run.messageId, runId: run.runId, name: "Pilot" }}
-      status={{ roomRuns: roomRuns() }} owner={true} singleUser={!multiUser} onClose={() => {}} />, root);
-    const panel = within(within(root).getByRole("complementary", { name: "Run" }));
+      status={{ roomRuns: roomRuns() }} owner={true} singleUser={!multiUser} onBack={multiUser ? onBack : undefined} onClose={() => {}} />, root);
+    const panel = within(root);
+    if (multiUser) {
+      fireEvent.click(panel.getByRole("button", { name: "Back to room" }));
+      expect(onBack).toHaveBeenCalledOnce();
+    } else {
+      expect(panel.queryByRole("button", { name: "Back to room" })).toBeNull();
+    }
     await vi.advanceTimersByTimeAsync(0);
     expect(Boolean(panel.queryByText("Everyone in this room can see this run."))).toBe(multiUser);
     expect(panel.getByText(confirmed)).toBeTruthy();

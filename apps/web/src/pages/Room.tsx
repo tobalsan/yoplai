@@ -1,3 +1,4 @@
+import { useIsPhone } from "../lib/viewport";
 import { Icon, type IconName } from "../components/ui/Icon";
 import { Navigate, useNavigate, useParams, useSearchParams } from "@solidjs/router";
 import { createEffect, createMemo, createResource, createSignal, createUniqueId, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
@@ -23,7 +24,7 @@ import { createDurableThreads, DurableThreadTabs } from "../components/chat/Dura
 import { impersonationStatus } from "../components/ImpersonationBanner";
 import { namesSentence } from "../lib/names-sentence";
 import { copyTranscriptCode } from "../components/chat/RunTranscript";
-import { RoomPanel } from "../components/rooms/RoomPanel";
+import { RoomDocsPanel, RoomPanel } from "../components/rooms/RoomPanel";
 import { replyRoomFileIds, RoomFileCard } from "../components/rooms/RoomFileCard";
 import { createRoomDraft, RoomComposer } from "../components/rooms/RoomComposer";
 import { createChatAttachmentRuntime, type PendingFile } from "../lib/chat-runtime";
@@ -71,9 +72,15 @@ function RoomNextStep(props: { icon: IconName; title: string; description: strin
   </button>;
 }
 
+type RoomPanelState =
+  | { kind: "room"; section?: "files" }
+  | { kind: "docs"; edit?: "instructions" }
+  | { kind: "run"; selection: RoomRunSelection; back?: "room" };
+
 function RoomView(props: { room: RoomRef }) {
   const room = props.room;
   const navigate = useNavigate();
+  const isPhone = useIsPhone();
   const requester = useRequester(() => room.gateway);
   const viewerId = () => requester().multiUser ? requester().user?.id : "local";
   const lifetime = new AbortController();
@@ -82,7 +89,7 @@ function RoomView(props: { room: RoomRef }) {
   const [detailError, setDetailError] = createSignal("");
   const directory = createRoomDirectory(() => room.gateway);
   const profiles = createMemo(() => detail()?.agents.map(directory.profile) ?? []);
-  const [panel, setPanel] = createSignal<"room" | "instructions" | "instructions-read" | "files" | RoomRunSelection>();
+  const [panel, setPanel] = createSignal<RoomPanelState>();
   const [filesRequest, setFilesRequest] = createSignal(0);
   const [attempt, setAttempt] = createSignal(1);
   const [searchParams] = useSearchParams();
@@ -147,19 +154,24 @@ function RoomView(props: { room: RoomRef }) {
   const [uploading, setUploading] = createSignal(false);
   const [feedNeedsFiles, setFeedNeedsFiles] = createSignal(false);
   const [files, { refetch: refreshFiles }] = createResource(
-    () => typeof panel() === "string" || uploading() || feedNeedsFiles(),
+    () => panel()?.kind === "room" || uploading() || feedNeedsFiles(),
     () => fetchRoomFiles(room),
   );
   const filesById = createMemo(() => new Map((files.error ? [] : files.latest?.items ?? []).map((file) => [file.id, file])));
   const refreshedFileIds = new Set<string>();
   const openFiles = () => {
     setFilesRequest((request) => request + 1);
-    setPanel("files");
+    setPanel({ kind: "room", section: "files" });
   };
   const selectedRun = createMemo(() => {
     const selected = panel();
-    return selected && typeof selected !== "string" ? selected : undefined;
+    return selected?.kind === "run" ? selected.selection : undefined;
   });
+  const openRoom = () => setPanel({ kind: "room" });
+  const openRun = (selection: RoomRunSelection) => setPanel({ kind: "run", selection });
+  const roomState = () => { const current = panel(); return current?.kind === "room" ? current : undefined; };
+  const docsState = () => { const current = panel(); return current?.kind === "docs" ? current : undefined; };
+  const canGoBack = () => { const current = panel(); return current?.kind === "run" && current.back === "room"; };
   let input!: HTMLInputElement;
   let roomButton!: HTMLButtonElement;
   let instructionsButton!: HTMLButtonElement;
@@ -178,12 +190,14 @@ function RoomView(props: { room: RoomRef }) {
   const facePeople = () => requester().multiUser ? people().slice(0, 5) : [];
   const faceAgents = () => profiles().slice(0, 5 - facePeople().length);
   const facesLabel = () => requester().multiUser ? "People, agents and files" : "Agents and files";
-  const roomPanelSection = () => {
-    const current = panel();
-    return typeof current === "string" ? current : undefined;
-  };
-  const instructionsPressed = () => panel() === "instructions" || panel() === "instructions-read";
-  const facesPressed = () => panel() === "room" || panel() === "files";
+  const instructionsPressed = () => panel()?.kind === "docs";
+  const facesPressed = () => panel()?.kind === "room";
+  // A draft stays available when switching panels. Closing the host ends that editing session.
+  const docsVisited = createMemo((visited: boolean) => !!panel() && (visited || instructionsPressed()), false);
+  function backToRoom() {
+    openRoom();
+    if (!isPhone()) roomButton.focus();
+  }
   const openShare = () => setSharing(true);
   const [restoring, setRestoring] = createSignal(false);
   async function restore() {
@@ -199,11 +213,18 @@ function RoomView(props: { room: RoomRef }) {
     }
   }
   // A run panel belongs to the feed it was opened from.
-  createEffect(on(pane, () => setPanel((current) => typeof current === "string" ? current : undefined), { defer: true }));
+  createEffect(on(pane, () => setPanel((current) => current?.kind === "run" ? undefined : current), { defer: true }));
   function closePanel() {
-    const trigger = panel() === "instructions-read" ? instructionsButton : roomButton;
+    const trigger = instructionsPressed() ? instructionsButton : roomButton;
     setPanel(undefined);
     trigger?.focus();
+  }
+  function dismissPanel(event: KeyboardEvent) {
+    if (!panel() || event.key !== "Escape" || event.defaultPrevented || event.isComposing || sharing()) return;
+    if (event.target instanceof Element && event.target.closest('[aria-modal="true"]')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    closePanel();
   }
   async function upload(selected: File[]) {
     setUploading(true);
@@ -297,9 +318,11 @@ function RoomView(props: { room: RoomRef }) {
     };
     const timer = setInterval(refresh, 15_000);
     window.addEventListener("focus", refresh);
+    window.addEventListener("keydown", dismissPanel);
     onCleanup(() => {
       clearInterval(timer);
       window.removeEventListener("focus", refresh);
+      window.removeEventListener("keydown", dismissPanel);
     });
   });
   onCleanup(() => { lifetime.abort(); stopFeed?.(); });
@@ -321,7 +344,7 @@ function RoomView(props: { room: RoomRef }) {
           <Tooltip label={facesLabel()} placement="bottom">
             <button ref={roomButton} type="button" class="room-faces-button"
               aria-label={requester().multiUser ? "Room: people, agents and files" : "Room: agents and files"}
-              aria-pressed={facesPressed()} onClick={() => facesPressed() ? closePanel() : setPanel("room")}>
+              aria-pressed={facesPressed()} onClick={() => facesPressed() ? closePanel() : openRoom()}>
               <Show when={facePeople().length || faceAgents().length}
                 fallback={<Icon name="users-round" aria-hidden="true" />}>
                 <RoomFaces>
@@ -334,7 +357,7 @@ function RoomView(props: { room: RoomRef }) {
           <Tooltip label="Instructions and notes" placement="bottom">
             <button ref={instructionsButton} type="button" class="chat-toolbar-button"
               aria-label="Instructions and notes" aria-pressed={instructionsPressed()}
-              onClick={() => instructionsPressed() ? closePanel() : setPanel("instructions-read")}>
+              onClick={() => instructionsPressed() ? closePanel() : setPanel({ kind: "docs" })}>
               <Icon name="scroll-text" aria-hidden="true" />
             </button>
           </Tooltip>
@@ -473,8 +496,11 @@ function RoomView(props: { room: RoomRef }) {
               const request = feed.items().find((item) => item.id === selection.messageId);
               if (request?.role !== "user") return;
               const mention = request.mentions?.find(({ agentId }) => agentId === selection.agentId);
-              if (mention?.state === "replied" && mention.replyId) {
-                setPanel({ name: selection.name, agentId: selection.agentId, messageId: selection.messageId, replyId: mention.replyId });
+              const replyId = mention?.state === "replied" ? mention.replyId : undefined;
+              if (replyId) {
+                setPanel((current) => current?.kind === "run" ? {
+                  ...current, selection: { name: selection.name, agentId: selection.agentId, messageId: selection.messageId, replyId },
+                } : current);
               }
             });
             onMount(() => {
@@ -550,7 +576,7 @@ function RoomView(props: { room: RoomRef }) {
                     }}</Show>}
                     assistantActions={(item) => <Show when={requests().get(item.id)}>{(request) =>
                       <button type="button" class="copy-button icon-tip" data-tip="View run" aria-label="View run"
-                        onClick={() => setPanel({ agentId: request().agentId, messageId: request().messageId, replyId: item.id,
+                        onClick={() => openRun({ agentId: request().agentId, messageId: request().messageId, replyId: item.id,
                           name: profiles().find((agent) => agent.id === request().agentId)?.name ?? request().agentId })}>
                         <Icon name="list" aria-hidden="true" />
                       </button>}</Show>}
@@ -563,7 +589,7 @@ function RoomView(props: { room: RoomRef }) {
                       <Show when={images.text()}>
                         {(text) => <RoomMessageContent room={scope} item={item()} text={text()} agents={profiles()}
                           preferAbove={!feed.hasAfter() && feed.items().at(-1)?.id === item().id}
-                          status={feed.roomStatus()} viewerId={viewerId()} owner={context().role === "owner"} onOpenRun={setPanel} />}
+                          status={feed.roomStatus()} viewerId={viewerId()} owner={context().role === "owner"} onOpenRun={openRun} />}
                       </Show>
                       <For each={item().attachments?.filter((file) => !images.thumbs().includes(file))}>{(attachment) =>
                         <RoomFileCard file={{ name: attachment.filename, mimeType: attachment.mimeType,
@@ -597,7 +623,7 @@ function RoomView(props: { room: RoomRef }) {
                       <div class="room-empty-actions">
                         <Show when={context().role !== "read"}>
                           <RoomNextStep icon="pencil" title="Write instructions" description="Every agent in this room follows these."
-                            onClick={() => setPanel("instructions")} />
+                            onClick={() => setPanel({ kind: "docs", edit: "instructions" })} />
                         </Show>
                         <Show when={showShare()}>
                           <RoomNextStep icon="user-plus" title="Share" description={shareDescription()} onClick={openShare} />
@@ -614,7 +640,7 @@ function RoomView(props: { room: RoomRef }) {
                 workingAgentIds={feed.roomStatus().roomRuns?.map(({ agentId }) => agentId)}
                 registerReply={(reply) => { replyToAgent = reply; }}
                 placeholder={threadId ? "Reply in thread" : undefined}
-                onAddAgent={context().role === "owner" ? () => setPanel("room") : undefined}
+                onAddAgent={context().role === "owner" ? openRoom : undefined}
                 onSend={async (message, id, selected) => {
                   await sendWithFiles(() => scope, id, message, selected);
                   if (threadId) threads.refresh(true);
@@ -633,22 +659,35 @@ function RoomView(props: { room: RoomRef }) {
           event.currentTarget.value = "";
           if (selected.length) void upload(selected);
         }} />
-        <Show when={typeof panel() === "string"}>
-          <button type="button" class="room-sheet-backdrop" aria-hidden="true" tabIndex={-1} onClick={closePanel} />
-          <ChatSidePanel label="Room" durableShell defaultWidth={400}>
-            <RoomPanel room={room} detail={context()} agents={profiles()} directory={directory} viewerId={viewerId()} multiUser={requester().multiUser} status={roomStatus()} inThread={!!threadParam()}
-              initialSection={roomPanelSection()}
-              filesRequest={panel() === "files" ? filesRequest() : undefined}
-              files={files.error ? undefined : files.latest} filesLoading={files.loading} filesError={!!files.error}
-              onRefresh={loadDetail} onRefreshFiles={() => void refreshFiles()} onUpload={() => input.click()} onDropFiles={(dropped) => void upload(dropped)} uploading={uploading()} onShare={openShare}
-              onClose={closePanel} onExit={leaveView} />
+        <Show when={!!panel()}>
+          <ChatSidePanel label={instructionsPressed() ? "Instructions and notes" : facesPressed() ? "Room" : "Run"}
+            durableShell={!isPhone()} phoneStage={isPhone()}>
+            <div class="panel-surface">
+              <Show when={roomState()}>
+                <RoomPanel room={room} detail={context()} agents={profiles()} directory={directory} viewerId={viewerId()}
+                  multiUser={requester().multiUser} status={roomStatus()} threadId={threadParam()}
+                  filesRequest={roomState()?.section === "files" ? filesRequest() : undefined}
+                  files={files.error ? undefined : files.latest} filesLoading={files.loading} filesError={!!files.error}
+                  onRefresh={loadDetail} onRefreshFiles={() => void refreshFiles()} onUpload={() => input.click()}
+                  onDropFiles={(dropped) => void upload(dropped)} uploading={uploading()} onShare={openShare}
+                  onOpenRun={(selection) => setPanel({ kind: "run", selection, back: "room" })}
+                  onClose={closePanel} onExit={leaveView} />
+              </Show>
+              <Show when={docsVisited()}>
+                <div class="room-docs-content" hidden={!instructionsPressed()}>
+                  <RoomDocsPanel room={room} active={instructionsPressed()} editable={context().role !== "read"}
+                    editInstructions={docsState()?.edit === "instructions"} onEditOpened={() => setPanel({ kind: "docs" })} onClose={closePanel} />
+                </div>
+              </Show>
+              <Show when={selectedRun()} keyed>{(selection) =>
+                <RoomRunPanel room={{ ...room, threadId: threadParam() }} selection={selection} onClose={closePanel}
+                  onBack={canGoBack() ? backToRoom : undefined}
+                  agent={profiles().find((agent) => agent.id === selection.agentId)} agents={profiles()} status={roomStatus()} viewerId={viewerId()}
+                  owner={context().role === "owner"} singleUser={isSingleUser(requester())} />
+              }</Show>
+            </div>
           </ChatSidePanel>
         </Show>
-        <Show when={selectedRun()} keyed>{(selection) =>
-          <RoomRunPanel room={{ ...room, threadId: threadParam() }} selection={selection} onClose={closePanel}
-            agent={profiles().find((agent) => agent.id === selection.agentId)} agents={profiles()} status={roomStatus()} viewerId={viewerId()}
-            owner={context().role === "owner"} singleUser={isSingleUser(requester())} />
-        }</Show>
         <Show when={showShare() && sharing()}>
           <DashboardAccessDialog dashboard={{ id: room.id, title: context().name, shares: context().shares }} gateway={room.gateway}
             modeLabels={{ read: "Can chat", write: "Can edit" }}

@@ -115,7 +115,7 @@ it("still opens the file dialog from the Files Upload button", () => {
   const detail = { id: "r1", name: "Harvest", role: "owner", ownerUserId: "u1", owner: person, people: [person], agents: [], shares: [] } as unknown as RoomDetail;
   const directory = { available: () => [], profile: () => undefined, loading: () => false, refresh: () => undefined } as unknown as ReturnType<typeof createRoomDirectory>;
   const stop = render(() => <RoomPanel room={{ id: "r1" }} detail={detail} agents={[]} directory={directory} multiUser={false}
-    status={{}} initialSection="files" files={{ items: [] }} filesLoading={false} filesError={false}
+    status={{}} filesRequest={1} onOpenRun={() => undefined} files={{ items: [] }} filesLoading={false} filesError={false}
     onRefresh={async () => true} onRefreshFiles={() => undefined} onUpload={onUpload} onDropFiles={() => undefined}
     uploading={false} onShare={() => undefined} onClose={() => undefined} onExit={() => undefined} />, host);
   fireEvent.click(within(host).getByRole("button", { name: "Upload" }));
@@ -133,11 +133,46 @@ it("shows a borrowed agent in the add picker with its avatar, short gateway labe
   document.body.append(view);
   const stop = render(() => <AddAgent options={[borrowed]} loading={false} disabled={false} onAdd={() => {}} />, view);
   try {
-    fireEvent.click(within(view).getByRole("button", { name: "Add" }));
+    fireEvent.click(within(view).getByRole("button", { name: "Add agent" }));
     const row = within(view).getByRole("button", { name: /Iris/ });
     expect(within(row).getByText("Iris · Thinhs-MacBook-Pro")).toBeTruthy();
     expect(within(row).getByText("Checks the beds")).toBeTruthy();
     expect(within(row).getByRole("presentation", { hidden: true }).getAttribute("src")).toBe("data:image/png;base64,iVBORw0KGgo=");
     expect(row.textContent).not.toContain(".local");
   } finally { stop(); view.remove(); }
+});
+
+it("shows live room agent status and counts elapsed time from the request", async () => {
+  const agent = (id: string, name: string) => ({ id, name, wireId: id });
+  const agents = [agent("pilot", "Pilot"), agent("scout", "Scout"), agent("scribe", "Scribe")];
+  const person = { id: "gardener", name: "Ellis" };
+  const detail = { id: "orchard", name: "Orchard", role: "read", ownerUserId: person.id, owner: person, people: [person], agents, shares: [] } as RoomDetail;
+  const directory = { available: () => [], loading: () => false, refresh: () => undefined } as unknown as ReturnType<typeof createRoomDirectory>;
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-12-19T08:01:12Z"));
+  const fetchRequest = vi.fn(async (_url: string) => Response.json({
+    id: "r_7", role: "user", text: "Count the pears", timestamp: Date.parse("2026-12-19T08:00:00Z"),
+  }));
+  vi.stubGlobal("fetch", fetchRequest);
+  const onOpenRun = vi.fn();
+  const stop = render(() => <RoomPanel room={{ id: "orchard" }} detail={detail} agents={agents} directory={directory} multiUser={false}
+    status={{
+      roomRuns: [{ agentId: "pilot", messageId: "r_7", runId: "run-1", startedBy: person }],
+      roomQueued: [{ agentId: "scout", messageId: "r_8" }],
+    }}
+    filesLoading={false} filesError={false} onRefresh={async () => true} onRefreshFiles={() => undefined}
+    onUpload={() => undefined} onDropFiles={() => undefined} uploading={false} onShare={() => undefined}
+    onOpenRun={onOpenRun} onClose={() => undefined} onExit={() => undefined} />, root);
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    const working = q().getByRole("button", { name: "Pilot is working. Open the run" });
+    expect(within(working).getByText("1:12")).toBeTruthy();
+    expect(q().getByText("Received")).toBeTruthy();
+    expect(q().getByText("Free")).toBeTruthy();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(within(working).getByText("1:13")).toBeTruthy();
+    expect(fetchRequest.mock.calls.filter(([url]) => url === "/api/rooms/orchard/feed/messages/r_7")).toHaveLength(1);
+    fireEvent.click(working);
+    expect(onOpenRun).toHaveBeenCalledWith({ agentId: "pilot", name: "Pilot", messageId: "r_7", runId: "run-1" });
+  } finally { stop(); vi.useRealTimers(); vi.unstubAllGlobals(); }
 });

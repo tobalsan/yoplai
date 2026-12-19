@@ -13,3 +13,11 @@
 @media (max-width: 720px) {
   .action-menu button { height: 44px; }
 }
+
+.action-menu--room-panel { border-color: var(--line); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--elev-3); }
+.action-menu--room-panel button { height: 34px; border-radius: var(--r-md); }
+.action-menu-separator { height: 1px; margin: 4px; background: var(--line); }
+
+@media (max-width: 768px) {
+  .action-menu--room-panel button { height: 44px; }
+}

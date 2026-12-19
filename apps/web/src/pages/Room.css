@@ -360,35 +360,6 @@
   .room-view .messages { padding: 20px 16px 30px; }
 }
 
-.room-sheet-backdrop { display: none; }
-
-@media (max-width: 768px) {
-  .room-view .chat-side-panel-overlay.durable-side-panel {
-    inset: auto 0 0;
-    max-height: 88dvh;
-    border-radius: 14px 14px 0 0;
-    border-top: 1px solid var(--line-control);
-    animation: room-sheet-enter 180ms ease-out;
-  }
-
-  @keyframes room-sheet-enter {
-    from { transform: translateY(100%); }
-  }
-
-  .room-sheet-backdrop {
-    display: block;
-    position: fixed;
-    inset: 0;
-    z-index: 44;
-    border: 0;
-    background: var(--scrim);
-  }
-}
-
-@media (max-width: 768px) and (prefers-reduced-motion: reduce) {
-  .room-view .chat-side-panel-overlay.durable-side-panel { animation: none; }
-}
-
 .room-ended-trace {
   margin: 8px 16px 0;
   color: var(--ink-muted);
@@ -448,4 +419,10 @@
   line-height: 20px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.room-view { position: relative; }
+
+@media (max-width: 768px) {
+  .room-view:has(.chat-side-panel-phone-stage) > .chat-main { visibility: hidden; }
 }

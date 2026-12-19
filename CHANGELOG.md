@@ -22,6 +22,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
+- Split room details and instructions into resizable panels, and open live runs directly from the room agent list.
+
 - Redesigned the room toolbar with participant faces, direct access to instructions, and room and thread titles.
 - Refreshed Durable chat subagent rows and running indicators, and added readable, timed Pi SDK tool entries in the side-panel log.
 - Redesigned room messages, mentions, thread links, and empty rooms. Shared files and files produced by agents appear as cards in the feed.
