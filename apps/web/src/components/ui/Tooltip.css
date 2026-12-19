@@ -12,6 +12,7 @@
   font-size: 12px;
   font-weight: 500;
   line-height: 16px;
+  -webkit-font-smoothing: antialiased;
   white-space: nowrap;
   pointer-events: none;
 }
