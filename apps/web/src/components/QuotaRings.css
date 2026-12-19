@@ -2,38 +2,34 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   padding-bottom: 6px;
   margin-bottom: 2px;
 }
 
-.nav-rail-button.quota-ring[aria-expanded="true"] { background: var(--hover); color: var(--ink); }
-.nav-rail-button.quota-ring[aria-expanded="true"][data-state="exhausted"] { color: var(--quota-crit); }
-
 .quota-ring-svg {
   position: absolute;
-  inset: 4px;
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   transform: rotate(-90deg);
   overflow: visible;
 }
 
 .quota-ring-track,
 .quota-ring-fill { fill: none; }
-.quota-ring-track { stroke: var(--quota-track); }
+.quota-ring-track { stroke: var(--line-control); }
 .quota-ring-fill {
   stroke-linecap: round;
   transition: stroke-dasharray 300ms cubic-bezier(.2, .7, .2, 1);
 }
 
-.quota-ring-logo { position: relative; width: 15px; height: 15px; }
+.quota-ring-logo { position: relative; width: 14px; height: 14px; }
 .quota-ring-logo:not(.lucide) { fill: currentColor; }
-.quota-ring--double .quota-ring-logo { width: 12px; height: 12px; }
-.nav-rail-button.quota-ring[data-state="exhausted"] { color: var(--quota-crit); }
+.quota-ring--double .quota-ring-logo { width: 11px; height: 11px; }
+.nav-rail-button.quota-ring[data-state="exhausted"] { color: var(--danger); }
 .quota-ring:is([data-state="stale"], [data-state="error"]) .quota-ring-logo { opacity: .55; }
 .quota-ring:is([data-state="stale"], [data-state="error"]) .quota-ring-track {
-  stroke: var(--quota-stale);
+  stroke: var(--ink-faint);
   stroke-dasharray: 2.2 3.3;
 }
 
@@ -46,93 +42,79 @@
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  background: var(--canvas);
-  box-shadow: 0 0 0 1.5px var(--quota-stale);
+  background: var(--rail-button-fill);
+  box-shadow: 0 0 0 1.5px var(--ink-faint);
   color: var(--ink-muted);
 }
-.quota-ring:is(:hover, [aria-expanded="true"]) .quota-ring-err { background: var(--hover); }
 
-.quota-tone-calm { stroke: var(--ink-muted); }
-.quota-tone-warn { stroke: var(--quota-warn); }
-.quota-tone-crit { stroke: var(--quota-crit); }
+.quota-tone-calm { stroke: var(--ink-faint); }
+.quota-tone-warn { stroke: var(--warning); }
+.quota-tone-crit { stroke: var(--danger); }
 
 .quota-card {
   position: absolute;
   z-index: 60;
-  left: calc(var(--nav-rail-width, 56px) + 8px);
+  left: calc(100% + 6px);
   width: 288px;
-  padding: 14px 14px 12px;
-  border: 1px solid var(--line-control);
-  border-radius: 12px;
-  background: var(--hover);
-  box-shadow: var(--elev-2);
+  padding: 14px 16px 12px;
+  border-radius: var(--r-lg);
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line), var(--elev-3);
   color: var(--ink);
   font-size: 13px;
-  line-height: 1.45;
+  line-height: 18px;
 }
-[data-theme="light"] .quota-card { background: var(--surface); }
 
-.quota-card-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 12px; }
-.quota-card-head h2 { margin: 0; font-size: 14px; font-weight: 600; white-space: nowrap; }
+.quota-card-head { margin: 0 0 12px; font-size: 14px; font-weight: 600; line-height: 20px; }
+.quota-card-head span { color: var(--ink-muted); font-weight: 400; }
 .quota-card-win + .quota-card-win { margin-top: 12px; }
-.quota-card-section + .quota-card-section { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line-control); }
-.quota-card-section-head { margin: 0 0 8px; color: var(--ink-muted); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.quota-card-section + .quota-card-section { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.quota-card-section-head { margin: 0 0 8px; color: var(--ink-muted); font-size: 12px; font-weight: 600; line-height: 16px; }
 .quota-card-line { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.quota-card-label { color: var(--ink-muted); }
 .quota-card-pct { font-weight: 600; font-variant-numeric: tabular-nums; }
-.quota-card-pct:is(.quota-tone-calm, .quota-tone-stale) { color: var(--ink); stroke: none; }
-.quota-card-pct.quota-tone-warn { color: var(--quota-warn); stroke: none; }
-.quota-card-pct.quota-tone-crit { color: var(--quota-crit); stroke: none; }
-.quota-card-bar { height: 6px; margin: 6px 0 4px; overflow: hidden; border-radius: 3px; background: var(--quota-track); }
+.quota-card-bar { height: 6px; margin: 6px 0 5px; overflow: hidden; border-radius: 3px; background: var(--field); }
 .quota-card-bar i { display: block; height: 100%; border-radius: inherit; }
 .quota-fill-calm { background: var(--ink-muted); }
-.quota-fill-warn { background: var(--quota-warn); }
-.quota-fill-crit { background: var(--quota-crit); }
-.quota-fill-stale { background: var(--quota-stale); }
+.quota-fill-warn { background: var(--warning); }
+.quota-fill-crit { background: var(--danger); }
+.quota-fill-stale { background: var(--ink-faint); }
 .quota-card-reset { color: var(--ink-faint); font-size: 12px; }
-.quota-card-note { margin: 8px 0 0; color: var(--ink-faint); font-size: 12px; }
+.quota-card-note { margin: 12px 0 0; color: var(--ink-faint); }
 
 .quota-card-alert {
   margin: 12px 0 0;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--quota-crit) 14%, transparent);
+  padding: 9px 11px;
+  border-radius: var(--r-md);
+  background: var(--danger-wash);
   color: var(--ink);
-  font-size: 12px;
-  line-height: 1.45;
 }
-.quota-card-alert--lead { margin-top: 0; }
-.quota-card-alert--warn { background: color-mix(in srgb, var(--quota-warn) 16%, transparent); }
-.quota-card-alert--muted { background: color-mix(in srgb, var(--ink-faint) 14%, transparent); }
+.quota-card-alert--warn { background: var(--warning-wash); }
+.quota-card-alert--muted { background: var(--field); }
 
 .quota-card-foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-top: 12px;
+  margin-top: 14px;
   padding-top: 10px;
-  border-top: 1px solid var(--line-control);
+  border-top: 1px solid var(--line);
   color: var(--ink-faint);
   font-size: 12px;
 }
 .quota-card-foot a {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  margin: -4px -6px;
-  padding: 4px 6px;
+  gap: 4px;
   border-radius: 6px;
-  color: var(--ink-muted);
+  color: var(--ink);
   font-weight: 500;
   text-decoration: none;
 }
 .quota-card-foot a:hover { background: var(--canvas); color: var(--ink); }
-.quota-card-foot a:focus-visible { outline: 2px solid var(--ink-muted); outline-offset: 0; }
+.quota-card-foot a:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 @media (max-width: 768px) {
-  .quota-ring-svg { inset: 6px; }
-  .quota-card { width: min(300px, calc(100vw - 72px)); font-size: 14px; }
-  .quota-card-reset, .quota-card-foot, .quota-card-alert, .quota-card-note { font-size: 13px; }
+  .quota-card { width: min(288px, calc(100vw - 70px)); }
 }
 
 @media (prefers-reduced-motion: reduce) {

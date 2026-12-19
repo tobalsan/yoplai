@@ -14,6 +14,7 @@ export type QuotaRingModel = {
   providerName: string;
   /** Card header: "Claude" or "ChatGPT · Plus"; plan only when the gateway reports one. */
   title: string;
+  plan: string | null;
   state: QuotaRingState;
   mainPercent: number | null;
   mainTone: QuotaTone;
@@ -176,6 +177,7 @@ export function quotaRing(login: QuotaLogin, now: number, display: QuotaDisplay 
     provider: login.provider,
     providerName,
     title: plan ? `${providerName} · ${plan}` : providerName,
+    plan,
     state,
     mainPercent,
     mainTone: state === "exhausted" ? "crit" : !main || mainPercent === null ? "calm" : toneFor(main.usedPercent),

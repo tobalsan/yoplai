@@ -152,7 +152,7 @@ Agent config Dashboard/Scheduled jobs tabs hide foreign private items for signed
 - `src/lib/chat-runtime.ts`: main chat attachment staging
 - `src/lib/web-route-registry.tsx`: optional extension route discovery
 - `src/extensions/`: extension-owned route bundles
-- `src/components/ui/`: shared primitives (Modal, ConfirmDialog, Button, TextField, TextAreaField) used by chat projects and sidebar; scoped styles, no external UI library
+- `src/components/ui/`: shared primitives (Modal, ConfirmDialog, Button, TextField, TextAreaField, Tooltip) used by chat projects and sidebar; scoped styles, no external UI library
 - core chat supports simple/full history, streaming, attachments, aborts, and explicit sessions
 - `src/components/ChatView.tsx`: chat route, header, hero, composer/attachments, drag/drop, DOM focus/scrolling, context footer, and the MCP App panel host outside the transcript. `.chat-main` and the optional panel share a row; no panel element exists when closed. It re-exports `ThinkingLine`. In Durable mode, the header and sidebar show Nova from the same activity snapshot and exit phase in `lib/agent-activity.ts`. If there is no entry, neither shows Nova. Outside Durable mode the header uses chat streaming. The renderer in `lib/nova.ts` uses a static badge if WebGL is not available. The chat header hides the role first. The agent name takes priority. The gateway label wraps out of view if it does not fit, but the accessible identity keeps it. Below 480 px the Memory button shows only the progress ring.
 - `src/components/chat/createChatSession.ts`: canonical/simple histories, pagination fetch/guards, direct/background/queued streams, reconnect/status, compaction/context, archive restore and reply-copy identity. Created synchronously once under the page owner; exposes read accessors and semantic actions, never raw setters. Its four integration hooks keep upload, archive-success UI, reset navigation and prepend-scroll measurement in the route. Send carries the composer's captured file snapshot so selections made during restore/compaction keep their original lifetime.
@@ -168,7 +168,7 @@ Agent config Dashboard/Scheduled jobs tabs hide foreign private items for signed
 - `src/components/chat/ChatView.css`: `?inline` entry that imports the zone files in `chat/styles/`. Live chat mounts them with its shell toolbar so the header stays styled when Suspense hides the chat body. Linked Main uses the same loading transition as a thread and shows its connection retry after the detail request fails. The initial sidebar lookup and Main detail request share a deadline.
 - Main `ChatView` copies complete agent turns as semantic HTML plus clean text through `lib/reply-clipboard.ts` and `lib/clipboard.ts`; tool/thinking/file/failure content is excluded. It hides reply copying during the active turn and for incomplete history turns. Code copying is opt-in via `renderMarkdown({ copyCode: true })` with a ChatView-owned delegated handler, including streaming HTML replacement; other markdown surfaces keep their default rendering.
 
-`SessionSearch` mounts once in the app layout. Search is first in the icon rail
+`SessionSearch` mounts once in the app layout. Search follows Chats in the icon rail
 (then optional Orchestrator, Agents and existing items); the old Sessions
 header and inline title filter are removed. Cmd/Ctrl+K opens the focused palette
 on every page except login, without sending `/new`.

@@ -24,6 +24,9 @@ Breaking changes are marked **⚠ BREAKING**.
 - Device approval cards show the command’s working folder, indicate when the linked agent is waiting, and open the chat’s device access controls.
 
 - Durable conversation tabs and the Threads menu follow the Mage design, with Nova on each conversation that has a live agent run.
+
+- Restyled the navigation rail and usage cards and added instant, keyboard-accessible navigation tooltips.
+
 - **⚠ BREAKING**: A `theme.css` that sets `--accent` to restyle primary should rename it to `--primary`; `--accent` now sets the orange brand accent.
 - Web and desktop now use Lucide icons, including icons from existing Teams and an up arrow for chat Send. The ink Stop pill keeps its label on phones.
 

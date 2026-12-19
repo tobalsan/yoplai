@@ -556,14 +556,13 @@ describe("collapsed rail hover peek", () => {
     try {
       const chats = hoverChats();
       const agents = rail().getByRole("link", { name: "Agents", current: "page" });
-      vi.advanceTimersByTime(450);
       expect(chats.hasAttribute("data-peeked")).toBe(true);
       expect(chats.getAttribute("aria-current")).toBeNull();
       expect(queryByRole(document.body, "tooltip")).toBeNull();
       pointer(chats, "pointerout", agents);
       pointer(agents, "pointerover", chats);
-      vi.advanceTimersByTime(450);
       expect(getByRole(document.body, "tooltip").textContent).toBe("Agents");
+      vi.advanceTimersByTime(120);
       expect(chats.hasAttribute("data-peeked")).toBe(false);
     } finally {
       dispose();
