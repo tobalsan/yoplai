@@ -22,7 +22,7 @@
           height: 100%;
           display: flex;
           flex-direction: row;
-          background: var(--surface-0);
+          background: var(--surface);
           font-family: var(--font);
         }
 
@@ -77,7 +77,7 @@
           padding: 6px 14px;
           border: none;
           border-radius: 6px;
-          background: var(--primary);
+          background: var(--ink);
           color: var(--on-ink);
           font-size: 13px;
           font-weight: 500;
@@ -86,7 +86,7 @@
         }
 
         .archived-banner-restore:hover {
-          background: color-mix(in srgb, var(--primary) 85%, var(--on-ink));
+          background: color-mix(in srgb, var(--ink) 85%, var(--on-ink));
         }
 
         /* ── Empty-chat hero ─────────────────────────────────────── */
@@ -104,7 +104,6 @@
           gap: 8px;
         }
 
-        .device-help.warning,
         .device-approval-warning {
           color: color-mix(in srgb, var(--warning) 80%, var(--ink));
         }

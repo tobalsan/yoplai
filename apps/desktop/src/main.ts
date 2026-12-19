@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
-import { app, BrowserWindow, Menu, nativeTheme, session, shell, type MenuItem, type MenuItemConstructorOptions, type WebContents } from "electron";
+import { app, BrowserWindow, dialog, Menu, nativeTheme, session, shell, type MenuItem, type MenuItemConstructorOptions, type WebContents } from "electron";
 import { createDesktopTheme } from "./desktop-theme.js";
+import { attachDesktopFolderPicker } from "./desktop-folder.js";
 import { createDevHome, seedDevHome } from "./dev-home.js";
 import { errorPageUrl } from "./error-page.js";
 import { chromeUserAgent, decideNavigation, decideWindowOpen, isOAuthFrame, isPermissionAllowed } from "./links.js";
@@ -88,11 +89,13 @@ function createWindow(theme: ReturnType<typeof createDesktopTheme>): BrowserWind
     width: 1280, height: 860, titleBarStyle: "hiddenInset", trafficLightPosition: windowButtonPosition(1), backgroundColor: theme.background(),
     webPreferences: { ...SECURE_WEB_PREFERENCES, preload: path.join(import.meta.dirname, "theme-preload.cjs") },
   });
-  theme.attach(win, () => mainWindow === win && !quitting ? stackController.current()?.uiOrigin : undefined, () => {
+  const activeOrigin = () => mainWindow === win && !quitting ? stackController.current()?.uiOrigin : undefined;
+  theme.attach(win, activeOrigin, () => {
     const firstScreen = waitFirstScreen;
     waitFirstScreen = false;
     return firstScreen;
   });
+  attachDesktopFolderPicker(win, activeOrigin, (window, options) => dialog.showOpenDialog(window, options));
   attachWindowButtons(win);
   // Child windows (OAuth) must reach identity providers, so only the main window is pinned.
   win.webContents.on("will-navigate", (event, url) => {

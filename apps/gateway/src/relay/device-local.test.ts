@@ -305,7 +305,8 @@ describe("device settings routes", () => {
   });
 
   it("lists the device links for diagnosis", async () => {
-    expect(await (await request("/api/relay/device-links")).json()).toEqual([{ name: "ams", connected: true, status: "connected" }]);
+    vi.spyOn(os, "hostname").mockReturnValue("Example-Mac.local");
+    expect(await (await request("/api/relay/device-links")).json()).toEqual([{ name: "ams", connected: true, status: "connected", deviceName: "Example-Mac.local" }]);
   });
 
   it("answers an untrusted request like an unknown route", async () => {

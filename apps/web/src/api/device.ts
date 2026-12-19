@@ -2,7 +2,7 @@ import { API_BASE, apiFetch as fetch } from "./core";
 
 export type DeviceMode = "ask" | "workspace" | "full";
 
-export type DeviceLink = { name: string; connected: boolean };
+export type DeviceLink = { name: string; connected: boolean; deviceName?: string; status?: string };
 
 export type DeviceSettings = {
   workspaceFolder: string | null;
@@ -12,7 +12,7 @@ export type DeviceSettings = {
 
 async function readJson<T>(res: Response): Promise<T> {
   const body = (await res.json().catch(() => ({}))) as { error?: string };
-  if (!res.ok) throw new Error(body.error ?? `Request failed (${res.status})`);
+  if (!res.ok) throw new Error(body?.error ?? `Request failed (${res.status})`);
   return body as T;
 }
 
@@ -29,11 +29,24 @@ function putJson(url: string, body: unknown): Promise<Response> {
 }
 
 export async function fetchDeviceLinks(): Promise<DeviceLink[]> {
-  return readJson<DeviceLink[]>(await fetch(`${API_BASE}/relay/device-links`));
+  const links = await readJson<DeviceLink[]>(await fetch(`${API_BASE}/relay/device-links`));
+  if (!Array.isArray(links) || links.some((link) => typeof link?.name !== "string" || typeof link.connected !== "boolean")) {
+    throw new Error("The device links did not load.");
+  }
+  return links;
+}
+
+async function readSettings(response: Response): Promise<DeviceSettings> {
+  const settings = await readJson<DeviceSettings>(response);
+  if (!settings || (settings.mode !== "ask" && settings.mode !== "workspace" && settings.mode !== "full") ||
+      typeof settings.full !== "boolean" || (settings.workspaceFolder !== null && typeof settings.workspaceFolder !== "string")) {
+    throw new Error("The access settings response was invalid.");
+  }
+  return settings;
 }
 
 export async function fetchDeviceSettings(agentId: string, chat: string): Promise<DeviceSettings> {
-  return readJson<DeviceSettings>(await fetch(settingsUrl(agentId, chat)));
+  return readSettings(await fetch(settingsUrl(agentId, chat)));
 }
 
 export async function saveDeviceSettings(
@@ -41,13 +54,19 @@ export async function saveDeviceSettings(
   chat: string,
   change: { workspaceFolder?: string | null; full?: boolean }
 ): Promise<DeviceSettings> {
-  return readJson<DeviceSettings>(await putJson(settingsUrl(agentId, chat), change));
+  return readSettings(await putJson(settingsUrl(agentId, chat), change));
+}
+
+async function readBackground(response: Response): Promise<boolean> {
+  const data = await readJson<{ fullBackground: boolean }>(response);
+  if (typeof data?.fullBackground !== "boolean") throw new Error("The scheduled jobs setting response was invalid.");
+  return data.fullBackground;
 }
 
 export async function fetchFullBackground(agentId: string): Promise<boolean> {
-  return (await readJson<{ fullBackground: boolean }>(await fetch(agentSettingsUrl(agentId)))).fullBackground;
+  return readBackground(await fetch(agentSettingsUrl(agentId)));
 }
 
 export async function saveFullBackground(agentId: string, fullBackground: boolean): Promise<boolean> {
-  return (await readJson<{ fullBackground: boolean }>(await putJson(agentSettingsUrl(agentId), { fullBackground }))).fullBackground;
+  return readBackground(await putJson(agentSettingsUrl(agentId), { fullBackground }));
 }

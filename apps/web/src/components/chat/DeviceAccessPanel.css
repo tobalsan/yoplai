@@ -1,0 +1,174 @@
+.device-access {
+  color: var(--ink);
+  font: 400 13px/18px var(--font);
+}
+
+.device-access h3 {
+  margin: 0 0 8px;
+  color: var(--ink-muted);
+  font: 600 13px/18px var(--font);
+}
+
+.device-access-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  margin-bottom: 20px;
+  border-radius: var(--r-lg);
+  background: var(--sunken);
+  color: var(--ink-muted);
+}
+
+.device-access-link > svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.device-access-link > span {
+  overflow-wrap: anywhere;
+}
+
+.device-access-link b {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.device-access-status {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+  margin-inline-start: auto;
+  color: var(--warning);
+}
+
+.device-access-status.connected { color: var(--success); }
+.device-access-status svg { width: 14px; height: 14px; }
+
+.device-access-link-note {
+  margin: -12px 0 20px;
+  color: var(--ink-muted);
+}
+
+.device-access-link-note a { color: var(--ink); }
+
+.device-access-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.device-access-card {
+  border-radius: var(--r-md);
+  box-shadow: inset 0 0 0 1px var(--line-control);
+}
+
+.device-access-card:has(.device-access-radio:hover:not(:disabled)) { background: var(--hover); }
+.device-access-card.selected { box-shadow: inset 0 0 0 1.5px var(--ink); }
+
+.device-access-card.risky.selected {
+  background: var(--warning-wash);
+  box-shadow: inset 0 0 0 1.5px var(--warning);
+}
+
+.device-access-radio {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 2px 12px;
+  width: 100%;
+  padding: 12px 14px;
+  text-align: start;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  font: 500 14px/20px var(--font);
+  cursor: pointer;
+}
+
+.device-access-radio:disabled { cursor: default; opacity: .6; }
+
+.device-access-radio:focus-visible,
+.device-access-folder input:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.device-access-dot {
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  grid-row: span 2;
+  border-radius: var(--r-full);
+  box-shadow: inset 0 0 0 1.5px var(--line-control);
+}
+
+.device-access-card.selected .device-access-dot { box-shadow: inset 0 0 0 5px var(--ink); }
+.device-access-card.risky.selected .device-access-dot { box-shadow: inset 0 0 0 5px var(--warning); }
+
+.device-access-description {
+  grid-column: 2;
+  color: var(--ink-muted);
+  font: 400 13px/18px var(--font);
+}
+
+.device-access-description b { color: var(--warning); font-weight: 500; }
+
+.device-access-folder {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px 12px 44px;
+}
+
+.device-access-folder input,
+.device-access-start {
+  flex: 1;
+  min-width: 0;
+}
+
+.device-access-folder input {
+  height: 32px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--line-control);
+  font: 400 13px/18px var(--mono);
+}
+
+.device-access-folder input::placeholder { color: var(--ink-faint); }
+.device-access-folder .ui-button { flex: none; white-space: nowrap; }
+.device-access-start { color: var(--ink-muted); }
+
+.device-access-start code {
+  display: block;
+  overflow: hidden;
+  color: var(--ink);
+  font: 400 13px/18px var(--mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.device-access-scope {
+  margin: 8px 0 24px;
+  color: var(--ink-faint);
+  font: 400 12px/16px var(--font);
+}
+
+.device-access-draft { margin: 0 0 24px; color: var(--ink-muted); }
+.device-access-error { margin: 8px 0 0; color: var(--danger); }
+.device-access-load-error p { margin: 0 0 8px; color: var(--danger); }
+
+.device-access-jobs {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.device-access-jobs button { flex: none; margin-top: 2px; }
+.device-access-jobs b { font: 500 14px/20px var(--font); }
+.device-access-jobs p { margin: 0; color: var(--ink-muted); }

@@ -1181,6 +1181,7 @@ describe("ChatView abort handling", () => {
         const url = String(input);
         const method = init?.method ?? "GET";
         const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+        if (url.endsWith("/threads")) return json([]);
         if (!url.includes("/api/relay/")) return json({});
         relay.calls.push({ method, url, body });
         if (url.includes("device-links")) return relay.linksFail ? json({ error: "down" }, 500) : json(relay.links);
@@ -1190,7 +1191,11 @@ describe("ChatView abort handling", () => {
         }
         if (method === "GET" && relay.getFails) return json({ error: "down" }, 500);
         if (method === "PUT") {
-          if (relay.putError) return json({ error: relay.putError }, 400);
+          if (relay.putError) {
+            const response = json({ error: relay.putError }, 400);
+            if (relay.hold) await relay.hold;
+            return response;
+          }
           if ("workspaceFolder" in body) relay.settings.workspaceFolder = body.workspaceFolder;
           if ("full" in body) relay.settings.full = body.full;
           relay.settings.mode = relay.settings.full ? "full" : relay.settings.workspaceFolder ? "workspace" : "ask";
@@ -1231,7 +1236,7 @@ describe("ChatView abort handling", () => {
         return fetchRelay(input, init);
       }));
       const { container, dispose } = await renderRemote();
-      await waitFor(() => expect(queryByRole(container, "button", { name: /Device: Ask/ })).not.toBeNull());
+      await waitFor(() => expect(queryByRole(container, "button", { name: "Access to this Mac" })).not.toBeNull());
       expect(relay.calls.some(call => call.url.includes("chat=session%3Ahistory-ask"))).toBe(true);
       const textarea = queryByRole(container, "textbox") as HTMLTextAreaElement;
       textarea.value = text;
@@ -1246,7 +1251,7 @@ describe("ChatView abort handling", () => {
       await waitFor(() => expect(subscribeToSessionMock.mock.calls.at(-1)?.[1]).toBe("fresh-key"));
       expect(subscribeToSessionMock.mock.calls.at(-1)?.[3]).toBeUndefined();
       await waitFor(() => expect(relay.calls.some(call => call.url.includes("chat=key%3Afresh-key"))).toBe(true));
-      await waitFor(() => expect(queryByRole(container, "button", { name: /Device: Ask/ })).not.toBeNull());
+      await waitFor(() => expect(queryByRole(container, "button", { name: "Access to this Mac" })).not.toBeNull());
       dispose();
     });
 
@@ -1391,13 +1396,17 @@ describe("ChatView abort handling", () => {
       dispose();
     });
 
-    it("opens Device access from an approval card", async () => {
+    it.each(["desktop", "phone"])("opens device access from an approval card on %s", async (viewport) => {
+      vi.stubGlobal("matchMedia", (query: string) => Object.assign(new EventTarget(), {
+        matches: viewport === "phone" && query === "(max-width: 768px)",
+      }));
       const { container, dispose } = await renderRemote();
       subscription.onDeviceApprovalRequest?.(request("a1", "key:main"));
       await waitFor(() => expect(queryByRole(container, "button", { name: "Allow" })).not.toBeNull());
-      expect(queryByRole(container, "group", { name: "Device access" })).toBeNull();
+      expect(queryByRole(container, "radiogroup", { name: "Access to this Mac" })).toBeNull();
       getByRole(container, "button", { name: "Change access" }).click();
-      await waitFor(() => expect(queryByRole(container, "group", { name: "Device access" })).not.toBeNull());
+      await waitFor(() => expect(queryByRole(container, "radiogroup", { name: "Access to this Mac" })).not.toBeNull());
+      if (viewport === "phone") expect(getByRole(container, "tab", { name: "Access to this Mac", selected: true })).toBeTruthy();
       dispose();
     });
 
@@ -1680,44 +1689,45 @@ describe("ChatView abort handling", () => {
       routeState.agentId = "pom@ams";
       subscribeToSessionMock.mockImplementation((_id, _key, next) => { subscription = next; return Object.assign(() => {}, { send }); });
       const { container, dispose } = renderView();
-      await waitFor(() => expect(queryByRole(container, "button", { name: "Device: Full" })).not.toBeNull());
-      expect(queryByRole(container, "button", { name: "Device: Ask" })).toBeNull();
+      await waitFor(() => expect(queryByRole(container, "button", { name: "Access to this Mac, Full access" })).not.toBeNull());
+      getByRole(container, "button", { name: "Access to this Mac, Full access" }).click();
+      expect(getByRole(container, "radio", { name: "Full access", checked: true })).toBeTruthy();
       dispose();
     });
 
     it("shows no mode and an error with a retry when the settings do not load", async () => {
       relay.getFails = true;
       const { container, dispose } = await renderRemote();
-      await waitFor(() => expect(queryByRole(container, "button", { name: "Device: error" })).not.toBeNull());
-      queryByRole(container, "button", { name: "Device: error" })!.click();
-      expect((queryByRole(container, "textbox", { name: "Workspace folder" }) as HTMLInputElement).disabled).toBe(true);
-      expect((queryByRole(container, "switch", { name: "Full access" }) as HTMLInputElement).disabled).toBe(true);
+      await waitFor(() => expect(queryByRole(container, "button", { name: "Access to this Mac, needs attention" })).not.toBeNull());
+      queryByRole(container, "button", { name: "Access to this Mac, needs attention" })!.click();
+      expect(queryByRole(container, "radio", { checked: true })).toBeNull();
+      expect(getByRole(container, "alert").textContent).toBe("The access settings did not load.");
       relay.getFails = false;
       relay.settings = { workspaceFolder: null, full: true, mode: "full" };
       queryByRole(container, "button", { name: "Try again" })!.click();
-      await waitFor(() => expect(queryByRole(container, "button", { name: "Device: Full" })).not.toBeNull());
+      await waitFor(() => expect(queryByRole(container, "button", { name: "Access to this Mac, Full access" })).not.toBeNull());
       dispose();
     });
 
     it("shows an unknown state when the page cannot read the device link", async () => {
       relay.linksFail = true;
       const { container, dispose } = await renderRemote();
-      await waitFor(() => expect(queryByRole(container, "button", { name: "Device: unknown" })).not.toBeNull());
+      await waitFor(() => expect(queryByRole(container, "button", { name: "Access to this Mac, needs attention" })).not.toBeNull());
       dispose();
     });
 
     it("follows a mode change of another tab on focus, on panel open, and on a new approval request", async () => {
       const { container, dispose } = await renderRemote();
-      await waitFor(() => expect(queryByRole(container, "button", { name: "Device: Ask" })).not.toBeNull());
+      await waitFor(() => expect(queryByRole(container, "button", { name: "Access to this Mac" })).not.toBeNull());
       relay.settings = { workspaceFolder: null, full: true, mode: "full" };
       window.dispatchEvent(new Event("focus"));
-      await waitFor(() => expect(queryByRole(container, "button", { name: "Device: Full" })).not.toBeNull());
+      await waitFor(() => expect(queryByRole(container, "button", { name: "Access to this Mac, Full access" })).not.toBeNull());
       relay.settings = { workspaceFolder: "/work", full: false, mode: "workspace" };
-      queryByRole(container, "button", { name: "Device: Full" })!.click();
-      await waitFor(() => expect(queryByRole(container, "button", { name: "Device: Workspace" })).not.toBeNull());
+      queryByRole(container, "button", { name: "Access to this Mac, Full access" })!.click();
+      await waitFor(() => expect(queryByRole(container, "radio", { name: "Trust one folder", checked: true })).not.toBeNull());
       relay.settings = { workspaceFolder: null, full: false, mode: "ask" };
       subscription.onDeviceApprovalRequest?.(request("a1", "key:main"));
-      await waitFor(() => expect(queryByRole(container, "button", { name: "Device: Ask" })).not.toBeNull());
+      await waitFor(() => expect(getByRole(container, "radio", { name: "Ask every time", checked: true })).toBeTruthy());
       dispose();
     });
 
@@ -1725,18 +1735,19 @@ describe("ChatView abort handling", () => {
       let release!: () => void;
       relay.hold = new Promise<void>((resolve) => { release = resolve; });
       const { container, dispose } = await renderRemote();
-      await waitFor(() => expect(queryByRole(container, "button", { name: "Device: Ask" })).not.toBeNull());
-      queryByRole(container, "button", { name: "Device: Ask" })!.click();
-      const input = queryByRole(container, "textbox", { name: "Workspace folder" }) as HTMLInputElement;
+      await waitFor(() => expect(queryByRole(container, "button", { name: "Access to this Mac" })).not.toBeNull());
+      queryByRole(container, "button", { name: "Access to this Mac" })!.click();
+      getByRole(container, "radio", { name: "Trust one folder" }).click();
+      const input = getByRole(container, "textbox", { name: "Trusted folder" }) as HTMLInputElement;
       input.value = "/work";
       input.dispatchEvent(new Event("input", { bubbles: true }));
       queryByRole(container, "button", { name: "Save" })!.click();
       await tick();
-      queryByRole(container, "switch", { name: "Full access" })!.click();
-      await waitFor(() => expect(queryByRole(container, "button", { name: "Device: Full" })).not.toBeNull());
+      getByRole(container, "radio", { name: "Full access" }).click();
+      await waitFor(() => expect(queryByRole(container, "button", { name: "Access to this Mac, Full access" })).not.toBeNull());
       release();
       await tick(); await tick();
-      expect(queryByRole(container, "button", { name: "Device: Full" })).not.toBeNull();
+      expect(queryByRole(container, "button", { name: "Access to this Mac, Full access" })).not.toBeNull();
       dispose();
     });
 
@@ -1745,9 +1756,10 @@ describe("ChatView abort handling", () => {
       let releaseRead!: () => void;
       relay.hold = new Promise<void>((resolve) => { releaseWrite = resolve; });
       const { container, dispose } = await renderRemote();
-      await waitFor(() => expect(queryByRole(container, "button", { name: "Device: Ask" })).not.toBeNull());
-      queryByRole(container, "button", { name: "Device: Ask" })!.click();
-      const input = queryByRole(container, "textbox", { name: "Workspace folder" }) as HTMLInputElement;
+      await waitFor(() => expect(queryByRole(container, "button", { name: "Access to this Mac" })).not.toBeNull());
+      queryByRole(container, "button", { name: "Access to this Mac" })!.click();
+      getByRole(container, "radio", { name: "Trust one folder" }).click();
+      const input = getByRole(container, "textbox", { name: "Trusted folder" }) as HTMLInputElement;
       input.value = "/work";
       input.dispatchEvent(new Event("input", { bubbles: true }));
       queryByRole(container, "button", { name: "Save" })!.click();
@@ -1756,38 +1768,39 @@ describe("ChatView abort handling", () => {
       window.dispatchEvent(new Event("focus"));
       await tick();
       releaseWrite();
-      await waitFor(() => expect(queryByRole(container, "button", { name: "Device: Workspace" })).not.toBeNull());
+      await waitFor(() => expect(queryByRole(container, "radio", { name: "Trust one folder", checked: true })).not.toBeNull());
       releaseRead();
       await tick(); await tick();
-      expect(queryByRole(container, "button", { name: "Device: Workspace" })).not.toBeNull();
+      expect(queryByRole(container, "radio", { name: "Trust one folder", checked: true })).not.toBeNull();
       dispose();
     });
 
     it("shows an unknown mode and a retry when a refresh on focus fails", async () => {
       const { container, dispose } = await renderRemote();
-      await waitFor(() => expect(queryByRole(container, "button", { name: "Device: Ask" })).not.toBeNull());
+      await waitFor(() => expect(queryByRole(container, "button", { name: "Access to this Mac" })).not.toBeNull());
       relay.getFails = true;
       window.dispatchEvent(new Event("focus"));
-      await waitFor(() => expect(queryByRole(container, "button", { name: "Device: error" })).not.toBeNull());
-      queryByRole(container, "button", { name: "Device: error" })!.click();
-      expect((queryByRole(container, "switch", { name: "Full access" }) as HTMLInputElement).disabled).toBe(true);
+      await waitFor(() => expect(queryByRole(container, "button", { name: "Access to this Mac, needs attention" })).not.toBeNull());
+      queryByRole(container, "button", { name: "Access to this Mac, needs attention" })!.click();
+      expect(queryByRole(container, "radio", { checked: true })).toBeNull();
+      expect(getByRole(container, "alert").textContent).toBe("The access settings did not load.");
       relay.getFails = false;
       relay.settings = { workspaceFolder: null, full: true, mode: "full" };
       queryByRole(container, "button", { name: "Try again" })!.click();
-      await waitFor(() => expect(queryByRole(container, "button", { name: "Device: Full" })).not.toBeNull());
+      await waitFor(() => expect(queryByRole(container, "button", { name: "Access to this Mac, Full access" })).not.toBeNull());
       dispose();
     });
 
-    it("closes the panel on Escape and on a click outside it", async () => {
+    it("closes the panel on Escape and on a second toolbar click", async () => {
       const { container, dispose } = await renderRemote();
-      await waitFor(() => expect(queryByRole(container, "button", { name: "Device: Ask" })).not.toBeNull());
-      queryByRole(container, "button", { name: "Device: Ask" })!.click();
-      expect(queryByRole(container, "group", { name: "Device access" })).not.toBeNull();
-      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-      await waitFor(() => expect(queryByRole(container, "group", { name: "Device access" })).toBeNull());
-      queryByRole(container, "button", { name: "Device: Ask" })!.click();
-      document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
-      await waitFor(() => expect(queryByRole(container, "group", { name: "Device access" })).toBeNull());
+      await waitFor(() => expect(queryByRole(container, "button", { name: "Access to this Mac" })).not.toBeNull());
+      queryByRole(container, "button", { name: "Access to this Mac" })!.click();
+      expect(queryByRole(container, "radiogroup", { name: "Access to this Mac" })).not.toBeNull();
+      fireEvent.keyDown(getByRole(container, "region", { name: "Access to this Mac" }), { key: "Escape" });
+      expect(queryByRole(container, "radiogroup", { name: "Access to this Mac" })).toBeNull();
+      queryByRole(container, "button", { name: "Access to this Mac" })!.click();
+      getByRole(container, "button", { name: "Access to this Mac", pressed: true }).click();
+      expect(queryByRole(container, "radiogroup", { name: "Access to this Mac" })).toBeNull();
       dispose();
     });
 
@@ -1795,45 +1808,112 @@ describe("ChatView abort handling", () => {
       const { container, dispose } = renderView();
       await waitFor(() => expect(queryByRole(container, "button", { name: "More" })).not.toBeNull());
       await tick(); await tick();
-      expect(queryByRole(container, "button", { name: "Device: Ask" })).toBeNull();
+      expect(queryByRole(container, "button", { name: "Access to this Mac" })).toBeNull();
       expect(relay.calls).toEqual([]);
       dispose();
     });
 
-    it("shows the mode from the route, saves a folder, and shows Workspace", async () => {
+    it("changes modes and removes a saved folder without changing Full access", async () => {
       const { container, dispose } = await renderRemote();
-      await waitFor(() => expect(queryByRole(container, "button", { name: "Device: Ask" })).not.toBeNull());
-      expect(relay.calls.some((call) => call.url.includes("device-settings?agentId=pom%40ams&chat=key%3Amain"))).toBe(true);
-      queryByRole(container, "button", { name: "Device: Ask" })!.click();
-      const input = queryByRole(container, "textbox", { name: "Workspace folder" }) as HTMLInputElement;
-      input.value = "/Users/me/project";
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-      queryByRole(container, "button", { name: "Save" })!.click();
-      await waitFor(() => expect(queryByRole(container, "button", { name: "Device: Workspace" })).not.toBeNull());
-      expect(relay.calls.find((call) => call.method === "PUT" && call.url.includes("device-settings"))?.body).toEqual({ workspaceFolder: "/Users/me/project" });
-      queryByRole(container, "button", { name: "Remove" })!.click();
-      await waitFor(() => expect(queryByRole(container, "button", { name: "Device: Ask" })).not.toBeNull());
+      getByRole(container, "button", { name: "Access to this Mac" }).click();
+      const radio = (name: string) => getByRole(container, "radio", { name });
+      const selected = (name: string) => getByRole(container, "radio", { name, checked: true });
+      const writes = () => relay.calls.filter((call) => call.method === "PUT").map((call) => call.body);
+      await waitFor(() => expect(selected("Ask every time")).toBeTruthy());
+      radio("Trust one folder").click();
+      expect(selected("Trust one folder")).toBeTruthy();
+      expect(writes()).toEqual([]);
+      const field = getByRole(container, "textbox", { name: "Trusted folder" });
+      expect(document.activeElement).toBe(field);
+      fireEvent.input(field, { target: { value: " /Users/alex/code/example " } });
+      fireEvent.keyDown(field, { key: "Enter" });
+      await waitFor(() => expect(writes()).toEqual([{ workspaceFolder: "/Users/alex/code/example", full: false }]));
+      radio("Full access").click();
+      await waitFor(() => expect(selected("Full access")).toBeTruthy());
+      radio("Trust one folder").click();
+      await waitFor(() => expect((getByRole(container, "textbox", { name: "Trusted folder" }) as HTMLInputElement).value).toBe("/Users/alex/code/example"));
+      radio("Full access").click();
+      await waitFor(() => expect(getByText(container, "Commands start in")).toBeTruthy());
+      getByRole(container, "button", { name: "Remove folder" }).click();
+      await waitFor(() => expect(queryByRole(container, "button", { name: "Remove folder" })).toBeNull());
+      expect(selected("Full access")).toBeTruthy();
+      expect(getByRole(container, "button", { name: "Access to this Mac, Full access" })).toBeTruthy();
+      expect(writes()).toEqual([
+        { workspaceFolder: "/Users/alex/code/example", full: false },
+        { full: true },
+        { full: false },
+        { full: true },
+        { workspaceFolder: null },
+      ]);
+      radio("Ask every time").click();
+      await waitFor(() => expect(selected("Ask every time")).toBeTruthy());
+      expect(writes().at(-1)).toEqual({ workspaceFolder: null, full: false });
       dispose();
     });
 
-    it("sets the Full switch and shows Full", async () => {
+    it("chooses Full with Space after arrow keys move focus without saving", async () => {
       const { container, dispose } = await renderRemote();
-      queryByRole(container, "button", { name: "Device: Ask" })!.click();
-      queryByRole(container, "switch", { name: "Full access" })!.click();
-      await waitFor(() => expect(queryByRole(container, "button", { name: "Device: Full" })).not.toBeNull());
+      queryByRole(container, "button", { name: "Access to this Mac" })!.click();
+      const ask = getByRole(container, "radio", { name: "Ask every time", checked: true });
+      ask.focus();
+      fireEvent.keyDown(ask, { key: "ArrowUp" });
+      const full = getByRole(container, "radio", { name: "Full access", checked: false });
+      expect(document.activeElement).toBe(full);
+      expect(relay.calls.filter((call) => call.method === "PUT")).toEqual([]);
+      fireEvent.keyDown(full, { key: " " });
+      await waitFor(() => expect(getByRole(container, "button", { name: "Access to this Mac, Full access" })).toBeTruthy());
       expect(relay.calls.find((call) => call.method === "PUT" && call.url.includes("device-settings"))?.body).toEqual({ full: true });
+      dispose();
+    });
+
+    it("keeps the previous chat's Full access out of an unsent thread draft", async () => {
+      await seedDurableMode(true);
+      relay.settings = { workspaceFolder: null, full: true, mode: "full" };
+      const { container, dispose } = await renderRemote("Pom", true);
+      getByRole(container, "button", { name: "Access to this Mac, Full access" }).click();
+      expect(getByRole(container, "radio", { name: "Full access", checked: true })).toBeTruthy();
+      getByRole(container, "button", { name: "New thread" }).click();
+      if (!queryByRole(container, "region", { name: "Access to this Mac" })) {
+        getByRole(container, "button", { name: "Access to this Mac" }).click();
+      }
+      expect(getByText(container, "This new thread starts at Ask every time. Send its first message to change its access.")).toBeTruthy();
+      expect(queryByRole(container, "radio")).toBeNull();
+      expect(queryByRole(container, "button", { name: "Access to this Mac, Full access" })).toBeNull();
+      expect(getByRole(container, "switch", { name: "Pom's scheduled jobs get full access" })).toBeTruthy();
+      expect(relay.calls.filter((call) => call.method === "PUT")).toEqual([]);
       dispose();
     });
 
     it("shows the error of the route in the panel", async () => {
       relay.putError = "workspaceFolder must be an absolute path to a directory that exists";
       const { container, dispose } = await renderRemote();
-      queryByRole(container, "button", { name: "Device: Ask" })!.click();
-      const input = queryByRole(container, "textbox", { name: "Workspace folder" }) as HTMLInputElement;
+      queryByRole(container, "button", { name: "Access to this Mac" })!.click();
+      getByRole(container, "radio", { name: "Trust one folder" }).click();
+      const input = getByRole(container, "textbox", { name: "Trusted folder" }) as HTMLInputElement;
       input.value = "/nope";
       input.dispatchEvent(new Event("input", { bubbles: true }));
       queryByRole(container, "button", { name: "Save" })!.click();
       await waitFor(() => expect(queryByRole(container, "alert")?.textContent).toContain("must be an absolute path"));
+      expect(getByRole(container, "radio", { name: "Ask every time", checked: true })).toBeTruthy();
+      dispose();
+    });
+
+    it("shows a rejected folder save even after a refresh started during the write", async () => {
+      const { container, dispose } = await renderRemote();
+      const held = Promise.withResolvers<void>();
+      relay.hold = held.promise;
+      relay.putError = "workspaceFolder must be an absolute path to a directory that exists";
+      getByRole(container, "button", { name: "Access to this Mac" }).click();
+      getByRole(container, "radio", { name: "Trust one folder" }).click();
+      const field = getByRole(container, "textbox", { name: "Trusted folder" });
+      fireEvent.input(field, { target: { value: "/Users/alex/code/missing" } });
+      fireEvent.keyDown(field, { key: "Enter" });
+      expect(relay.calls.some((call) => call.method === "PUT")).toBe(true);
+      window.dispatchEvent(new Event("focus"));
+      await tick();
+      held.resolve();
+      await waitFor(() => expect(getByRole(container, "alert").textContent).toBe(relay.putError));
+      expect(getByRole(container, "radio", { name: "Ask every time", checked: true })).toBeTruthy();
       dispose();
     });
 
@@ -1843,12 +1923,12 @@ describe("ChatView abort handling", () => {
       const view = await renderRemote();
       clickNewChat(view.container);
       await waitFor(() => expect(relay.calls.some((call) => call.url.includes("chat=key%3Afresh-key"))).toBe(true));
-      await waitFor(() => expect(queryByRole(view.container, "button", { name: "Device: Ask" })).not.toBeNull());
-      queryByRole(view.container, "button", { name: "Device: Ask" })!.click();
-      expect((queryByRole(view.container, "switch", { name: "Full access" }) as HTMLInputElement).disabled).toBe(false);
-      queryByRole(view.container, "switch", { name: "Full access" })!.click();
-      await waitFor(() => expect(queryByRole(view.container, "button", { name: "Device: Full" })).not.toBeNull());
-      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      await waitFor(() => expect(queryByRole(view.container, "button", { name: "Access to this Mac" })).not.toBeNull());
+      queryByRole(view.container, "button", { name: "Access to this Mac" })!.click();
+      await waitFor(() => expect(getByRole(view.container, "radio", { name: "Ask every time", checked: true })).toBeTruthy());
+      getByRole(view.container, "radio", { name: "Full access" }).click();
+      await waitFor(() => expect(queryByRole(view.container, "button", { name: "Access to this Mac, Full access" })).not.toBeNull());
+      getByRole(view.container, "button", { name: "Close panel" }).click();
       await tick();
       const input = queryByRole(view.container, "textbox") as HTMLTextAreaElement;
       input.value = "Run ls";
@@ -1857,7 +1937,7 @@ describe("ChatView abort handling", () => {
       await waitFor(() => expect(streamMessageMock).toHaveBeenCalled());
       finish();
       await tick(); await tick();
-      expect(queryByRole(view.container, "button", { name: "Device: Full" })).not.toBeNull();
+      expect(queryByRole(view.container, "button", { name: "Access to this Mac, Full access" })).not.toBeNull();
       const writes = relay.calls.filter((call) => call.method === "PUT" && call.url.includes("device-settings"));
       expect(writes.map((call) => call.url.includes("chat=key%3Afresh-key"))).toEqual([true]);
       view.dispose();
@@ -1877,18 +1957,19 @@ describe("ChatView abort handling", () => {
     it("shows Device: offline when the link is not connected", async () => {
       relay.links = [{ name: "ams", connected: false }];
       const { container, dispose } = await renderRemote();
-      await waitFor(() => expect(queryByRole(container, "button", { name: "Device: offline" })).not.toBeNull());
-      queryByRole(container, "button", { name: "Device: offline" })!.click();
-      expect(queryByText(container, "The remote agent cannot reach this device now.")).not.toBeNull();
+      await waitFor(() => expect(queryByRole(container, "button", { name: "Access to this Mac, needs attention" })).not.toBeNull());
+      queryByRole(container, "button", { name: "Access to this Mac, needs attention" })!.click();
+      expect(getByText(container, "Offline")).toBeTruthy();
+      expect(getByText(container, "Pom (remote) can't reach this Mac now. Your choice applies when it reconnects.")).toBeTruthy();
       dispose();
     });
 
     it("reads and writes the scheduled jobs setting of the agent", async () => {
       relay.fullBackground = true;
       const { container, dispose } = await renderRemote();
-      queryByRole(container, "button", { name: "Device: Ask" })!.click();
-      const name = "Scheduled jobs of this agent get full access on this device";
-      await waitFor(() => expect((queryByRole(container, "switch", { name }) as HTMLInputElement).checked).toBe(true));
+      queryByRole(container, "button", { name: "Access to this Mac" })!.click();
+      const name = "Pom (remote)'s scheduled jobs get full access";
+      await waitFor(() => expect(getByRole(container, "switch", { name, checked: true })).toBeTruthy());
       queryByRole(container, "switch", { name })!.click();
       await waitFor(() => expect(relay.calls.find((call) => call.method === "PUT" && call.url.includes("agent-settings"))?.body).toEqual({ fullBackground: false }));
       expect(relay.calls.some((call) => call.url.includes("agent-settings?agentId=pom%40ams"))).toBe(true);
@@ -3427,6 +3508,7 @@ describe("ChatView abort handling", () => {
         await waitFor(() => expect(queryByText(container, shell ? "Orchard request 1" : "Legacy transcript.")).not.toBeNull());
         if (shell) await waitFor(() => expect(queryByRole(container, "tab", { name: /^Glaze/ })).not.toBeNull());
         expect(!!queryByRole(container, "tab", { name: "Main" })).toBe(shell);
+        expect(!!queryByRole(container, "button", { name: "Access to this Mac" })).toBe(!!gateway && !phone);
         expect(!!queryByRole(container, "button", { name: "Memory" })).toBe(shell && !phone);
         expect(!!queryByRole(container, "button", { name: "Artifacts" })).toBe(shell && !phone);
         expect(queryByRole(container, "button", { name: /^Jobs/ })).toBeNull();
@@ -3451,6 +3533,7 @@ describe("ChatView abort handling", () => {
           const tools = extensions;
           tools.click();
           expect(tools.getAttribute("aria-pressed")).toBe("true");
+          getByRole(container, "tab", { name: /Extensions/ }).click();
           expect(getByRole(container, "tab", { name: /Extensions/, selected: true })).toBeTruthy();
           getByRole(container, "tab", { name: "Artifacts" }).click();
           expect(getByRole(container, "tab", { name: "Artifacts", selected: true })).toBeTruthy();
@@ -3460,12 +3543,15 @@ describe("ChatView abort handling", () => {
           tools.click();
           expect(tools.getAttribute("aria-pressed")).toBe("false");
           expect(queryByRole(container, "button", { name: "Agent settings" })).toBeNull();
-          expect(queryByRole(container, "button", { name: "Device: Ask" })).toBeNull();
+          expect(queryByRole(container, "button", { name: "Access to this Mac" })).toBeNull();
           more.click();
-          const device = await within(getByRole(container, "menu")).findByRole("button", { name: "Device: Ask" });
+          const device = await within(getByRole(container, "menu")).findByRole("menuitemcheckbox", { name: "Access to this Mac" });
           device.click();
-          expect(getByRole(container, "group", { name: "Device access" })).toBeTruthy();
-          fireEvent.keyDown(device, { key: "Escape" });
+          expect(getByRole(container, "radiogroup", { name: "Access to this Mac" })).toBeTruthy();
+          expect(getByRole(container, "tab", { name: "Access to this Mac", selected: true })).toBeTruthy();
+          getByRole(container, "tab", { name: "Memory" }).click();
+          getByRole(container, "tab", { name: "Access to this Mac" }).click();
+          getByRole(container, "button", { name: "Close panel" }).click();
           more.click();
           getByRole(container, "menuitemcheckbox", { name: "Memory" }).click();
           expect(getByRole(container, "region", { name: "Memory" })).toBeTruthy();
