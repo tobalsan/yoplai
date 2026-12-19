@@ -1,3 +1,6 @@
+import { createAgentExtensions } from "./chat/agent-extensions";
+import { ExtensionsPanel } from "./chat/ExtensionsPanel";
+import { useRequester } from "../lib/requester";
 import { Icon } from "./ui/Icon";
 import { createPanelHost, PanelButtons, PanelSurface, type PanelDefinition } from "./ui/PanelHost";
 import { createFileDrop } from "./chat/file-drop";
@@ -365,7 +368,28 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
       data={memory()?.data} fetchedAt={memory()?.fetchedAt} loading={memoryRead.loading} error={memory()?.error}
       retry={() => void refreshMemory()} jump={jumpToMemoryRef} openThread={(id) => void threads.open(id)} dropTopic={dropTopic} />,
   };
-  const panels = createPanelHost(() => shell() ? [memoryPanel] : [], "agent-chat");
+  const extensionsAgent = createMemo(() => {
+    if (agent.state !== "ready" && agent.state !== "refreshing") return;
+    if (agent.latest?.id === params.agentId) return agent.latest;
+  });
+  const extensionsGateway = createMemo(() => extensionsAgent()?.gateway);
+  const extensionsRequester = useRequester(extensionsGateway);
+  const extensions = createAgentExtensions(createMemo(() => extensionsAgent()?.id), extensionsGateway, extensionsRequester);
+  const extensionsPanel: PanelDefinition = {
+    id: "extensions",
+    label: "Extensions",
+    title: () => "Extensions",
+    icon: () => <Icon name="puzzle" aria-hidden="true" />,
+    detail: () => {
+      const count = extensions.onCount();
+      if (extensions.state() === "ready" && count !== undefined) return `${count} on`;
+    },
+    attention: extensions.attention,
+    onOpen: () => void extensions.refresh(),
+    content: () => <ExtensionsPanel agentName={agent.latest?.name ?? "the agent"} extensions={extensions}
+      hasPanel={(id) => panels.panels().some((panel) => panel.id === id)} openPanel={panels.open} />,
+  };
+  const panels = createPanelHost(() => shell() ? [extensionsPanel, memoryPanel] : [extensionsPanel], "agent-chat");
   useBeforeLeave((event) => {
     if (event.defaultPrevented) return;
     if (settingsOpen() && settingsSaving()) { event.preventDefault(); return; }
@@ -1478,6 +1502,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
       <ChatSettingsMenu
         agentId={params.agentId}
         settingsAgentId={params.agentId}
+        showSchedules={extensionsRequester().isExtensionEnabled("scheduler") && !panels.panels().some((panel) => panel.id === "jobs")}
         sessionId={session.appSessionId()}
         projectId={projectId()}
         projectName={project()?.name}

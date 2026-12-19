@@ -58,10 +58,12 @@ export function detailsPath(agentId: string, extensionId: string): string {
 // (built-in + runtime scanned), including enabled state and config metadata.
 export async function fetchAgentExtensions(
   agentId: string,
-  gateway?: GatewayName
+  gateway?: GatewayName,
+  signal?: AbortSignal,
 ): Promise<ExtensionCatalogEntry[]> {
   const res = await fetch(
-    gatewayApiPath(gateway, `${API_BASE}/agents/${encodeURIComponent(agentId)}/extensions`)
+    gatewayApiPath(gateway, `${API_BASE}/agents/${encodeURIComponent(agentId)}/extensions`),
+    signal && { signal }
   );
   if (!res.ok) throw new Error("Failed to fetch extension catalog");
   const data = (await res.json()) as { extensions: ExtensionCatalogEntry[] };
@@ -96,7 +98,8 @@ export async function patchAgentExtension(
   agentId: string,
   extensionId: string,
   patch: ExtensionConfigPatch,
-  gateway?: GatewayName
+  gateway?: GatewayName,
+  signal?: AbortSignal,
 ): Promise<ExtensionCatalogEntry[]> {
   const res = await fetch(
     gatewayApiPath(gateway, `${API_BASE}/agents/${encodeURIComponent(agentId)}/extensions/${encodeURIComponent(
@@ -104,6 +107,7 @@ export async function patchAgentExtension(
     )}`),
     {
       method: "PATCH",
+      ...(signal && { signal }),
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(patch),
     }

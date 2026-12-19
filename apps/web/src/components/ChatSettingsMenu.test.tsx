@@ -73,7 +73,7 @@ it("keeps the originating chat in router state when opening agent settings", asy
     <Route path="/agents/:agentId/edit" component={SettingsDestination} />
   </Router>, container);
   getByRole(container, "button", { name: "More" }).click();
-  getByRole(container, "menuitem", { name: "Extensions and schedules" }).click();
+  getByRole(container, "menuitem", { name: "Edit agent" }).click();
   await vi.waitFor(() => expect(getByRole(container, "link", { name: "Back" }).getAttribute("href")).toBe("/chat/assistant?session=saved-session"));
 });
 
@@ -92,13 +92,13 @@ it("opens the menu without hiding the chat while its default preference is pendi
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(queryByText(container, "App boot splash")).toBeNull();
   expect(getByRole(container, "main")).toBe(transcript);
-  expect(getByRole(container, "menuitem", { name: "Extensions and schedules" })).toBeTruthy();
+  expect(getByRole(container, "menuitem", { name: "Edit agent" })).toBeTruthy();
 });
 
 it.each([
-  { mainAgentId: "other", accessible: true, expected: ["Set as default agent", "Share link", "Extensions and schedules"] },
-  { mainAgentId: "assistant", accessible: true, expected: ["Share link", "Extensions and schedules"] },
-  { mainAgentId: "assistant", accessible: false, expected: ["Set as default agent", "Share link", "Extensions and schedules"] },
+  { mainAgentId: "other", accessible: true, expected: ["Set as default agent", "Share link", "Edit agent"] },
+  { mainAgentId: "assistant", accessible: true, expected: ["Share link", "Edit agent"] },
+  { mainAgentId: "assistant", accessible: false, expected: ["Set as default agent", "Share link", "Edit agent"] },
 ])("orders actions and hides only a known accessible default ($mainAgentId, $accessible)", async ({ mainAgentId, accessible, expected }) => {
   setCapabilitiesForTests({ multiUser: true });
   vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request) => new Response(JSON.stringify(
@@ -125,7 +125,7 @@ it.each(["pending", "failed", "project"])("keeps the default action available un
   if (state !== "project") await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
   getByRole(container, "button", { name: "More" }).click();
   expect(getAllByRole(container, "menuitem").map((item) => item.textContent)).toEqual(
-    state === "project" ? ["Extensions and schedules"] : ["Set as default agent", "Extensions and schedules"]
+    state === "project" ? ["Edit agent"] : ["Set as default agent", "Edit agent"]
   );
 });
 
@@ -142,7 +142,7 @@ it("keeps Arrow, Home, End, Escape and Tab navigation working in the regrouped m
   const cog = getByRole(container, "button", { name: "More" });
   fireEvent.keyDown(cog, { key: "ArrowDown" });
   await vi.waitFor(() => expect((getByRole(container, "menuitem", { name: "Share link" }) as HTMLButtonElement).disabled).toBe(false));
-  const settings = getByRole(container, "menuitem", { name: "Extensions and schedules" });
+  const settings = getByRole(container, "menuitem", { name: "Edit agent" });
   const defaultAgent = getByRole(container, "menuitem", { name: "Set as default agent" });
   const share = getByRole(container, "menuitem", { name: "Share link" });
   const sound = getByRole(container, "menuitemcheckbox", { name: "Reply sound" });

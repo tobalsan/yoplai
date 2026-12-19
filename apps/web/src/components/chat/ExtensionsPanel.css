@@ -1,0 +1,177 @@
+.extensions-panel {
+  margin-bottom: 28px;
+  color: var(--ink);
+  font: 400 13px/18px var(--font);
+}
+
+.extensions-panel h3 {
+  margin: 0 0 8px;
+  color: var(--ink-muted);
+  font: 600 13px/18px var(--font);
+}
+
+.extensions-panel p {
+  margin: 0 0 8px;
+  color: var(--ink-muted);
+}
+
+.extensions-notices {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 24px;
+}
+
+.extensions-notice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--r-lg);
+  background: var(--warning-wash);
+}
+
+.extensions-notice strong {
+  font-weight: 600;
+}
+
+.extensions-logo {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  flex: none;
+  border-radius: var(--r-md);
+  color: var(--ink-muted);
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.extensions-logo:has(img) {
+  background: var(--extension-logo-tile);
+}
+
+.extensions-logo > img,
+.extensions-logo svg {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+}
+
+.extensions-logo > .edit-agent-ext-icon {
+  display: grid;
+  place-items: center;
+}
+
+.extensions-notice .extensions-logo {
+  width: 28px;
+  height: 28px;
+  box-shadow: none;
+}
+
+.extensions-notice .extensions-logo > img,
+.extensions-notice .extensions-logo svg {
+  width: 16px;
+  height: 16px;
+}
+
+.extensions-connect {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  margin-inline-start: auto;
+  padding: 0 10px;
+  border-radius: var(--r-md);
+  background: var(--ink);
+  color: var(--surface);
+  text-decoration: none;
+  font: 500 12px/16px var(--font);
+}
+
+.extensions-connect:hover {
+  background: var(--ink-muted);
+  color: var(--surface);
+}
+
+.extensions-rows {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.extensions-row {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  margin: 0 -8px;
+  padding: 10px 8px;
+  border-radius: var(--r-md);
+}
+
+.extensions-row + .extensions-row {
+  box-shadow: 0 -1px 0 var(--line);
+}
+
+.extensions-row:hover {
+  background: var(--hover);
+}
+
+.extensions-row:hover,
+.extensions-row:hover + .extensions-row {
+  box-shadow: none;
+}
+
+.extensions-name,
+.extensions-status {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.extensions-name {
+  font: 500 14px/20px var(--font);
+}
+
+.extensions-status {
+  color: var(--ink-muted);
+}
+
+.extensions-actions,
+.extensions-switch {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.extensions-panel .extensions-icon-button {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  display: grid;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  place-items: center;
+  border-radius: var(--r-md);
+  color: var(--ink-muted);
+}
+
+.extensions-panel .extensions-icon-button:hover {
+  background: var(--hover);
+}
+
+.extensions-icon-button svg {
+  width: 16px;
+  height: 16px;
+}
+
+.extensions-panel :is(.extensions-icon-button, .extensions-connect, .extensions-switch):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.extensions-error {
+  grid-column: 2 / -1;
+  color: var(--danger);
+  margin-top: 4px;
+}
