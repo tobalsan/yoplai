@@ -157,6 +157,7 @@ const icons = {
   "chevron-down": ChevronDown,
   "chevron-left": ChevronLeft,
   "chevron-right": ChevronRight,
+  "circle-alert": CircleExclamationPoint,
   "circle-check": CircleCheck,
   "circle-exclamation-point": CircleExclamationPoint,
   "circle-question-mark": CircleQuestionMark,

@@ -1,0 +1,123 @@
+.jobs-panel {
+  color: var(--ink-muted);
+  font-size: 13px;
+  line-height: 18px;
+}
+.jobs-panel h3 {
+  margin: 0 0 8px;
+  font: inherit;
+  font-weight: 600;
+}
+.jobs-panel-job {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.jobs-panel h3 + .jobs-panel-job {
+  padding-top: 4px;
+}
+.jobs-panel-job strong {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.jobs-panel-when {
+  margin-top: 2px;
+}
+.jobs-panel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.jobs-panel-heading strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jobs-panel-paused :is(strong, .jobs-panel-when) {
+  color: var(--ink-faint);
+}
+.jobs-panel-credentials {
+  color: var(--warning);
+}
+.jobs-panel-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+.jobs-panel-actions > span {
+  display: inline-flex;
+}
+.jobs-panel-more.chat-toolbar-button {
+  width: 30px;
+  height: 30px;
+}
+.jobs-panel-attribution {
+  margin-top: 2px;
+  color: var(--ink-faint);
+  font-size: 12px;
+}
+.jobs-panel-runs {
+  margin-top: 8px;
+}
+.jobs-panel-run {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 0;
+  color: var(--ink);
+  text-decoration: none;
+}
+.jobs-panel-run + .jobs-panel-run {
+  border-top: 1px solid var(--line);
+}
+.jobs-panel-run:hover time {
+  text-decoration: underline;
+}
+.jobs-panel-run time, .jobs-panel-duration, .jobs-panel-no-runs {
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+.jobs-panel-duration {
+  white-space: nowrap;
+}
+.jobs-panel-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.jobs-panel-outcome {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jobs-panel-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink-muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+}
+.jobs-panel-status[data-status="ok"] { color: var(--success); }
+.jobs-panel-status[data-status="error"] { color: var(--danger); }
+.jobs-panel-status[data-status="interrupted"] { color: var(--warning); }
+.jobs-panel-status svg { width: 13px; height: 13px; }
+.jobs-panel-status i {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--r-full);
+  background: var(--warning);
+}
+@media (max-width: 768px) {
+  .jobs-panel-result {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

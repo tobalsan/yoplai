@@ -36,10 +36,8 @@ export function ConfirmDialog(props: ConfirmDialogProps) {
 
   const handleKeyDown = (event: KeyboardEvent) => {
     if (event.key === "Escape") {
-      if (dismissible()) {
-        event.preventDefault();
-        props.onCancel();
-      }
+      event.preventDefault();
+      if (dismissible()) props.onCancel();
       return;
     }
 
@@ -71,9 +69,9 @@ export function ConfirmDialog(props: ConfirmDialogProps) {
 
   createEffect(() => {
     previousActiveElement = document.activeElement;
-    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("keydown", handleKeyDown, true);
     onCleanup(() => {
-      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("keydown", handleKeyDown, true);
       if (previousActiveElement instanceof HTMLElement) {
         previousActiveElement.focus();
       }
@@ -143,35 +141,35 @@ export function ConfirmDialog(props: ConfirmDialogProps) {
           align-items: center;
           justify-content: center;
           padding: 24px;
-          background: rgba(0, 0, 0, 0.45);
+          background: var(--scrim);
         }
 
         .ui-confirm-dialog {
           width: min(420px, 100%);
-          border: 1px solid var(--border-default);
+          border: 1px solid var(--line-control);
           border-radius: 10px;
-          background: var(--bg-surface);
-          color: var(--text-primary);
+          background: var(--surface);
+          color: var(--ink);
           padding: 18px 20px;
-          box-shadow: 0 24px 70px rgba(0, 0, 0, 0.38);
+          box-shadow: var(--elev-2);
         }
 
         .ui-confirm-dialog h3 {
           margin: 0 0 8px;
           font-size: 15px;
           font-weight: 650;
-          color: var(--text-primary);
+          color: var(--ink);
         }
 
         .ui-confirm-dialog p {
           margin: 0 0 16px;
           font-size: 13px;
           line-height: 1.55;
-          color: var(--text-secondary);
+          color: var(--ink-muted);
         }
 
         .ui-confirm-error {
-          color: var(--tone-error, #dc2626) !important;
+          color: var(--danger) !important;
         }
 
         .ui-confirm-actions {

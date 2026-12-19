@@ -6,6 +6,7 @@
 .action-menu button:hover, .action-menu button:focus-visible { background: var(--hover); outline: none; }
 .action-menu button .lucide { width: 14px; height: 12px; color: var(--ink-faint); }
 .action-menu button.action-menu-danger-item, .action-menu button.action-menu-danger-item .lucide { color: var(--danger); }
+.action-menu button[aria-disabled="true"] { opacity: .55; cursor: default; }
 .action-menu .action-menu-check { margin-left: auto; color: var(--ink-muted); }
 .action-menu button span { flex: 1; }
 
