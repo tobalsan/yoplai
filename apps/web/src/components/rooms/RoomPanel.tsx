@@ -404,7 +404,7 @@ export function RoomPanel(props: {
               <RoomPersonAvatar name={person.name} image={person.image} size={32} />
               <span class="room-panel-copy"><span class="room-panel-nm">{person.name}<Show when={person.id === props.viewerId}><span class="room-panel-you"> (you)</span></Show></span></span>
               <Show when={owner() && person.id !== props.detail.ownerUserId} fallback={<span class="room-panel-meta">{accessLabel(person.id)}</span>}>
-                <Menu label={"Access for " + person.name} class="room-panel-access" selection separateDanger fitViewport disabled={busy()} items={[
+                <Menu label={"Access for " + person.name} class="room-panel-access" selection separateDanger fitViewport placement="overlap" disabled={busy()} items={[
                   { label: "Can edit", checked: accessLabel(person.id) === "Can edit", onSelect: () => void setAccess(person.id, "write") },
                   { label: "Can chat", checked: accessLabel(person.id) === "Can chat", onSelect: () => void setAccess(person.id, "read") },
                   { label: "Remove", danger: true, onSelect: () => void setAccess(person.id, "remove") },

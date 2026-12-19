@@ -1,6 +1,7 @@
-.room-panel-h { gap: 10px; }
+.room-panel-h { position: relative; gap: 10px; }
 .room-panel-h .room-panel-sub { font: 400 13px/18px var(--font); color: var(--ink-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.room-panel-h .action-menu-wrap { margin-left: auto; }
+.room-panel-h .action-menu-wrap { position: static; margin-left: auto; }
+.room-panel-h .action-menu { top: 88px; right: 52px; width: min(232px, calc(100% - 60px)); }
 .room-panel-h .chat-toolbar-button { color: var(--ink-faint); }
 .room-panel-body { scrollbar-width: thin; }
 .room-docs-content:not([hidden]) { display: contents; }
@@ -32,6 +33,7 @@
 .room-panel-link.ui-button { padding: 0 8px; font: 500 13px/18px var(--font); }
 .room-panel-link .lucide { width: 15px; height: 15px; }
 .room-panel-access { gap: 4px; padding-right: 6px; }
+.room-panel-access + .action-menu { min-width: 180px; }
 :is(.room-panel-working, .room-panel-access) .lucide { width: 14px; height: 14px; color: var(--ink-faint); }
 .room-panel-working { flex: none; padding-right: 4px; }
 .room-panel-working:active { background: var(--selected); }
