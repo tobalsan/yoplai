@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from "vitest";
-import { getByRole, queryByRole } from "@testing-library/dom";
+import { fireEvent, getByRole, queryByRole, waitFor } from "@testing-library/dom";
 import { render } from "solid-js/web";
 import type { FileBlock } from "@mage/shared";
 import { ChatReadOnlyContext } from "./ChatBlocks";
@@ -41,4 +41,17 @@ it("loads a room thumbnail at the URL supplied by its caller", () => {
     images={[{ fileId: "actual-file", filename: "tile.png", mimeType: "image/png" }]}
     resolveUrl={(image) => "/api/rooms/orchard/files/" + image.fileId} onError={() => {}} />, root);
   expect(getByRole(root, "img", { name: "tile.png" }).getAttribute("src")).toBe("/api/rooms/orchard/files/actual-file");
+});
+
+it("opens the selected preview in the message gallery", async () => {
+  const root = mount([file("north.png", "inbound"), file("south.png", "inbound")]);
+  document.body.append(root);
+  try {
+    fireEvent.click(getByRole(root, "button", { name: "Open south.png" }));
+    const dialog = await waitFor(() => getByRole(document.body, "dialog", { name: "south.png" }));
+    fireEvent.click(getByRole(dialog, "button", { name: "Previous" }));
+    expect(getByRole(document.body, "dialog", { name: "north.png" })).toBeTruthy();
+  } finally {
+    root.remove();
+  }
 });

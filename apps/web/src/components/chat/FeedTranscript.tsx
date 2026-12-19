@@ -1,3 +1,4 @@
+import { channelSurface, SurfaceLogo } from "./SurfaceLogo";
 import { Icon, type IconName } from "../ui/Icon";
 import { UserImageThumbnails, createUserImages, type UserAttachmentUrl } from "./UserImageThumbnails";
 import { createEffect, createMemo, createSignal, For, Index, onCleanup, Show, type Accessor, type JSX } from "solid-js";
@@ -369,12 +370,13 @@ function FeedAnswerParts(props: TranscriptProps & {
 
 const timeFormatter = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 const fullFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: "full", timeStyle: "short" });
+const weekdayFormatter = new Intl.DateTimeFormat(undefined, { weekday: "long" });
 const dayFormatter = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "short", day: "numeric" });
 const yearDayFormatter = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "short", day: "numeric", year: "numeric" });
 
 /** Rows show the time only; the day lives in the separator above them. */
-function FeedTime(props: { timestamp: number }) {
-  return <time datetime={new Date(props.timestamp).toISOString()} title={fullFormatter.format(props.timestamp)}>
+function FeedTime(props: { timestamp: number; sender?: string }) {
+  return <time datetime={new Date(props.timestamp).toISOString()} title={[props.sender, fullFormatter.format(props.timestamp)].filter(Boolean).join(" · ")}>
     {timeFormatter.format(props.timestamp)}
   </time>;
 }
@@ -385,7 +387,7 @@ const submissionLabels = {
   interrupt: { icon: "hand", live: "Interrupting", history: "Interrupted" },
 } as const;
 
-function SubmissionLabel(props: { mode?: InTurnMode; live: boolean; agentName?: string }) {
+function SubmissionLabel(props: { mode?: InTurnMode; live: boolean; agentName?: string; standalone?: boolean }) {
   const agent = () => props.agentName || "the agent";
   const subject = () => props.agentName || "The agent";
   const tooltip = (mode: InTurnMode) => {
@@ -397,7 +399,7 @@ function SubmissionLabel(props: { mode?: InTurnMode; live: boolean; agentName?: 
   };
 
   return <Show when={props.mode}>{(mode) => <>
-    {" · "}<span class="feed-submission-mode" classList={{ "is-live": props.live }} title={tooltip(mode())}>
+    {!props.standalone && " · "}<span class="feed-submission-mode" classList={{ "is-live": props.live }} title={tooltip(mode())}>
       <Icon name={submissionLabels[mode()].icon} aria-hidden="true" />
       {props.live ? submissionLabels[mode()].live
         : mode() === "interrupt" ? `Interrupted ${agent()}` : submissionLabels[mode()].history}
@@ -432,13 +434,18 @@ function createToday() {
   return today;
 }
 
-export function formatFeedDay(timestamp: number, now = Date.now()) {
+export function formatFeedDay(timestamp: number, now = Date.now(), options?: { recentWeekdays?: boolean }) {
   const day = startOfDay(timestamp);
   const today = startOfDay(now);
   if (day === today) return "Today";
   const yesterday = new Date(today);
   yesterday.setDate(yesterday.getDate() - 1);
   if (day === yesterday.getTime()) return "Yesterday";
+  if (options?.recentWeekdays && day < yesterday.getTime()) {
+    const earliest = new Date(today);
+    earliest.setDate(earliest.getDate() - 6);
+    if (day >= earliest.getTime()) return weekdayFormatter.format(day);
+  }
   const sameYear = new Date(day).getFullYear() === new Date(today).getFullYear();
   return (sameYear ? dayFormatter : yearDayFormatter).format(day);
 }
@@ -643,6 +650,7 @@ export function FeedTranscript(props: TranscriptProps & {
   const lastUserId = createMemo(() => props.feed.items().findLast((item) => item.role === "user")?.id);
   const livePlan = createMemo(() => live()?.plan);
   const today = createToday();
+  const direct = () => !props.userAvatar && !props.showAssistantSender;
   type Turn = { key: string; plan?: TurnPlan; previousSegment?: string };
   type Transcript = { rows: Map<string, FeedItem | undefined>; days: Map<string, string>; active?: Turn; interrupted?: Turn };
   const transcript = createMemo((prior: Transcript | undefined): Transcript => {
@@ -679,7 +687,7 @@ export function FeedTranscript(props: TranscriptProps & {
     let previous: number | undefined;
     const label = (key: string, timestamp: number) => {
       const day = startOfDay(timestamp);
-      if (day !== previous) days.set(key, formatFeedDay(timestamp, now));
+      if (day !== previous) days.set(key, formatFeedDay(timestamp, now, { recentWeekdays: direct() }));
       previous = day;
     };
     for (const [key, item] of rows) label(key, item?.timestamp ?? Math.max(now, previous ?? 0));
@@ -833,8 +841,12 @@ export function FeedTranscript(props: TranscriptProps & {
       };
       // Only the final reply can be silent; narration before it never is.
       const quiet = (bubble: { footer: boolean }) => silent() && bubble.footer;
-      const AnswerMessage = (bubble: { text?: string; timestamp?: number; footer: boolean; streaming?: boolean }) =>
-        <div class="message assistant no-anim" classList={{ "full-message": props.mode === "full", streaming: bubble.streaming }}>
+      const AnswerMessage = (bubble: { text?: string; timestamp?: number; footer: boolean; streaming?: boolean }) => {
+        const replyTime = () => bubble.timestamp ?? (direct() && bubble.footer ? timedAssistant()?.timestamp : undefined);
+        const Time = () => <Show when={!quiet(bubble) && !assistantSender() && replyTime() !== undefined}>
+          <FeedTime timestamp={replyTime()!} sender={direct() ? assistant()?.sender || props.agentName : undefined} />
+        </Show>;
+        return <div class="message assistant no-anim" classList={{ "full-message": props.mode === "full", streaming: bubble.streaming }}>
           <Show when={quiet(bubble)} fallback={
             <Show when={bubble.text}>{(content) =>
               <AssistantText class="content markdown-content" text={content()} options={{ copyCode: true }} />
@@ -843,19 +855,20 @@ export function FeedTranscript(props: TranscriptProps & {
             <div class="feed-silent-reply" title="The agent decided this message needed no answer.">
               {assistantSender() || props.agentName || "The agent"} chose not to reply anything.
               <Show when={!assistantSender() && bubble.timestamp !== undefined}>
-                {" "}<FeedTime timestamp={bubble.timestamp!} />
+                {" "}<FeedTime timestamp={bubble.timestamp!} sender={direct() ? assistant()?.sender || props.agentName : undefined} />
               </Show>
             </div>
           </Show>
           <Show when={bubble.footer && plan()}>{(current) => <TurnChecklist plan={current()} settled={settled()} />}</Show>
-          <Show when={(!quiet(bubble) && bubble.timestamp !== undefined && !assistantSender())
+          <Show when={(!quiet(bubble) && replyTime() !== undefined && !assistantSender())
             || (bubble.footer && timedAssistant() && (!quiet(bubble) || assistant()?.deliveries?.length))}>
-            <div class="message-time">
-              <Show when={!quiet(bubble) && !assistantSender() && bubble.timestamp !== undefined}><FeedTime timestamp={bubble.timestamp!} /></Show>
+            <div class="message-time" classList={{ "feed-reply-foot": direct() && bubble.footer, "feed-narration-time": direct() && !bubble.footer }}>
+              <Show when={!direct()}><Time /></Show>
               <Show when={bubble.footer && timedAssistant()}>{(message) => <>
                 <Show when={message().stopped}>{" "}<span>Stopped</span></Show>
                 <For each={message().deliveries}>{(delivery) => <span>{delivery.surface} · {delivery.state}</span>}</For>
-                <Show when={!quiet(bubble) && message().text}>
+                <Show when={direct()}><Time /></Show>
+                <Show when={!quiet(bubble) && message().text && (!direct() || settled())}>
                   <span class="feed-reply-actions">
                     <CopyButton label="Copy reply" copy={() => writeReplyClipboard(formatReplyClipboard([message().text]))} />
                     {props.assistantReplyAction?.(message())}
@@ -864,41 +877,60 @@ export function FeedTranscript(props: TranscriptProps & {
                   </span>
                 </Show>
               </>}</Show>
+              <Show when={direct() && (!bubble.footer || !timedAssistant())}><Time /></Show>
             </div>
           </Show>
         </div>;
+      };
       return <div ref={observe} class="feed-row" data-feed-message={item()?.id} onClick={(event) => toggleActions(key, event)}
-        classList={{ "feed-flash": !!item() && props.flashing === item()?.id, "feed-row-actions-open": actionsOpen() === key }}>
+        classList={{ "direct-feed-row": direct(), "feed-user-row": direct() && !!user(), "feed-flash": !!item() && props.flashing === item()?.id, "feed-row-actions-open": actionsOpen() === key }}>
         <Show when={transcript().days.get(key)}>{(day) => <div class="feed-day" role="separator" aria-label={day()}>{day()}</div>}</Show>
         <Show when={user()}>
-          {(message) => { const images = createUserImages(() => message().attachments, () => message().text); const text = images.text; return <>
-            <Show when={!props.userContent}><UserImageThumbnails images={images.thumbs()} onError={images.fail} resolveUrl={props.resolveUserAttachmentUrl} /></Show>
-            <div class="message user no-anim" classList={{ "image-only": !props.userContent && images.thumbs().length > 0 && !text() }}>
-              <Show when={props.userContent || text()}>
-                {props.userContent ? <div class="content">{props.userContent(message, { ...images, resolveUrl: props.resolveUserAttachmentUrl })}</div> : <UserText text={text()} />}
-              </Show>
-              <div class="message-time">
-                <Show when={props.userAvatar} fallback={<>
-                  {message().sender}{message().surface && message().surface !== "web" ? ` · ${message().surface}` : ""} · <FeedTime timestamp={message().timestamp} />
-                  <SubmissionLabel mode={message().inTurn} agentName={props.agentName}
+          {(message) => {
+            const images = createUserImages(() => message().attachments, () => message().text);
+            return <>
+              <Show when={direct() && channelSurface(message().surface)}>{(source) => <div class="feed-user-source">
+                <SurfaceLogo surface={message().surface} /><span>via {source().name} · DM</span>
+              </div>}</Show>
+              <Show when={!props.userContent}><UserImageThumbnails images={images.thumbs()} onError={images.fail} resolveUrl={props.resolveUserAttachmentUrl} /></Show>
+              <div class="message user no-anim" classList={{ "image-only": !props.userContent && images.thumbs().length > 0 && !images.text() }}>
+                <Show when={props.userContent || images.text()}>
+                  {props.userContent ? <div class="content">{props.userContent(message, { ...images, resolveUrl: props.resolveUserAttachmentUrl })}</div> : <UserText text={images.text()} />}
+                </Show>
+                <Show when={!direct()}>
+                  <div class="message-time">
+                    <Show when={props.userAvatar} fallback={<>
+                      {message().sender}{message().surface && message().surface !== "web" ? ` · ${message().surface}` : ""} · <FeedTime timestamp={message().timestamp} />
+                      <SubmissionLabel mode={message().inTurn} agentName={props.agentName}
+                        live={message().inTurn === "steer" && running() && message().id === lastUserId()} />
+                    </>}>{(avatar) => <>
+                      {avatar()(message())}
+                      <strong class="feed-sender">{message().sender}</strong>
+                      <Show when={props.isViewer?.(message())}><span class="feed-sender-tag">(you)</span></Show>
+                      <Show when={message().surface && message().surface !== "web"}><span class="feed-sender-tag">{message().surface}</span></Show>
+                      <FeedTime timestamp={message().timestamp} />
+                    </>}</Show>
+                  </div>
+                </Show>
+              </div>
+              <Show when={direct() && message().inTurn}>
+                <div class="feed-user-submission">
+                  <SubmissionLabel mode={message().inTurn} agentName={props.agentName} standalone
                     live={message().inTurn === "steer" && running() && message().id === lastUserId()} />
-                </>}>{(avatar) => <>
-                  {avatar()(message())}
-                  <strong class="feed-sender">{message().sender}</strong>
-                  <Show when={props.isViewer?.(message())}><span class="feed-sender-tag">(you)</span></Show>
-                  <Show when={message().surface && message().surface !== "web"}><span class="feed-sender-tag">{message().surface}</span></Show>
-                  <FeedTime timestamp={message().timestamp} />
-                </>}</Show>
-              </div>
-            </div>
-            <Show when={props.showUserActions}>
-              <div class="feed-user-actions">
-                <CopyButton label="Copy message" copy={() => writeReplyClipboard(formatReplyClipboard([message().text]))} />
-                <StartThreadButton id={message().id} />
-              </div>
-            </Show>
-            {props.threadLink?.(message().id)}
-          </>; }}
+                </div>
+              </Show>
+              <Show when={direct() || props.showUserActions}>
+                <div class="feed-user-actions">
+                  <Show when={direct()}><FeedTime timestamp={message().timestamp} sender={message().sender} /></Show>
+                  <Show when={props.showUserActions}>
+                    <CopyButton label="Copy message" copy={() => writeReplyClipboard(formatReplyClipboard([message().text]))} />
+                    <StartThreadButton id={message().id} />
+                  </Show>
+                </div>
+              </Show>
+              {props.threadLink?.(message().id)}
+            </>;
+          }}
         </Show>
         <Show when={key.startsWith("answer:")}>
           <Show when={assistantSender()}>{(name) =>
@@ -939,13 +971,22 @@ export function FeedTranscript(props: TranscriptProps & {
     <Show when={!props.feed.detached()}>
       <For each={props.feed.pendingSends()}>{(send, index) => <>
         <Show when={transcript().days.get(`pending:${index()}`)}>{(day) => <div class="feed-day" role="separator" aria-label={day()}>{day()}</div>}</Show>
-        <div class="message user no-anim">
-          <UserText text={send.text} />
-          <div class="message-time">
-            <FeedTime timestamp={send.timestamp} />
-            <Show when={!props.userAvatar}><SubmissionLabel mode={send.inTurn} agentName={props.agentName} live /></Show>
+        <Show when={direct()} fallback={
+          <div class="message user no-anim">
+            <UserText text={send.text} />
+            <div class="message-time">
+              <FeedTime timestamp={send.timestamp} />
+              <Show when={!props.userAvatar}><SubmissionLabel mode={send.inTurn} agentName={props.agentName} live /></Show>
+            </div>
           </div>
-        </div>
+        }>
+          <div class="feed-row direct-feed-row feed-user-row">
+            <div class="message user no-anim"><UserText text={send.text} /></div>
+            <Show when={send.inTurn}><div class="feed-user-submission">
+              <SubmissionLabel mode={send.inTurn} agentName={props.agentName} live standalone />
+            </div></Show>
+          </div>
+        </Show>
       </>}</For>
       <Show when={showWorking()}><WorkingIndicator /></Show>
     </Show>

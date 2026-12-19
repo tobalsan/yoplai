@@ -51,8 +51,8 @@
   z-index: 3;
   padding: 4px 8px;
   border-radius: 6px;
-  background: var(--text-primary);
-  color: var(--bg-surface);
+  background: var(--ink);
+  color: var(--surface);
   font-size: 12px;
   font-weight: 500;
   line-height: normal;
@@ -87,5 +87,117 @@
     height: 44px;
     min-width: 44px;
     min-height: 44px;
+  }
+}
+
+.direct-feed-row > .feed-day,
+.chat-view:not(.room-view) .feed-messages > .feed-day {
+  padding: 0;
+  margin: 8px 0 20px;
+}
+
+.direct-feed-row.feed-user-row {
+  gap: 0;
+  margin-bottom: 24px;
+}
+
+.direct-feed-row:not(.feed-user-row, :has(.feed-reply-foot)) {
+  margin-bottom: 22px;
+}
+
+.feed-user-source,
+.feed-user-submission,
+.direct-feed-row .feed-user-actions,
+.direct-feed-row .feed-reply-foot,
+.direct-feed-row .feed-narration-time {
+  color: var(--ink-faint);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.feed-user-source {
+  display: flex;
+  align-items: center;
+  align-self: flex-end;
+  gap: 5px;
+  margin: 0 4px 6px 0;
+}
+
+.feed-user-submission {
+  align-self: flex-end;
+  margin-top: 4px;
+}
+
+.direct-feed-row .feed-user-actions {
+  display: flex;
+  gap: 2px;
+  margin-top: 4px;
+  pointer-events: none;
+}
+
+.direct-feed-row:is(:hover, :focus-within, .feed-row-actions-open) .feed-user-actions {
+  pointer-events: auto;
+}
+
+.direct-feed-row .feed-reply-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 6px 0 28px;
+}
+
+.direct-feed-row .feed-narration-time {
+  margin-top: 6px;
+}
+
+.direct-feed-row .feed-silent-reply time {
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.direct-feed-row .feed-reply-actions {
+  display: inline-flex;
+  opacity: 1;
+}
+
+.direct-feed-row :is(.feed-user-actions, .feed-reply-actions) .copy-button {
+  width: 26px;
+  height: 26px;
+  min-width: 26px;
+  min-height: 26px;
+  margin: 0;
+  padding: 0;
+  border-radius: var(--r-sm);
+  color: var(--ink-faint);
+}
+
+.direct-feed-row :is(.feed-user-actions, .feed-reply-actions) .copy-button:is(:hover, :focus-visible) {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.direct-feed-row :is(.feed-user-actions, .feed-reply-actions) .copy-button > .lucide {
+  width: 15px;
+  height: 15px;
+}
+
+.direct-feed-row .feed-user-actions .icon-tip[data-tip]::after {
+  inset-inline: auto 0;
+}
+
+@media (hover: none) {
+  .direct-feed-row:not(.feed-row-actions-open, :focus-within) .feed-user-actions {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .direct-feed-row :is(.feed-user-actions, .feed-reply-actions) .copy-button {
+    width: 44px;
+    height: 44px;
+    background-clip: content-box;
+    padding: 9px;
   }
 }
