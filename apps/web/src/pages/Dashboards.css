@@ -67,7 +67,7 @@
   white-space: nowrap;
 }
 .dashboard-view-action:hover { background: var(--bg-raised); }
-.dashboard-view-header a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dashboard-view-header a:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .dashboard-view > .frame-view { flex: 1; min-height: 520px; height: auto; border-radius: 12px; }
 
 @media (max-width: 768px) {
@@ -125,7 +125,7 @@
 .dashboard-page-title strong { font-weight: 600; }
 a.dashboard-page-title { color: var(--text-secondary); text-decoration: none; }
 a.dashboard-page-title:hover strong { color: var(--text-primary); }
-a.dashboard-page-title:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+a.dashboard-page-title:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 .dashboard-page-meta {
   display: block;
@@ -160,9 +160,9 @@ a.dashboard-page-title:focus-visible { outline: 2px solid var(--accent); outline
 
 .dashboard-page-badge i { font-size: 10px; }
 .dashboard-page-badge-shared {
-  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  color: color-mix(in srgb, var(--accent) 75%, var(--text-primary));
+  border-color: color-mix(in srgb, var(--primary) 35%, transparent);
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  color: color-mix(in srgb, var(--primary) 75%, var(--text-primary));
 }
 
 .dashboard-page-actions { display: flex; justify-content: end; gap: 2px; }
@@ -187,7 +187,7 @@ a.dashboard-page-title:focus-visible { outline: 2px solid var(--accent); outline
 
 .dashboard-page-action i { font-size: 12px; }
 .dashboard-page-action:hover { background: var(--bg-raised); color: var(--text-primary); }
-.dashboard-page-action:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.dashboard-page-action:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 
 @media (max-width: 768px) {
   .dashboards-page { padding: 24px 18px 120px; font-size: 16px; }
@@ -239,7 +239,7 @@ a.dashboard-page-title:focus-visible { outline: 2px solid var(--accent); outline
 .dashboard-row-menu button:disabled { opacity: .5; cursor: default; }
 .dashboard-row-menu button:not(:disabled):hover,
 .dashboard-row-menu button:focus-visible { background: var(--bg-raised); }
-.dashboard-row-menu button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.dashboard-row-menu button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .dashboard-row-menu hr { margin: 4px; border: 0; border-top: 1px solid var(--border-default); }
 .dashboard-row-menu .dashboard-row-menu-delete,
 .dashboard-row-menu .dashboard-row-menu-delete i { color: var(--color-danger, #dc2626); }

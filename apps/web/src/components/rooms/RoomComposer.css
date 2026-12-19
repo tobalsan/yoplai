@@ -26,17 +26,17 @@
 .room-comp-mirror::after { content: "\200b"; }
 .room-comp-painted .room-comp-mirror { visibility: visible; }
 .room-comp-painted textarea { color: transparent; caret-color: var(--text-primary); }
-.room-comp-painted textarea::selection { color: transparent; background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.room-comp-painted textarea::selection { color: transparent; background: color-mix(in srgb, var(--primary) 30%, transparent); }
 .room-comp-mention {
-  color: var(--accent-text); background: var(--mention-bg); border-radius: 5px;
+  color: var(--primary-text); background: var(--mention-bg); border-radius: 5px;
   box-shadow: 0 0 0 2px var(--mention-bg); font-weight: inherit;
 }
 .room-comp-mention-at { opacity: .6; }
 .room-comp-mention-fresh { animation: room-comp-mention-arrival 600ms ease-out; }
 @keyframes room-comp-mention-arrival {
   from {
-    background: color-mix(in srgb, var(--accent) 34%, transparent);
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 34%, transparent);
+    background: color-mix(in srgb, var(--primary) 34%, transparent);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 34%, transparent);
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -48,6 +48,7 @@
   background: transparent; color: var(--text-secondary); font-size: 15px; cursor: pointer;
 }
 .room-comp-icon:hover:not(:disabled, .drop-target) { background: var(--bg-raised); color: var(--text-primary); }
+.room-comp-icon[type="submit"]:enabled { background: var(--accent); color: var(--on-accent); }
 .room-comp-icon:disabled { opacity: .4; cursor: default; }
 .room-comp-hint { max-width: 720px; margin: 7px auto 0; padding: 0 16px; font-size: 12px; color: var(--text-tertiary); }
 .room-comp-note { max-width: 720px; margin: 7px auto 0; padding: 0 16px; font-size: 13px; color: var(--text-secondary); }

@@ -777,7 +777,7 @@ function AgentTranscriptLog(props: { items: AgentTranscriptItem[] }) {
         }
 
         .orch-msg-markdown code {
-          font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+          font-family: var(--mono);
           font-size: 0.92em;
         }
 
@@ -833,7 +833,7 @@ function AgentTranscriptLog(props: { items: AgentTranscriptItem[] }) {
           line-height: 1.6;
           color: var(--text-primary);
           background: var(--bg-base);
-          font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+          font-family: var(--mono);
         }
 
         .orch-log-thinking .orch-log-summary {
@@ -896,7 +896,7 @@ function AgentTranscriptLog(props: { items: AgentTranscriptItem[] }) {
           border-radius: 999px;
           background: color-mix(in srgb, var(--text-primary) 6%, transparent);
           color: var(--text-secondary);
-          font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+          font-family: var(--mono);
           font-size: 11px;
         }
 
@@ -907,7 +907,7 @@ function AgentTranscriptLog(props: { items: AgentTranscriptItem[] }) {
           text-overflow: ellipsis;
           white-space: nowrap;
           color: var(--text-secondary);
-          font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+          font-family: var(--mono);
           font-size: 12px;
         }
 
@@ -932,7 +932,7 @@ function AgentTranscriptLog(props: { items: AgentTranscriptItem[] }) {
           white-space: pre-wrap;
           word-break: break-word;
           color: var(--text-secondary);
-          font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+          font-family: var(--mono);
           font-size: 12.5px;
           line-height: 1.62;
         }
@@ -1562,7 +1562,7 @@ const ORCH_STYLES = `
 }
 .orch-projects-panel-hint {
   font-size: 10.5px; color: var(--text-muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--mono);
 }
 .orch-projects-list {
   display: flex; flex-direction: column;
@@ -1584,7 +1584,7 @@ const ORCH_STYLES = `
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .orch-projects-path {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--mono);
   font-size: 11px; color: var(--text-muted);
   background: transparent; border: none; padding: 0; cursor: copy;
   text-align: right; justify-self: end;
@@ -1600,7 +1600,7 @@ const ORCH_STYLES = `
 .orch-projects-empty strong { display: block; font-size: 13px; color: var(--text-primary); margin-bottom: 4px; }
 .orch-projects-empty p { font-size: 12px; color: var(--text-muted); margin: 0; }
 .orch-projects-empty code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--mono);
   font-size: 11.5px; padding: 1px 4px; border-radius: 4px;
   background: var(--bg-inset); color: var(--text-secondary);
 }
@@ -1671,7 +1671,7 @@ const ORCH_STYLES = `
   border-radius: 6px; padding: 1px 7px; white-space: nowrap;
 }
 .orch-mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--mono);
   font-size: 11px; color: var(--text-muted); cursor: copy;
 }
 .orch-mono:hover { color: var(--text-secondary); }
@@ -1822,10 +1822,10 @@ const ORCH_STYLES = `
   border-radius: 10px; padding: 11px 13px;
 }
 .orch-event-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 7px; }
-.orch-event-type { font-size: 12px; font-weight: 600; color: var(--text-primary); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.orch-event-type { font-size: 12px; font-weight: 600; color: var(--text-primary); font-family: var(--mono); }
 .orch-event-time { font-size: 11px; color: var(--text-muted); }
 .orch-event-body, .orch-code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--mono);
   font-size: 11.5px; line-height: 1.6; color: var(--text-secondary);
   white-space: pre-wrap; overflow-wrap: anywhere; margin: 0;
 }

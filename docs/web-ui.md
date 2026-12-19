@@ -34,24 +34,34 @@ chat. Escape or clicking outside closes search.
 
 ## Theming
 
-The gateway serves `$MAGE_HOME/theme.css` at `/api/theme.css`. The web UI
-loads it after the inline theme defaults in `apps/web/index.html`.
+The gateway serves `$MAGE_HOME/theme.css` at `/api/theme.css`. The app loads it
+after the defaults in [Mage design tokens](design/tokens.css).
 
-Set `--accent` on `:root` to use the same accent in both modes. Add a
-`[data-theme="light"]` rule after it for a different light-mode accent:
+Set `--primary` for primary buttons and selected marks, and pair it with
+`--on-ink` when the new fill needs a different foreground. Set `--accent` for
+Send and attention marks. Customize `--on-accent`, `--accent-ink` and
+`--accent-wash` to match. You can override any design token. Changing
+`--ink` changes the default text color and `--primary`, which defaults to `var(--ink)`.
 
 ```css
 :root {
-  --accent: #7c3aed;
+  --primary: #bfdbfe;
+  --on-ink: #0b0b0b;
+  --accent: #fbbf24;
 }
 
 [data-theme="light"] {
-  --accent: #6d28d9;
+  --primary: #1e3a8a;
+  --on-ink: #ffffff;
+  --accent: #eab308;
 }
 ```
 
-The light-mode default takes precedence over an `html` selector because
-`[data-theme="light"]` has higher specificity.
+Use `:root` or `[data-theme="light"]` for light-mode overrides. Both have higher
+specificity than `html`. Use `[data-theme="dark"]` to override dark defaults.
+
+Migration: a `theme.css` that sets `--accent` to restyle primary should rename it
+to `--primary`; `--accent` now sets the orange brand accent.
 
 ## Chat
 

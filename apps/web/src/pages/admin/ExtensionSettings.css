@@ -237,7 +237,7 @@
 .mcps-dialog.mcp-ext-dialog input { line-height: 1.25; }
 .mcps-dialog .mcp-ext-dialog-actions { margin-top: 4px; }
 .mcps-dialog.mcp-ext-dialog .ui-button { padding: 8px 12px; font-size: 13px; }
-.mcps-dialog.mcp-ext-dialog .ui-button--primary { background: var(--text-primary); color: var(--bg-base); }
+.mcps-dialog.mcp-ext-dialog .ui-button--primary { background: var(--primary); color: var(--on-ink); }
 
 @media (max-width: 768px) {
   .admin-page.extension-settings-page { padding: 16px 18px 24px; }

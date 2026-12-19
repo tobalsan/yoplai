@@ -49,7 +49,7 @@ export function TextField(props: TextFieldProps) {
         }
 
         .ui-field__input:focus-visible {
-          outline: 2px solid rgba(59, 130, 246, 0.6);
+          outline: 2px solid var(--focus-ring);
           outline-offset: 2px;
         }
 
@@ -118,7 +118,7 @@ export function TextAreaField(props: TextAreaFieldProps) {
         }
 
         .ui-field__input:focus-visible {
-          outline: 2px solid rgba(59, 130, 246, 0.6);
+          outline: 2px solid var(--focus-ring);
           outline-offset: 2px;
         }
 

@@ -7,7 +7,7 @@
           min-height: 48px;
           padding-inline-end: 4px;
           gap: 10px;
-          font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif;
+          font-family: var(--font);
         }
 
         .desktop-window .chat-toolbar :is(.device-panel, .chat-toolbar-overflow.compact .chat-overflow-controls) {
@@ -42,7 +42,7 @@
         }
 
         .chat-overflow-trigger:focus-visible {
-          outline: 2px solid var(--accent);
+          outline: 2px solid var(--focus-ring);
           outline-offset: -2px;
         }
 
@@ -293,7 +293,7 @@
         }
 
         .agent-settings-btn:focus-visible {
-          outline: 2px solid var(--accent);
+          outline: 2px solid var(--focus-ring);
           outline-offset: 2px;
         }
 
@@ -367,9 +367,9 @@
         }
 
         .device-button.primary:not(:disabled) {
-          background: var(--accent);
-          border-color: var(--accent);
-          color: #fff;
+          background: var(--primary);
+          border-color: var(--primary);
+          color: var(--on-ink);
         }
 
         .device-button:disabled {
@@ -381,7 +381,7 @@
         .device-button:focus-visible,
         .device-field input:focus-visible,
         .device-switch:focus-visible {
-          outline: 2px solid var(--accent);
+          outline: 2px solid var(--focus-ring);
           outline-offset: 2px;
         }
 
@@ -467,10 +467,11 @@
         }
 
         .device-switch:checked {
-          background: var(--accent);
+          background: var(--primary);
         }
 
         .device-switch:checked::after {
+          background: var(--on-ink);
           transform: translateX(16px);
         }
 

@@ -13,7 +13,7 @@
   font-size: 14px;
 }
 .profile-input:hover { border-color: var(--text-tertiary); }
-.profile-input:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; border-color: var(--accent); }
+.profile-input:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: -1px; border-color: var(--primary); }
 .profile-input[aria-invalid="true"] { border-color: var(--danger); outline-color: var(--danger); }
 .profile-status { margin-top: 4px; font-size: 12.5px; }
 .profile-status:empty { position: absolute; }

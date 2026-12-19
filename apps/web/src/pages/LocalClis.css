@@ -38,7 +38,7 @@
   font-size: 14px;
 }
 
-.local-clis-message a { color: var(--accent-text); text-underline-offset: 2px; }
+.local-clis-message a { color: var(--primary-text); text-underline-offset: 2px; }
 .local-clis-error { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; color: var(--danger); }
 
 .local-clis-list {
@@ -83,7 +83,7 @@
   margin-top: 2px;
   overflow: hidden;
   color: var(--text-tertiary);
-  font: 12.5px/1.5 ui-monospace, Menlo, monospace;
+  font: 12.5px/1.5 var(--mono);
   text-overflow: ellipsis;
   white-space: nowrap;
   direction: rtl;

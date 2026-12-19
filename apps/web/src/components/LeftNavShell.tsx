@@ -480,7 +480,7 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
           display: block;
           width: 45%;
           height: 100%;
-          background: var(--accent);
+          background: var(--primary);
           animation: navigation-progress 1.1s ease-in-out infinite;
         }
         @keyframes navigation-progress {

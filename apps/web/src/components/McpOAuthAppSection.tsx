@@ -123,7 +123,7 @@ export function McpOAuthAppSection(props: { agentId: string; gateway?: string; n
 export const MCP_OAUTH_SECTION_STYLES = `
 .mcp-oauth-section { margin-top: 20px; border-top: 1px solid var(--border-default); }
 .mcp-oauth-toggle { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 12px 0; border: 0; background: none; color: var(--text-primary); font: inherit; font-size: 14px; cursor: pointer; border-radius: 6px; }
-.mcp-oauth-toggle:focus-visible, .mcp-oauth-section .oauth-btn:focus-visible { outline: 2px solid #1a73e8; outline-offset: 2px; }
+.mcp-oauth-toggle:focus-visible, .mcp-oauth-section .oauth-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .mcp-oauth-chevron { color: var(--text-secondary); transition: transform .15s ease; }
 .mcp-oauth-chevron-open { transform: rotate(180deg); }
 .mcp-oauth-section-body { display: grid; gap: 12px; padding-bottom: 8px; animation: mcp-oauth-in .2s ease-out both; }
@@ -133,7 +133,7 @@ export const MCP_OAUTH_SECTION_STYLES = `
 .mcp-oauth-row { display: grid; grid-template-columns: 120px 1fr; gap: 12px; align-items: center; }
 .mcp-oauth-label { font-size: 13px; color: var(--text-secondary); }
 .mcp-oauth-value { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.mcp-oauth-value code { flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; }
+.mcp-oauth-value code { flex: 1; min-width: 0; font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
 .mcp-oauth-value input { flex: 1; min-width: 0; box-sizing: border-box; border: 1px solid var(--border-default); border-radius: 7px; padding: 8px 9px; color: var(--text-primary); background: var(--bg-base); font: inherit; font-size: 13px; }
 .mcp-oauth-dots { flex: 1; color: var(--text-secondary); letter-spacing: 1px; }
 .mcp-oauth-copy { display: inline-flex; align-items: center; gap: 4px; flex: none; border: 1px solid var(--border-default); border-radius: 8px; padding: 8px 14px; background: var(--bg-base); color: var(--text-primary); font: inherit; font-size: 13px; cursor: pointer; }
@@ -143,7 +143,7 @@ export const MCP_OAUTH_SECTION_STYLES = `
 .mcp-oauth-saved { display: inline-flex; align-items: center; gap: 4px; margin-right: auto; color: #188038; font-size: 13px; }
 .mcp-oauth-section .oauth-btn-primary { display: inline-flex; align-items: center; gap: 6px; }
 .mcp-oauth-section .oauth-btn:disabled { opacity: .5; cursor: not-allowed; }
-.mcp-oauth-section .mcp-oauth-spinner { width: 12px; height: 12px; border-radius: 50%; border: 2px solid rgba(255,255,255,.4); border-top-color: #fff; animation: mcp-oauth-spin .9s linear infinite; }
+.mcp-oauth-section .mcp-oauth-spinner { width: 12px; height: 12px; border-radius: 50%; border: 2px solid color-mix(in srgb, currentColor 40%, transparent); border-top-color: currentColor; animation: mcp-oauth-spin .9s linear infinite; }
 @keyframes mcp-oauth-in { from { opacity: 0; } }
 @keyframes mcp-oauth-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .mcp-oauth-section-body, .mcp-oauth-section .mcp-oauth-spinner, .mcp-oauth-chevron { animation: none; transition: none; } }

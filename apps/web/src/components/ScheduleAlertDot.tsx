@@ -20,7 +20,7 @@ export function ScheduleAlertDot(props: { agentId?: string | null; gateway?: str
           flex-shrink: 0;
           margin-left: 8px;
           border-radius: 50%;
-          background: var(--tone-error);
+          background: var(--accent);
           vertical-align: middle;
         }
       `}</style>

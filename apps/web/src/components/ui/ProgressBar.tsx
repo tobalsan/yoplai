@@ -25,7 +25,7 @@ export function ProgressBar(props: ProgressBarProps) {
     </div>
     <style>{`
       .ui-progress { height: 8px; overflow: hidden; border-radius: 4px; background: var(--border-default); }
-      .ui-progress__fill { height: 100%; border-radius: inherit; background: var(--accent); }
+      .ui-progress__fill { height: 100%; border-radius: inherit; background: var(--primary); }
       .ui-progress[data-tone="warning"] .ui-progress__fill { background: var(--tone-warning, #b7791f); }
       .ui-progress[data-tone="critical"] .ui-progress__fill { background: var(--color-danger, #dc2626); }
       .ui-progress[data-dimmed="true"] .ui-progress__fill { opacity: 0.45; }

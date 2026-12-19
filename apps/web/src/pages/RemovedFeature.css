@@ -13,6 +13,6 @@
 }
 
 .removed-feature a {
-  color: var(--accent);
+  color: var(--primary);
   text-decoration: underline;
 }

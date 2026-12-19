@@ -89,7 +89,7 @@
 .memory-gauge-track span {
   display: block;
   height: 100%;
-  background: var(--memory-color, var(--accent));
+  background: var(--memory-color, var(--primary));
 }
 
 .memory-group,
@@ -168,8 +168,8 @@
 }
 
 .memory-topic-open .memory-topic-heading.memory-topic-confirming {
-  background: color-mix(in oklch, var(--accent) 7%, var(--bg-surface));
-  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--accent) 26%, transparent);
+  background: color-mix(in oklch, var(--primary) 7%, var(--bg-surface));
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--primary) 26%, transparent);
 }
 
 .memory-topic-circle {
@@ -213,7 +213,7 @@
 
 .memory-topic-circle:enabled:is(:hover, :focus-visible),
 .memory-topic-circle[aria-expanded="true"] {
-  color: var(--accent);
+  color: var(--primary);
 }
 
 .memory-topic-circle:enabled:is(:hover, :focus-visible) span::after {
@@ -222,9 +222,9 @@
 }
 
 .memory-topic-done .memory-topic-circle span {
-  color: #fff;
-  border-color: var(--accent-solid);
-  background: var(--accent-solid);
+  color: var(--on-ink);
+  border-color: var(--primary-solid);
+  background: var(--primary-solid);
 }
 
 .memory-topic-done .memory-topic-circle span::after {
@@ -272,12 +272,12 @@
 
 .memory-topic-mark-done {
   position: relative;
-  background: var(--accent-solid);
-  color: #fff;
+  background: var(--primary-solid);
+  color: var(--on-ink);
 }
 
 .memory-topic-mark-done:not([aria-busy="true"]):hover {
-  background: color-mix(in oklch, var(--accent-solid) 88%, black);
+  background: color-mix(in oklch, var(--primary-solid) 88%, var(--on-ink));
 }
 
 .memory-topic-mark-done[aria-busy="true"] { cursor: progress; }
@@ -368,7 +368,7 @@
 
 .memory-refs button:hover,
 .memory-error button:hover {
-  border-color: var(--accent);
+  border-color: var(--primary);
 }
 
 .memory-plan h3 {

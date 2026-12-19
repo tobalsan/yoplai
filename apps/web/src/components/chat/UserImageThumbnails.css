@@ -49,7 +49,7 @@
 
 .user-thumb:hover::after { background: color-mix(in srgb, #000 8%, transparent); }
 .user-thumb:active::after { background: color-mix(in srgb, #000 14%, transparent); }
-.user-thumb:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.user-thumb:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 .message.user.image-only {
   background: none;

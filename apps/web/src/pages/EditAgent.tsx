@@ -1069,7 +1069,7 @@ export function EditAgent() {
         }
 
         .edit-agent-tabs button[aria-selected="true"] {
-          border-bottom-color: var(--accent);
+          border-bottom-color: var(--primary);
           color: var(--text-primary);
         }
 
@@ -1090,7 +1090,7 @@ export function EditAgent() {
         }
         .edit-agent-private-toggle:hover,
         .edit-agent-private-toggle:active { background: var(--bg-raised); color: var(--text-secondary); }
-        .edit-agent-private-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+        .edit-agent-private-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
         .edit-agent-dashboards {
           max-width: 800px;
@@ -1236,8 +1236,8 @@ export function EditAgent() {
         }
 
         .edit-agent-team-pill.selected {
-          background: color-mix(in oklab, var(--accent) 14%, transparent);
-          border-color: color-mix(in oklab, var(--accent) 45%, transparent);
+          background: color-mix(in oklab, var(--primary) 14%, transparent);
+          border-color: color-mix(in oklab, var(--primary) 45%, transparent);
           color: var(--text-primary);
         }
 
@@ -1285,8 +1285,8 @@ export function EditAgent() {
           padding: 4px 14px;
           border-radius: 999px;
           border: none;
-          background: var(--accent);
-          color: #fff;
+          background: var(--primary);
+          color: var(--on-ink);
           font-size: 13px;
           font-weight: 500;
           cursor: pointer;

@@ -343,7 +343,7 @@ export const OAUTH_CONNECT_CARD_STYLES = `
 .oauth-provider, .oauth-actions { display: flex; align-items: center; gap: 8px; }
 .oauth-provider-name { font-size: 16px; font-weight: 600; color: var(--text-primary); }
 .oauth-btn { padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border-default); background: var(--bg-base); color: var(--text-primary); font-size: 13px; cursor: pointer; }
-.oauth-btn-primary { background: #1a73e8; border-color: #1a73e8; color: #fff; }
+.oauth-btn-primary { background: var(--primary); border-color: var(--primary); color: var(--on-ink); }
 .oauth-btn-primary:disabled { opacity: .5; cursor: not-allowed; }
 .oauth-btn-danger { color: #c5221f; }
 .oauth-connected-detail { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border-default); }
