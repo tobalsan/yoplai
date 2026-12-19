@@ -51,8 +51,8 @@
   z-index: 3;
   padding: 4px 8px;
   border-radius: 6px;
-  background: var(--ink);
-  color: var(--surface);
+  background: var(--text-primary);
+  color: var(--bg-surface);
   font-size: 12px;
   font-weight: 500;
   line-height: normal;
@@ -180,6 +180,11 @@
 .direct-feed-row :is(.feed-user-actions, .feed-reply-actions) .copy-button > .lucide {
   width: 15px;
   height: 15px;
+}
+
+.direct-feed-row .icon-tip[data-tip]::after {
+  background: var(--ink);
+  color: var(--surface);
 }
 
 .direct-feed-row .feed-user-actions .icon-tip[data-tip]::after {
