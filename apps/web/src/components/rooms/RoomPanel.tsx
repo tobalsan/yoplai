@@ -1,3 +1,4 @@
+import { useIsPhone } from "../../lib/viewport";
 import { Icon } from "../ui/Icon";
 import { createEffect, createMemo, createResource, createSignal, createUniqueId, For, onCleanup, onMount, Show, type JSX } from "solid-js";
 import type { FeedWindow } from "@mage/shared/types";
@@ -26,9 +27,9 @@ import "./RoomPanel.css";
 type TextSection = "instructions" | "notes";
 type RoomFileData = { items: ChatProjectFile[] };
 
-function Group(props: { title: string; count?: number; lead?: string; action?: JSX.Element; children: JSX.Element }) {
+function Group(props: { title: string; count?: number; lead?: string; action?: JSX.Element; ref?: (element: HTMLElement) => void; children: JSX.Element }) {
   const id = createUniqueId();
-  return <section class="room-panel-section" aria-labelledby={id}>
+  return <section class="room-panel-section" ref={props.ref} aria-labelledby={id}>
     <header class="room-panel-section-head">
       <h3 id={id}>{props.title}</h3>
       <Show when={props.count !== undefined}><span class="room-panel-count">{props.count}</span></Show>
@@ -107,26 +108,32 @@ const leads: Record<TextSection, string> = {
   notes: "Agents add what the room should remember.",
 };
 
-function RoomText(props: { room: RoomRef; section: TextSection; editable: boolean; editInitially?: boolean }) {
+function RoomText(props: { room: RoomRef; section: TextSection; editable: boolean; editInitially?: boolean; readInitially?: boolean; sectionRef?: (element: HTMLElement) => void }) {
   const [document, { mutate, refetch }] = createResource(() => fetchRoomText(props.room, props.section));
   const [draft, setDraft] = createSignal<string>();
+  const [showDraft, setShowDraft] = createSignal(true);
+  const editing = () => draft() !== undefined && showDraft();
   const [saving, setSaving] = createSignal(false);
   const [error, setError] = createSignal("");
   const [expanded, setExpanded] = createSignal(false);
   const title = props.section === "notes" ? "Notes" : "Instructions";
-  const loaded = () => document.error ? undefined : document.latest;
+  // Keep the panel interactive while the first document loads.
+  const loaded = () => document.state === "pending" || document.error ? undefined : document.latest;
   let opened = false;
   function edit() {
     setError("");
-    setDraft(loaded()?.text ?? "");
+    setDraft((current) => current ?? loaded()?.text ?? "");
+    setShowDraft(true);
   }
   // An empty-room shortcut enters the editor once its initial document is present.
   createMemo(() => {
+    if (!props.editInitially) opened = false;
     if (props.editInitially && !opened && props.editable && loaded()) {
       opened = true;
       edit();
     }
   });
+  createEffect(() => { if (props.readInitially) setShowDraft(false); });
   async function save() {
     const text = draft();
     if (text === undefined || !props.editable || saving()) return;
@@ -142,9 +149,9 @@ function RoomText(props: { room: RoomRef; section: TextSection; editable: boolea
   const lines = () => (loaded()?.text ?? "").split("\n");
   const empty = () => !loaded()?.text.trim();
   const canWrite = () => props.editable && props.section === "instructions" && empty();
-  return <Group title={title} lead={leads[props.section]} action={
+  return <Group title={title} ref={props.sectionRef} lead={leads[props.section]} action={
     <Show when={props.editable} fallback={<span class="room-panel-ro"><Icon name="lock" aria-hidden="true" />View only</span>}>
-      <Show when={loaded() && draft() === undefined && !canWrite()}>
+      <Show when={loaded() && !editing() && !canWrite()}>
         <button type="button" class="room-panel-link" aria-label={"Edit " + props.section} onClick={edit}>
           <Icon name="pen" aria-hidden="true" />Edit
         </button>
@@ -156,7 +163,7 @@ function RoomText(props: { room: RoomRef; section: TextSection; editable: boolea
       <p class="room-panel-empty" role="alert">Could not load {props.section}. <button type="button" class="room-panel-link" onClick={() => void refetch()}>Retry</button></p>
     </Show>
     <Show when={loaded()}>
-      <Show when={props.editable && draft() !== undefined} fallback={
+      <Show when={props.editable && editing()} fallback={
         <Show when={!empty()} fallback={
           <Show when={canWrite()} fallback={<p class="room-panel-empty">No {props.section} yet.</p>}>
             <button type="button" class="room-panel-link" onClick={edit}><Icon name="pen" aria-hidden="true" />Write instructions</button>
@@ -235,7 +242,7 @@ export function RoomPanel(props: {
   status: Pick<FeedWindow, "roomRuns" | "roomQueued">;
   /** The status follows a thread feed, not the room. */
   inThread?: boolean;
-  initialSection?: "instructions" | "files";
+  initialSection?: "room" | "instructions" | "instructions-read" | "files";
   filesRequest?: number;
   files?: RoomFileData;
   filesLoading: boolean;
@@ -329,15 +336,22 @@ export function RoomPanel(props: {
   const exitIcon = (): "trash" | "log-out" => owner() ? "trash" : "log-out";
 
   let filesGroup!: HTMLDivElement;
+  let instructionsGroup!: HTMLElement;
+  let body!: HTMLDivElement;
+  const isPhone = useIsPhone();
   let agentList!: HTMLUListElement;
   let close!: HTMLButtonElement;
   createEffect(() => {
     if (props.filesRequest !== undefined || props.initialSection === "files") {
       filesGroup?.scrollIntoView?.({ block: "nearest" });
+    } else if (props.initialSection === "instructions-read" || props.initialSection === "instructions") {
+      instructionsGroup?.scrollIntoView?.({ block: "start" });
+    } else if (props.initialSection === "room") {
+      body.scrollTop = 0;
     }
   });
   queueMicrotask(() => {
-    if (props.initialSection !== "instructions" && window.innerWidth <= 768) close?.focus();
+    if (props.initialSection !== "instructions" && isPhone()) close?.focus({ preventScroll: true });
   });
   return <>
     <header class="room-panel-h">
@@ -352,7 +366,7 @@ export function RoomPanel(props: {
         <Icon name="x" aria-hidden="true" />
       </button>
     </header>
-    <div class="room-panel-body">
+    <div class="room-panel-body" ref={body}>
       <Show when={props.multiUser}>
         <Group title="People" count={people().length + (general() ? 1 : 0)} action={
           <Show when={owner()}><button type="button" class="room-panel-link" onClick={props.onShare}><Icon name="user-plus" aria-hidden="true" />Share</button></Show>}>
@@ -400,7 +414,8 @@ export function RoomPanel(props: {
         </ul>
         <Show when={error()}><p class="room-panel-error" role="alert">{error()}</p></Show>
       </Group>
-      <RoomText room={props.room} section="instructions" editable={editable()} editInitially={props.initialSection === "instructions"} />
+      <RoomText room={props.room} section="instructions" editable={editable()} editInitially={props.initialSection === "instructions"}
+        readInitially={props.initialSection === "instructions-read"} sectionRef={(element) => { instructionsGroup = element; }} />
       <div ref={filesGroup}>
         <Group title="Files" count={props.files?.items.length} lead="Every person and agent in the room can read and change these."
           action={<button type="button" class="room-panel-link" onClick={props.onUpload}><Icon name="upload" aria-hidden="true" />Upload</button>}>

@@ -28,6 +28,7 @@ import { replyRoomFileIds, RoomFileCard } from "../components/rooms/RoomFileCard
 import { createRoomDraft, RoomComposer } from "../components/rooms/RoomComposer";
 import { createChatAttachmentRuntime, type PendingFile } from "../lib/chat-runtime";
 import { createFileDrop } from "../components/chat/file-drop";
+import { Tooltip } from "../components/ui/Tooltip";
 import { Button } from "../components/ui/Button";
 import { refreshRooms, removeSidebarRoom, sidebarRooms } from "../lib/rooms";
 import { createRoomDirectory, type RoomAgentProfile } from "../lib/room-agents";
@@ -81,7 +82,7 @@ function RoomView(props: { room: RoomRef }) {
   const [detailError, setDetailError] = createSignal("");
   const directory = createRoomDirectory(() => room.gateway);
   const profiles = createMemo(() => detail()?.agents.map(directory.profile) ?? []);
-  const [panel, setPanel] = createSignal<"room" | "instructions" | "files" | RoomRunSelection>();
+  const [panel, setPanel] = createSignal<"room" | "instructions" | "instructions-read" | "files" | RoomRunSelection>();
   const [filesRequest, setFilesRequest] = createSignal(0);
   const [attempt, setAttempt] = createSignal(1);
   const [searchParams] = useSearchParams();
@@ -161,6 +162,7 @@ function RoomView(props: { room: RoomRef }) {
   });
   let input!: HTMLInputElement;
   let roomButton!: HTMLButtonElement;
+  let instructionsButton!: HTMLButtonElement;
   const showShare = () => requester().multiUser && detail()?.role === "owner";
   const shareDescription = () => {
     const mode = detail()?.shares.find((share) => share.kind === "all")?.mode;
@@ -173,12 +175,15 @@ function RoomView(props: { room: RoomRef }) {
     return [current.people.find((person) => person.id === current.ownerUserId) ?? current.owner,
       ...current.people.filter((person) => person.id !== current.ownerUserId)];
   };
-  const subtitle = () => {
-    const agents = profiles().length;
-    const agentCount = agents + (agents === 1 ? " agent" : " agents");
-    const who = requester().multiUser && people().length > 1 ? people().length + " people, " + agentCount : "You and " + agentCount;
-    return (room.gateway ? "@" + room.gateway + " · " : "") + who;
+  const facePeople = () => requester().multiUser ? people().slice(0, 5) : [];
+  const faceAgents = () => profiles().slice(0, 5 - facePeople().length);
+  const facesLabel = () => requester().multiUser ? "People, agents and files" : "Agents and files";
+  const roomPanelSection = () => {
+    const current = panel();
+    return typeof current === "string" ? current : undefined;
   };
+  const instructionsPressed = () => panel() === "instructions" || panel() === "instructions-read";
+  const facesPressed = () => panel() === "room" || panel() === "files";
   const openShare = () => setSharing(true);
   const [restoring, setRestoring] = createSignal(false);
   async function restore() {
@@ -196,8 +201,9 @@ function RoomView(props: { room: RoomRef }) {
   // A run panel belongs to the feed it was opened from.
   createEffect(on(pane, () => setPanel((current) => typeof current === "string" ? current : undefined), { defer: true }));
   function closePanel() {
+    const trigger = panel() === "instructions-read" ? instructionsButton : roomButton;
     setPanel(undefined);
-    roomButton?.focus();
+    trigger?.focus();
   }
   async function upload(selected: File[]) {
     setUploading(true);
@@ -302,23 +308,39 @@ function RoomView(props: { room: RoomRef }) {
     <style>{chatViewStyles}</style>
     <PageToolbar>
       <div class="room-toolbar">
-        <h1><span class="room-toolbar-hash" aria-hidden="true">#</span><span class="room-toolbar-name" classList={{ "room-toolbar-name-in-thread": !!activeThread() }}>{detail()?.name ?? "Room"}</span>
-          <Show when={activeThread()}>{(thread) => <span class="room-toolbar-thread">{thread().title}</span>}</Show>
-          <Show when={detail()}><span class="room-toolbar-sub">{subtitle()}</span></Show></h1>
-        <button ref={roomButton} type="button" class="room-pill" aria-pressed={typeof panel() === "string"}
-          onClick={() => typeof panel() === "string" ? closePanel() : setPanel("room")}>
-          <RoomFaces>
-            <For each={requester().multiUser ? people().slice(0, 4) : []}>{(person) =>
-              <RoomPersonAvatar name={person.name} image={person.image} size={22} />}</For>
-            <For each={profiles().slice(0, Math.max(0, 4 - (requester().multiUser ? Math.min(4, people().length) : 0)))}>{(agent) =>
-              <RoomAgentAvatar agent={agent} size={22} />}</For>
-          </RoomFaces>
-          <span class="room-pill-label">Room</span>
-        </button>
+        <h1 classList={{ "room-toolbar-heading-in-thread": !!activeThread() }}>
+          <span class="room-toolbar-hash" aria-hidden="true">#</span>
+          <span class="room-toolbar-name">{detail()?.name ?? "Room"}</span>
+          <Show when={room.gateway}>{(gateway) => <span class="room-toolbar-gateway">{"@" + gateway()}</span>}</Show>
+          <Show when={activeThread()}>{(thread) => <>
+            <span class="room-toolbar-chevron"><Icon name="chevron-right" size={14} aria-hidden="true" /></span>
+            <span class="room-toolbar-thread">{thread().title}</span>
+          </>}</Show>
+        </h1>
+        <div class="chat-toolbar-tools room-toolbar-tools">
+          <Tooltip label={facesLabel()} placement="bottom">
+            <button ref={roomButton} type="button" class="room-faces-button"
+              aria-label={requester().multiUser ? "Room: people, agents and files" : "Room: agents and files"}
+              aria-pressed={facesPressed()} onClick={() => facesPressed() ? closePanel() : setPanel("room")}>
+              <Show when={facePeople().length || faceAgents().length}
+                fallback={<Icon name="users-round" aria-hidden="true" />}>
+                <RoomFaces>
+                  <For each={facePeople()}>{(person) => <RoomPersonAvatar name={person.name} image={person.image} size={22} />}</For>
+                  <For each={faceAgents()}>{(agent) => <RoomAgentAvatar agent={agent} size={22} />}</For>
+                </RoomFaces>
+              </Show>
+            </button>
+          </Tooltip>
+          <Tooltip label="Instructions and notes" placement="bottom">
+            <button ref={instructionsButton} type="button" class="chat-toolbar-button"
+              aria-label="Instructions and notes" aria-pressed={instructionsPressed()}
+              onClick={() => instructionsPressed() ? closePanel() : setPanel("instructions-read")}>
+              <Icon name="scroll-text" aria-hidden="true" />
+            </button>
+          </Tooltip>
+        </div>
         <Show when={showShare()}>
-          <button type="button" class="room-pill room-share-pill" onClick={openShare}>
-            <Icon name="user-plus" aria-hidden="true" /> Share
-          </button>
+          <Button size="sm" icon="user-plus" classList={{ "room-toolbar-share": true }} onClick={openShare}>Share</Button>
         </Show>
       </div>
     </PageToolbar>
@@ -615,7 +637,7 @@ function RoomView(props: { room: RoomRef }) {
           <button type="button" class="room-sheet-backdrop" aria-hidden="true" tabIndex={-1} onClick={closePanel} />
           <ChatSidePanel label="Room" durableShell defaultWidth={400}>
             <RoomPanel room={room} detail={context()} agents={profiles()} directory={directory} viewerId={viewerId()} multiUser={requester().multiUser} status={roomStatus()} inThread={!!threadParam()}
-              initialSection={panel() === "instructions" ? "instructions" : undefined}
+              initialSection={roomPanelSection()}
               filesRequest={panel() === "files" ? filesRequest() : undefined}
               files={files.error ? undefined : files.latest} filesLoading={files.loading} filesError={!!files.error}
               onRefresh={loadDetail} onRefreshFiles={() => void refreshFiles()} onUpload={() => input.click()} onDropFiles={(dropped) => void upload(dropped)} uploading={uploading()} onShare={openShare}

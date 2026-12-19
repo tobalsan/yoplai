@@ -11,21 +11,19 @@ export function RoomAgentAvatar(props: { agent: Pick<RoomAgentProfile, "wireId" 
   </span>;
 }
 
-/** Overlapping faces, as the header Room pill and the New room selection show them. */
+/** Overlapping faces, as used in the room toolbar and the New room selection. */
 export function RoomFaces(props: { children: import("solid-js").JSX.Element; class?: string }) {
   return <span class={"room-faces" + (props.class ? " " + props.class : "")}>{props.children}</span>;
 }
 
-const personColors = ["#0f766e", "#c2410c", "#7c3aed", "#be185d", "#1d4ed8", "#4d7c0f", "#b45309", "#0e7490"];
-
-/** A person's photo, or white initials on a stable colour from their name. */
+/** A person's photo, or initials tinted with a stable hue from their name. */
 export function RoomPersonAvatar(props: { name: string; image?: string | null; local?: boolean; size: number; class?: string }) {
-  const color = () => {
+  const hue = () => {
     let hash = 0;
     for (const char of props.name) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
-    return personColors[hash % personColors.length];
+    return hash % 360;
   };
-  return <span class={"room-person-face" + (props.class ? " " + props.class : "")} style={{ "--av": props.size + "px", "--face": props.local ? "var(--bg-raised)" : color() }}>
+  return <span class={"room-person-face" + (props.class ? " " + props.class : "")} style={{ "--av": props.size + "px", "--h": hue() }}>
     <UserAvatar name={props.name} image={props.image} iconFallback={props.local} class={props.local ? "room-person-face-fill room-local-face" : "room-person-face-fill"} />
   </span>;
 }

@@ -17,6 +17,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
+- Redesigned the room toolbar with participant faces, direct access to instructions, and room and thread titles.
+
 - Redesigned room messages, mentions, thread links, and empty rooms. Shared files and files produced by agents appear as cards in the feed.
 - Redesigned the agent conversation toolbar with a Memory ring and one More menu for desktop and phone.
 - Durable chats open Memory in a resizable agent tools panel with a phone tab strip and clearer open loops, decisions, summaries, and plan.

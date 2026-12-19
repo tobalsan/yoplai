@@ -1,55 +1,115 @@
 .room-toolbar {
   display: flex;
   align-items: center;
-  gap: 8px;
   min-width: 0;
   width: 100%;
 }
 
 .room-toolbar h1 {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
   min-width: 0;
-  margin: 0 auto 0 0;
+  margin: 0 auto 0 6px;
   overflow: hidden;
   color: var(--ink);
-  font-size: 15px;
-  font-weight: 600;
+  font: 600 15px/20px var(--font);
   white-space: nowrap;
 }
 
-.room-toolbar-hash { color: var(--ink-faint); font-size: 18px; font-weight: 500; }
-.room-toolbar-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.room-toolbar-sub { color: var(--ink-muted); font-size: 13px; font-weight: 400; }
-
-.room-pill {
-  display: inline-flex;
+.room-toolbar-hash {
+  display: grid;
+  place-items: center;
   flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--r-md);
+  background: var(--field);
+  color: var(--ink-muted);
+  font-weight: 500;
+}
+
+.room-toolbar-name, .room-toolbar-thread {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.room-toolbar-gateway {
+  min-width: 0;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ink-faint);
+  font: 400 13px/18px var(--font);
+  white-space: nowrap;
+}
+
+.room-toolbar h1.room-toolbar-heading-in-thread { flex: 1; gap: 6px; }
+.room-toolbar-heading-in-thread .room-toolbar-name { flex: 0 1 auto; max-width: 14em; min-width: 3em; }
+.room-toolbar-chevron { display: grid; flex: none; color: var(--ink-faint); }
+.room-toolbar-thread {
+  flex: 1 1 auto;
+  /* Take the remaining space after the room name has been sized. */
+  width: 0;
+  color: var(--ink-muted);
+  font-weight: 500;
+}
+
+.room-toolbar-tools { flex: none; margin-left: 8px; }
+
+.room-faces-button {
+  --faces-ring: var(--canvas);
+  display: inline-flex;
   align-items: center;
-  gap: 7px;
   height: 32px;
-  padding: 0 12px 0 6px;
-  border: 1px solid var(--line-control);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--ink);
-  font: inherit;
-  font-size: 13px;
+  padding: 0 8px 0 5px;
+  margin-right: 4px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--ink-muted);
   cursor: pointer;
 }
 
-.room-pill:hover { background: var(--hover); }
-.room-pill[aria-pressed="true"] {
+.room-faces-button:hover {
   background: var(--hover);
-  border-color: color-mix(in srgb, var(--ink) 25%, var(--line-control));
+  color: var(--ink);
 }
-.room-pill:focus-visible { outline: 2px solid var(--ink-muted); outline-offset: 1px; }
-.room-pill .room-faces { --faces-ring: var(--surface); }
-.room-pill:is(:hover, [aria-pressed="true"]) .room-faces { --faces-ring: var(--hover); }
-.room-pill .room-faces:empty { display: none; }
-.room-share-pill { gap: 8px; padding: 0 12px; }
-.room-share-pill .lucide { color: var(--ink-muted); width: 12px; height: 12px; }
+
+.room-faces-button[aria-pressed="true"] {
+  background: var(--selected);
+  color: var(--ink);
+}
+
+.room-faces-button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.room-faces-button > .lucide { width: 17px; height: 17px; }
+.room-faces-button .room-faces { isolation: isolate; }
+.room-faces-button .room-faces > * { position: relative; }
+.room-faces-button .room-faces > * + * { margin-left: -4px; }
+.room-faces-button .room-faces > :nth-child(1) { z-index: 4; }
+.room-faces-button .room-faces > :nth-child(2) { z-index: 3; }
+.room-faces-button .room-faces > :nth-child(3) { z-index: 2; }
+.room-faces-button .room-faces > :nth-child(4) { z-index: 1; }
+
+.room-toolbar .room-toolbar-share {
+  flex: none;
+  margin: 0 4px 0 12px;
+  border: 0;
+  border-radius: var(--r-md);
+  box-shadow: inset 0 0 0 1px var(--line-control);
+  font: 500 12px/18px var(--font);
+}
+
+.room-toolbar .room-toolbar-share:hover { background: var(--hover); }
+
+@media (max-width: 768px) {
+  .room-toolbar-hash, .room-toolbar-gateway, .room-toolbar-chevron,
+  .room-toolbar-heading-in-thread .room-toolbar-name,
+  .room-toolbar .room-toolbar-share, .room-faces-button .room-faces > :nth-child(n+3) { display: none; }
+  .room-toolbar-thread { color: var(--ink); font-weight: 600; }
+  .room-toolbar .room-toolbar-tools { display: flex; margin-right: 4px; }
+}
 
 .room-view .room-body { min-height: 0; }
 .room-view .room-comp-wrap { z-index: 3; }
@@ -297,8 +357,6 @@
 .room-empty-action > .lucide { color: var(--ink-faint); }
 
 @media (max-width: 720px) {
-  .room-toolbar-sub, .room-pill-label, .room-share-pill { display: none; }
-  .room-pill { padding: 0 6px; }
   .room-view .messages { padding: 20px 16px 30px; }
 }
 
@@ -321,7 +379,7 @@
     display: block;
     position: fixed;
     inset: 0;
-    z-index: 45;
+    z-index: 44;
     border: 0;
     background: var(--scrim);
   }
@@ -345,14 +403,6 @@
 }
 
 .room-thread-loading { padding: 16px; color: var(--ink-muted); font-size: 13px; }
-
-/* On a phone the header names the open thread instead of the room. */
-.room-toolbar-thread { display: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-@media (max-width: 720px) {
-  .room-toolbar-name-in-thread { display: none; }
-  .room-toolbar-thread { display: block; }
-  .room-toolbar-hash:has(+ .room-toolbar-name-in-thread) { display: none; }
-}
 
 .room-view .message.user .user-thumbs { justify-content: flex-start; margin: 4px 0 8px; }
 
