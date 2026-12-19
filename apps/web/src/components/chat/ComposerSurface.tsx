@@ -9,6 +9,7 @@ export function ComposerSurface(props: {
   files: ReturnType<typeof createChatAttachmentRuntime>;
   attachDisabled?: boolean;
   onAttach: () => void;
+  tools?: JSX.Element;
   actions: JSX.Element;
   children: JSX.Element;
 }) {
@@ -21,6 +22,7 @@ export function ComposerSurface(props: {
           disabled={props.attachDisabled} onClick={props.onAttach}>
           <Icon name="paperclip" aria-hidden="true" />
         </Button>
+        {props.tools}
         <div class="composer-actions">{props.actions}</div>
       </div>
     </div>

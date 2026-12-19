@@ -424,6 +424,47 @@ it("lists every thread, open and closed, in the Threads menu on a phone and swit
   expect(within(root).getByRole("heading", { level: 1 }).textContent).toContain("Old orchard map");
 });
 
+it("goes back to Room from the phone toolbar without closing the thread or losing drafts", async () => {
+  window.matchMedia = vi.fn().mockReturnValue({ matches: true, addEventListener() {}, removeEventListener() {} });
+  routes((url) => {
+    if (url === path + "/threads") return Response.json({ items: [thread("th_3", { title: "Crate sizes" })] });
+    if (url.startsWith(path + "/threads/")) return Response.json(feed);
+  });
+  dispose = render(() => <App />, root);
+  const page = within(root);
+  const composer = () => page.getByRole<HTMLTextAreaElement>("combobox", { name: "Message" });
+  await page.findByRole("tab", { name: "Crate sizes" });
+  expect(page.queryByRole("button", { name: "Back to room" })).toBeNull();
+  fireEvent.input(composer(), { target: { value: "Count the crates" } });
+  fireEvent.click(page.getByRole("tab", { name: "Crate sizes" }));
+  fireEvent.input(await page.findByPlaceholderText("Reply in thread…"), { target: { value: "Try the small ones" } });
+  fireEvent.click(page.getByRole("button", { name: "Back to room" }));
+  await waitFor(() => expect(page.getByRole("tab", { name: "Room" }).getAttribute("aria-selected")).toBe("true"));
+  expect(composer().value).toBe("Count the crates");
+  fireEvent.click(page.getByRole("tab", { name: "Crate sizes" }));
+  await waitFor(() => expect(composer().value).toBe("Try the small ones"));
+});
+
+it("opens the thread mention picker at the draft selection", async () => {
+  routes((url) => {
+    if (url === path + "/threads") return Response.json({ items: [thread("th_3", { title: "Crate sizes" })] });
+    if (url.startsWith(path + "/threads/")) return Response.json(feed);
+  });
+  dispose = render(() => <App />, root);
+  const page = within(root);
+  await page.findByPlaceholderText("Message Orchard");
+  expect(page.queryByRole("button", { name: "Mention an agent" })).toBeNull();
+  fireEvent.click(await page.findByRole("tab", { name: "Crate sizes" }));
+  const composer = await page.findByPlaceholderText<HTMLTextAreaElement>("Reply in thread…");
+  fireEvent.input(composer, { target: { value: "Check with today" } });
+  composer.setSelectionRange(6, 10);
+  fireEvent.click(page.getByRole("button", { name: "Mention an agent" }));
+  expect(document.activeElement).toBe(composer);
+  const picker = within(page.getByRole("listbox", { name: "Agents in this room" }));
+  fireEvent.click(picker.getByRole("option", { name: "Pilot" }));
+  expect(composer.value).toBe("Check @pilot today");
+});
+
 it("shows the source in the Room tab and preserves each tab's draft", async () => {
   const around: string[] = [];
   routes((url) => {

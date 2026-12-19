@@ -3,6 +3,7 @@ import { roomMentionId, roomMentions, roomMentionTokens } from "@mage/shared/roo
 import { roomAgentMention } from "../../api/rooms";
 import type { RoomAgentProfile } from "../../lib/room-agents";
 import { Button } from "../ui/Button";
+import { Icon } from "../ui/Icon";
 import { RoomAgentAvatar } from "./RoomAgentAvatar";
 import { FILE_INPUT_ACCEPT } from "../../lib/attachments";
 import type { createChatAttachmentRuntime, PendingFile } from "../../lib/chat-runtime";
@@ -45,6 +46,7 @@ export function RoomComposer(props: {
   drop?: ReturnType<typeof createFileDrop>;
   roomName: string;
   placeholder?: string;
+  showMentionButton?: boolean;
   draft?: ReturnType<typeof createRoomDraft>;
   onAddAgent?: () => void;
 }) {
@@ -106,7 +108,17 @@ export function RoomComposer(props: {
   function accept(agent: RoomAgentProfile) {
     const match = token();
     if (!match) return;
-    place(match.index ?? 0, cursor() + (message().slice(cursor()).match(/^[A-Za-z0-9_-]*/)?.[0].length ?? 0), `@${roomAgentMention(agent)} `);
+    const end = cursor() + (message().slice(cursor()).match(/^[A-Za-z0-9_-]*/)?.[0].length ?? 0);
+    const existingSpace = props.showMentionButton && message()[end] === " ";
+    place(match.index ?? 0, existingSpace ? end + 1 : end, `@${roomAgentMention(agent)} `);
+  }
+  function openMentionPicker() {
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+    const prefix = start && !/\s/.test(message()[start - 1]) ? " @" : "@";
+    const separator = /^[A-Za-z0-9_-]/.test(message().slice(end)) ? " " : "";
+    place(start, end, prefix + separator, start + prefix.length);
+    setPicking(true);
   }
   function insert(agent: RoomAgentProfile) {
     const start = textarea.selectionStart;
@@ -204,6 +216,11 @@ export function RoomComposer(props: {
         }} />
       <ComposerSurface files={attachments}
         attachDisabled={sending()} onAttach={() => fileInput.click()}
+        tools={<Show when={props.showMentionButton && props.agents.length > 0}>
+          <Button variant="ghost" class="pill-btn" aria-label="Mention an agent" disabled={sending()} onClick={openMentionPicker}>
+            <Icon name="at-sign" aria-hidden="true" />
+          </Button>
+        </Show>}
         actions={<ComposerSend type="submit" label="Send" disabled={sending() || (!message().trim() && !attachments.pendingFiles().length)} />}
       >
         <Show when={open()}>

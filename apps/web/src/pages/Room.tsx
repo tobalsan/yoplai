@@ -332,6 +332,13 @@ function RoomView(props: { room: RoomRef }) {
     <style>{chatViewStyles}</style>
     <PageToolbar>
       <div class="room-toolbar">
+        <Show when={isPhone() && activeThread()}>
+          <Tooltip label="Back to room" placement="bottom">
+            <Button variant="ghost" class="chat-toolbar-button" aria-label="Back to room" onClick={() => threads.select()}>
+              <Icon name="arrow-left" aria-hidden="true" />
+            </Button>
+          </Tooltip>
+        </Show>
         <h1 classList={{ "room-toolbar-heading-in-thread": !!activeThread() }}>
           <span class="room-toolbar-hash" aria-hidden="true">#</span>
           <span class="room-toolbar-name">{detail()?.name ?? "Room"}</span>
@@ -426,7 +433,7 @@ function RoomView(props: { room: RoomRef }) {
             const sourceId = paneName === "room" ? roomAnchor : undefined;
             if (paneName === "room") roomAnchor = undefined;
             let openingSource = !!sourceId;
-            let centeredAt: number | undefined;
+            const [centeredAt, setCenteredAt] = createSignal<number>();
             const [following, setFollowing] = createSignal(!sourceId);
             const [flashing, setFlashing] = createSignal<string>();
             const [inForeground, setInForeground] = createSignal(!document.hidden);
@@ -451,7 +458,7 @@ function RoomView(props: { room: RoomRef }) {
                 if (following() && scroller) scroller.scrollTop = scroller.scrollHeight;
                 else {
                   anchor?.();
-                  if (centeredAt !== undefined) centeredAt = scroller?.scrollTop;
+                  if (centeredAt() !== undefined) setCenteredAt(scroller?.scrollTop);
                 }
               });
             }
@@ -464,7 +471,7 @@ function RoomView(props: { room: RoomRef }) {
               const frame = requestAnimationFrame(() => {
                 openingSource = false;
                 if (!scroller || !centerFeedMessage(scroller, anchor.id)) return;
-                centeredAt = scroller.scrollTop;
+                setCenteredAt(scroller.scrollTop);
                 setFlashing(anchor.id);
                 flashTimer = setTimeout(() => setFlashing(undefined), 1200);
               });
@@ -585,8 +592,8 @@ function RoomView(props: { room: RoomRef }) {
                     reveal.onScroll();
                     if (scrollFrame || openingSource) return;
                     const el = event.currentTarget;
-                    if (el.scrollTop === centeredAt) return;
-                    centeredAt = undefined;
+                    if (el.scrollTop === centeredAt()) return;
+                    setCenteredAt(undefined);
                     setFollowing(el.scrollHeight - el.scrollTop - el.clientHeight < 60 && !feed.hasAfter());
                   }}>
                   <Show when={threadId ? activeThread()?.fork : undefined}>{(fork) =>
@@ -638,9 +645,10 @@ function RoomView(props: { room: RoomRef }) {
                     <Button onClick={() => setAttempt((value) => value + 1)}>Retry</Button>
                   </Show>
                   <Show when={feed.hasAfter()}><Button onClick={() => void feed.loadAfter()}>Load later messages</Button></Show>
-                  <Show when={!following() && (feed.hasAfter() || feed.newCount())}>
+                  <Show when={!following() && (centeredAt() !== undefined || feed.hasAfter() || feed.newCount())}>
                     <Button onClick={() => {
                       clearFeedCentering(scroller);
+                      setCenteredAt(undefined);
                       setFollowing(true);
                       void feed.jumpToLatest();
                     }}>Jump to latest</Button>
@@ -682,6 +690,7 @@ function RoomView(props: { room: RoomRef }) {
                 workingAgentIds={feed.roomStatus().roomRuns?.map(({ agentId }) => agentId)}
                 registerReply={(reply) => { replyToAgent = reply; }}
                 placeholder={threadId ? "Reply in thread…" : undefined}
+                showMentionButton={!!threadId}
                 onAddAgent={context().role === "owner" ? openRoom : undefined}
                 onSend={async (message, id, selected) => {
                   await sendWithFiles(() => scope, id, message, selected);
