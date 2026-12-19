@@ -1,0 +1,64 @@
+.ui-modal-overlay:has(> .share-dialog) { align-items: flex-start; overflow-y: auto; }
+.ui-modal.room-dialog.share-dialog {
+  flex: none;
+  max-height: none;
+  margin-block: auto;
+  overflow: visible;
+}
+.share-dialog .ui-modal__body { overflow: visible; }
+.share-add, .share-person { display: flex; align-items: center; }
+.share-add { gap: 8px; margin-bottom: 20px; }
+.share-dialog .share-add .share-picker {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  border-radius: var(--r-md);
+  background: var(--field);
+  color: var(--ink);
+  font-size: var(--type-md);
+}
+.share-dialog .share-picker:focus-within { outline: none; box-shadow: inset 0 0 0 1px var(--accent-ink); }
+.share-dialog .share-picker .user-picker__icon { left: 12px; width: 16px; height: 16px; }
+.share-dialog .share-picker input { padding-inline-start: 36px; }
+.share-dialog .share-picker input::placeholder { color: var(--ink-faint); }
+.share-dialog .share-add .ui-button { height: 36px; }
+.share-dialog .share-add .ui-button:disabled { opacity: .4; filter: none; }
+.share-heading {
+  margin: 0 0 8px; color: var(--ink-muted); font-weight: 600;
+  font-size: var(--type-sm); line-height: var(--leading-sm);
+}
+.share-list { list-style: none; margin: 0 0 22px; padding: 0; }
+.share-person { gap: 12px; padding: 10px 0; }
+.share-person + .share-person { border-top: 1px solid var(--line); }
+.share-person__text {
+  flex: 1; min-width: 0; overflow-wrap: anywhere;
+  font-size: var(--type-md); line-height: var(--leading-md); font-weight: 500;
+}
+.share-avatar {
+  flex: none; width: 32px; height: 32px; border-radius: var(--r-full);
+  display: grid; place-items: center; font-size: var(--type-xs); font-weight: 600;
+  background: var(--field); color: var(--ink-muted);
+}
+.share-role, .share-owner { color: var(--ink-muted); font-size: var(--type-sm); line-height: var(--leading-sm); }
+.share-owner { padding-inline: 8px; white-space: nowrap; }
+.share-role {
+  display: inline-flex; gap: 4px; align-items: center; padding: 4px 8px; border: 0; border-radius: var(--r-md);
+  background: transparent; font-family: inherit; text-align: left; cursor: pointer;
+}
+.share-role:hover:not(:disabled) { background: var(--hover); }
+.share-role:disabled { opacity: .5; cursor: not-allowed; }
+.share-role .lucide { flex: none; width: 14px; height: 14px; color: var(--ink-faint); }
+.share-person .share-role { white-space: nowrap; }
+.share-general { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 4px 0 6px; }
+.share-general__icon .lucide { width: 16px; height: 16px; }
+.share-general__copy { display: grid; justify-items: start; }
+.share-access { min-height: 28px; padding: 0; color: var(--ink); font-size: var(--type-md); line-height: var(--leading-md); font-weight: 500; }
+.share-general__detail { color: var(--ink-muted); font-size: var(--type-sm); line-height: var(--leading-sm); }
+.share-note {
+  display: flex; align-items: flex-start; gap: 8px; margin: 14px 0 12px;
+  color: var(--ink-faint); font-size: var(--type-xs); line-height: var(--leading-xs);
+}
+.share-note .lucide { flex: none; width: 14px; height: 14px; margin-top: 1px; }
+@media (max-width: 760px) {
+  .ui-modal.room-dialog.share-dialog { margin-block: auto 0; }
+}

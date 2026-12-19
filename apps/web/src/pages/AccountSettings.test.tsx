@@ -83,6 +83,7 @@ describe("Archived rooms section", () => {
     serve();
     const page = mount();
     const orchard = await rowOf(page, "Orchard");
+    expect(page.getByText("Archived rooms leave the sidebar. Open one to read it, or restore it.")).toBeTruthy();
     expect(orchard.getByText(/Archived 3h ago/)).toBeTruthy();
     expect(orchard.getByRole("button", { name: "Open" })).toBeTruthy();
     expect(orchard.getByRole("button", { name: "Restore" })).toBeTruthy();
@@ -97,6 +98,19 @@ describe("Archived rooms section", () => {
     const vineyard = await rowOf(page, "Vineyard");
     expect(vineyard.getByText(/Studio/)).toBeTruthy();
     expect(vineyard.getByText(/Archived 1h ago/)).toBeTruthy();
+  });
+
+  it("shows relative dates for rooms archived weeks or months ago", async () => {
+    local = [
+      row("orchard", "Orchard", "owner", hoursAgo(14 * 24)),
+      row("meadow", "Meadow", "read", hoursAgo(35 * 24)),
+    ];
+    linked = [row("vineyard", "Vineyard", "owner", hoursAgo(65 * 24))];
+    serve();
+    const page = mount();
+    expect(await page.findByText("Archived 2 weeks ago")).toBeTruthy();
+    expect(page.getByText("Archived last month")).toBeTruthy();
+    expect(page.getByText("Studio · Archived 2 months ago")).toBeTruthy();
   });
 
   it("opens an archived room on its own gateway", async () => {

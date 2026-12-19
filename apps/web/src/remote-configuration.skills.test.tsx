@@ -15,6 +15,14 @@ import AdminSkills from "./pages/admin/Skills";
 vi.mock("./auth/client", () => ({ useSession: () => () => ({ isPending: false, data: null }) }));
 vi.mock("./api/main-agent", () => ({ fetchMainAgentOptions: vi.fn().mockResolvedValue({ agents: [], preference: { accessible: false } }) }));
 
+const generalAccess = () => within(document.body).getByRole("button", { name: "General access" });
+async function setGeneral(label: string) {
+  generalAccess().click();
+  const menu = within(document.body).getByRole("menu", { name: "General access" });
+  within(menu).getByRole("menuitemradio", { name: label }).click();
+  await tick();
+}
+
 const east = relayPrefix("east");
 const west = relayPrefix("west");
 
@@ -408,11 +416,8 @@ describe("skills of a chosen gateway", () => {
       await vi.waitFor(() => expect(labelled("Share East Skill")).not.toBeNull());
       labelled("Share East Skill")!.click();
       await vi.waitFor(() => expect(log()).toContain(`GET ${east}/api/skills/recipients`));
-      await vi.waitFor(() => expect(document.querySelector('select[aria-label="General access"]')).not.toBeNull());
-      const general = document.querySelector<HTMLSelectElement>('select[aria-label="General access"]')!;
-      general.value = "all";
-      general.dispatchEvent(new Event("change", { bubbles: true }));
-      await tick();
+      await vi.waitFor(() => generalAccess());
+      await setGeneral("Everyone on the platform");
       Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find((item) => item.textContent?.trim() === "Save")!.click();
       await vi.waitFor(() => expect(writes().find((request) => request.url === `${east}/api/skill-ids/${wire("same-id")}/shares`)?.body).toEqual({ shares: [{ kind: "all", mode: "read" }] }));
     });
@@ -731,9 +736,8 @@ it("reads shares after an uncertain save before retry", async () => {
   mount("/skills?gateway=east");
   await vi.waitFor(() => expect(labelled("Share East Skill")).not.toBeNull());
   labelled("Share East Skill")!.click();
-  await vi.waitFor(() => expect(document.querySelector('[aria-label="General access"]')).not.toBeNull());
-  const general = document.querySelector<HTMLSelectElement>('[aria-label="General access"]')!;
-  general.value = "all"; general.dispatchEvent(new Event("change", { bubbles: true })); await tick();
+  await vi.waitFor(() => generalAccess());
+  await setGeneral("Everyone on the platform");
   const save = () => Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find(x => x.textContent?.trim() === "Save")!;
   await vi.waitFor(() => expect(save().disabled).toBe(false)); save().click();
   await vi.waitFor(() => expect(document.body.textContent).toContain("The remote gateway is offline.")); await tick();
@@ -856,23 +860,19 @@ describe("recovery of uncertain dialog writes", () => {
     mount("/skills?gateway=east");
     await vi.waitFor(() => expect(labelled("Share East Skill")).not.toBeNull());
     labelled("Share East Skill")!.click();
-    await vi.waitFor(() => expect(document.querySelector('[aria-label="General access"]')).not.toBeNull());
-  };
-  const setGeneral = async (value: string) => {
-    const general = document.querySelector<HTMLSelectElement>('[aria-label="General access"]')!;
-    general.value = value; general.dispatchEvent(new Event("change", { bubbles: true })); await tick();
+    await vi.waitFor(() => generalAccess());
   };
 
   it("replaces the share draft with the shares that the recovery read returns", async () => {
     await openShare();
-    await setGeneral("all");
+    await setGeneral("Everyone on the platform");
     // The remote saved the change but the answer failed. The read shows the saved shares.
     gateways.on("PUT", `${east}/api/skill-ids/${wire("same-id")}/shares`, { status: 502, json: { error: "gateway_offline" } });
     gateways.on("GET", `${east}/api/skills`, { json: groups(skill("same-id", "East Skill", { shares: [{ kind: "all", mode: "read" }] })) });
     const readsBefore = log().filter((entry) => entry === `GET ${east}/api/skills`).length;
     dialogButton("Save")!.click();
     await vi.waitFor(() => expect(log().filter((entry) => entry === `GET ${east}/api/skills`).length).toBeGreaterThan(readsBefore));
-    await vi.waitFor(() => expect(document.querySelector<HTMLSelectElement>('[aria-label="General access"]')!.value).toBe("all"));
+    await vi.waitFor(() => expect(generalAccess().textContent).toBe("Everyone on the platform"));
     // The draft now equals the saved state, so a second Save has nothing to send.
     await vi.waitFor(() => expect(dialogButton("Save")!.disabled).toBe(true));
     dialogButton("Save")!.click(); await tick();
@@ -881,17 +881,17 @@ describe("recovery of uncertain dialog writes", () => {
 
   it("drops a draft change that the recovery read does not show", async () => {
     await openShare();
-    await setGeneral("all");
+    await setGeneral("Everyone on the platform");
     gateways.on("PUT", `${east}/api/skill-ids/${wire("same-id")}/shares`, { status: 502, json: { error: "gateway_offline" } });
     const readsBefore = log().filter((entry) => entry === `GET ${east}/api/skills`).length;
     dialogButton("Save")!.click();
     await vi.waitFor(() => expect(log().filter((entry) => entry === `GET ${east}/api/skills`).length).toBeGreaterThan(readsBefore));
-    await vi.waitFor(() => expect(document.querySelector<HTMLSelectElement>('[aria-label="General access"]')!.value).toBe("restricted"));
+    await vi.waitFor(() => expect(generalAccess().textContent).toBe("Only people with access"));
   });
 
   it("keeps Save off after a failed save and a failed read, then turns it on after Read shares works", async () => {
     await openShare();
-    await setGeneral("all");
+    await setGeneral("Everyone on the platform");
     gateways.on("PUT", `${east}/api/skill-ids/${wire("same-id")}/shares`, { status: 502, json: { error: "gateway_offline" } });
     let failing = true;
     gateways.on("GET", `${east}/api/skills`, () => failing ? { status: 502, json: { error: "gateway_offline" } } : { json: groups(skill("same-id", "East Skill")) });
@@ -903,13 +903,13 @@ describe("recovery of uncertain dialog writes", () => {
     failing = false;
     dialogButton("Read shares")!.click();
     await vi.waitFor(() => expect(dialogButton("Read shares")).toBeUndefined());
-    await setGeneral("all");
+    await setGeneral("Everyone on the platform");
     await vi.waitFor(() => expect(dialogButton("Save")!.disabled).toBe(false));
   });
 
   it("ignores a recovery read that ends after the share dialog closes", async () => {
     await openShare();
-    await setGeneral("all");
+    await setGeneral("Everyone on the platform");
     gateways.on("PUT", `${east}/api/skill-ids/${wire("same-id")}/shares`, { status: 502, json: { error: "gateway_offline" } });
     let release: (() => void) | undefined;
     gateways.on("GET", `${east}/api/skills`, () => new Promise<FakeAnswer>((resolve) => { release = () => resolve({ json: groups(skill("same-id", "East Skill")) }); }));

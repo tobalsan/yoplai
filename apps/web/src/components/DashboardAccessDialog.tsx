@@ -1,13 +1,21 @@
 import { Icon } from "./ui/Icon";
 import { For, Show, createMemo, createResource, createSignal, onCleanup } from "solid-js";
 import { fetchDashboardRecipients, saveDashboardShares, type DashboardRow, type DashboardShare } from "../api/dashboards";
+import { ActionMenu } from "./ui/ActionMenu";
 import { Modal } from "./ui/Modal";
 import { Button } from "./ui/Button";
 import { UserPicker } from "./UserPicker";
 import { UserAvatar } from "./UserAvatar";
 import { useRequester } from "../lib/requester";
+import "./RoomDialog.css";
+import "./DashboardAccessDialog.css";
 
 type Mode = "read" | "write";
+const modes = ["read", "write"] as const;
+const defaultModes = { read: "Can view", write: "Can edit" };
+const restrictedAccess = "Only people with access";
+const platformAccess = "Everyone on the platform";
+
 type UserShare = Extract<DashboardShare, { kind: "user" }>;
 
 export function DashboardAccessDialog(props: {
@@ -91,81 +99,72 @@ export function DashboardAccessDialog(props: {
     await recover(mine);
     if (!disposed && mine === attempt) setBusy(false);
   };
+  const modeLabel = (mode: Mode) => props.modeLabels?.[mode] ?? defaultModes[mode];
+  const platformVerbs = () => (props.platformReadOnly ? modes.slice(0, 1) : modes)
+    .map((mode) => modeLabel(mode).replace(/^Can /i, "").toLowerCase()).join(" or ");
+  const roleItems = (selected: Mode, choose: (mode: Mode) => void) =>
+    modes.map((mode) => ({ label: modeLabel(mode), checked: selected === mode, onSelect: () => choose(mode) }));
+  let generalAccess!: HTMLDivElement;
+
   return (
-    <Modal title={`Share "${props.dashboard.title}"`} onClose={props.onClose} dismissible={!busy()} error={error()}
+    <Modal title={`Share “${props.dashboard.title}”`} class="room-dialog share-dialog" closeButton onClose={props.onClose} dismissible={!busy()} error={error()}
       footer={<><Button variant="secondary" disabled={busy()} onClick={props.onClose}>Cancel</Button><Button variant="primary" disabled={busy() || unknown() || !changed() || recipients.loading || !!recipients.error} onClick={() => void save()}>{busy() ? "Saving…" : "Save"}</Button></>}>
       <Show when={recipients.error}><p role="alert">Unable to load users.</p></Show>
       <Show when={unknown()}><p role="alert">The shares could not be read after the error, and the change may have happened. <Button variant="secondary" disabled={busy()} onClick={() => void retryRead()}>Read shares</Button></p></Show>
       <div class="share-add">
-        <UserPicker class="share-select" value={selected()} onChange={setSelected} onEnter={add} disabled={busy() || recipients.loading}
+        <UserPicker class="share-picker" value={selected()} onChange={setSelected} onEnter={add} disabled={busy() || recipients.loading}
           users={users().filter((user) => !userShares().some((share) => share.id === user.id)).map((user) => ({ id: user.id, label: `${user.name} (${user.email})`, name: user.name, image: user.image }))} />
         <Button variant="primary" disabled={busy() || !selected()} onClick={add}>Add</Button>
       </div>
       <h3 class="share-heading">People with access</h3>
       <ul class="share-list">
-        <li class="share-person">
+        <li class="share-person" title={owner()?.email ?? undefined}>
           <UserAvatar class="share-avatar" name={owner()?.name ?? "You"} email={owner()?.email} image={owner()?.image} />
-          <span class="share-person__text"><strong>You</strong></span>
+          <span class="share-person__text">You</span>
           <span class="share-owner">Owner</span>
         </li>
-        <For each={userShares()}>{(share, index) => {
-          const user = () => users().find((candidate) => candidate.id === share.id);
+        <For each={userShares().map((share) => share.id)}>{(id, index) => {
+          const user = () => users().find((candidate) => candidate.id === id);
           const name = () => user()?.name ?? "Unavailable account";
+          const mode = () => userShares()[index()]?.mode ?? "read";
           return (
-            <li class="share-person">
+            <li class="share-person" title={user()?.email ?? undefined}>
               <UserAvatar class="share-avatar" name={user()?.name} email={user()?.email} image={user()?.image} />
-              <span class="share-person__text">
-                <strong>{name()}</strong>
-                <Show when={user()}><span>{user()!.email}</span></Show>
-              </span>
-              <select class="share-select" aria-label={`Permission for ${name()}`} value={share.mode} disabled={busy()}
-                onChange={(event) => { const mode = event.currentTarget.value as Mode; setUserShares(userShares().map((entry, i) => i === index() ? { ...entry, mode } : entry)); }}>
-                <option value="read">{props.modeLabels?.read ?? "Can view"}</option><option value="write">{props.modeLabels?.write ?? "Can edit"}</option>
-              </select>
-              <button type="button" class="share-remove" aria-label={`Remove ${name()}`} disabled={busy()}
-                onClick={() => setUserShares(userShares().filter((_, i) => i !== index()))}>
-                <Icon name="x" aria-hidden="true" />
-              </button>
+              <span class="share-person__text">{name()}</span>
+              <ActionMenu label={`Permission for ${name()}`} class="share-role" disabled={busy()} fitViewport selection
+                trigger={<>{modeLabel(mode())}<Icon name="chevron-down" aria-hidden="true" /></>}
+                items={[
+                  ...roleItems(mode(), (next) => setUserShares((shares) => shares.map((share) => share.id === id ? { ...share, mode: next } : share))),
+                  { label: "Remove", danger: true, onSelect: () => {
+                    setUserShares((shares) => shares.filter((share) => share.id !== id));
+                    generalAccess.querySelector("button")?.focus();
+                  } },
+                ]} />
             </li>
           );
         }}</For>
       </ul>
       <h3 class="share-heading">General access</h3>
       <div class="share-general">
-        <span class="share-avatar" aria-hidden="true"><Icon name={everyoneMode() ? "globe" : "lock"} /></span>
-        <select class="share-select" aria-label="General access" disabled={busy()} value={everyoneMode() ? "all" : "restricted"}
-          onChange={(event) => setEveryoneMode(event.currentTarget.value === "all" ? everyoneMode() ?? "read" : null)}>
-          <option value="restricted">Only people with access</option>
-          <option value="all">Everyone on the platform</option>
-        </select>
-        <Show when={everyoneMode()}>
-          <select class="share-select" aria-label="Everyone permission" disabled={busy()} value={everyoneMode()!}
-            onChange={(event) => setEveryoneMode(event.currentTarget.value as Mode)}>
-            <option value="read">{props.modeLabels?.read ?? "Can view"}</option><Show when={!props.platformReadOnly}><option value="write">{props.modeLabels?.write ?? "Can edit"}</option></Show>
-          </select>
-        </Show>
+        <span class="share-avatar share-general__icon" aria-hidden="true"><Icon name={everyoneMode() ? "globe" : "lock"} /></span>
+        <div class="share-general__copy" ref={generalAccess}>
+          <ActionMenu label="General access" class="share-role share-access" disabled={busy()} fitViewport selection
+            trigger={<>{everyoneMode() ? platformAccess : restrictedAccess}<Icon name="chevron-down" aria-hidden="true" /></>}
+            items={[
+              { label: restrictedAccess, checked: !everyoneMode(), onSelect: () => setEveryoneMode(null) },
+              { label: platformAccess, checked: !!everyoneMode(), onSelect: () => setEveryoneMode((current) => current ?? "read") },
+            ]} />
+          <span class="share-general__detail">{everyoneMode() ? "Or only people with access." : `Or ${platformAccess}, who can ${platformVerbs()}.`}</span>
+        </div>
+        <Show when={everyoneMode()}>{(mode) => (
+          <Show when={!props.platformReadOnly} fallback={<span class="share-owner">{modeLabel("read")}</span>}>
+            <ActionMenu label="Everyone permission" class="share-role" disabled={busy()} fitViewport selection
+              trigger={<>{modeLabel(mode())}<Icon name="chevron-down" aria-hidden="true" /></>}
+              items={roleItems(mode(), setEveryoneMode)} />
+          </Show>
+        )}</Show>
       </div>
       <p class="share-note"><Icon name="info" aria-hidden="true" />{props.note ?? "People see this page and its live data. Editors see drafts. Publishing also needs access to the agent."}</p>
-      <style>{`
-        .share-add, .share-person, .share-general { display: flex; align-items: center; gap: 10px; }
-        .share-add .share-select { flex: 1; min-width: 0; }
-        .share-heading { margin: 20px 0 8px; font-size: 13px; font-weight: 600; color: var(--ink); }
-        .share-list { list-style: none; margin: 0; padding: 0; }
-        .share-person { padding: 8px 0; border-bottom: 1px solid var(--line); }
-        .share-person__text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-        .share-person__text strong { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
-        .share-person__text span, .share-owner { font-size: 12px; color: var(--ink-muted); overflow-wrap: anywhere; }
-        .share-avatar { flex: none; width: 32px; height: 32px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; background: var(--hover); color: var(--ink-muted); border: 1px solid var(--line); }
-        .share-general { padding-top: 4px; flex-wrap: wrap; }
-        .share-select { padding: 7px 8px; font: inherit; font-size: 13px; color: var(--ink); background: var(--surface); border: 1px solid var(--line-control); border-radius: 6px; }
-        .share-select:hover:not(:disabled) { background: var(--hover); }
-        .share-select:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-        .share-remove { flex: none; width: 28px; height: 28px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-muted); cursor: pointer; }
-        .share-remove:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
-        .share-remove:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-        .share-note { display: flex; gap: 8px; margin: 20px 0 0; font-size: 12px; color: var(--ink-muted); }
-        .share-note .lucide { margin-top: 2px; }
-      `}</style>
     </Modal>
   );
 }
