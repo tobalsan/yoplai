@@ -131,7 +131,14 @@
 @media (max-width: 768px) {
   .room-panel-rm { opacity: 1; }
   .room-panel-h { gap: 8px; }
-  .room-panel-h .room-panel-sub { margin-right: 4px; }
+  .room-panel-h .room-panel-sub {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    margin-right: 4px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
   .room-view .panel-surface-header .room-panel-icon-btn { width: 44px; height: 44px; }
   :is(.room-panel-rm, .room-panel-working, .room-panel-access, .room-panel-link) { position: relative; }
   :is(.room-panel-rm, .room-panel-working, .room-panel-access, .room-panel-link)::after {

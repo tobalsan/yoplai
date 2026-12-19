@@ -22,7 +22,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
-- Split room details and instructions into resizable panels, and open live runs directly from the room agent list.
+- Split room details and instructions into resizable panels, and open live runs directly from the room agent list. Longer room ownership labels can wrap on phones.
 
 - Redesigned the room toolbar with participant faces, direct access to instructions, and room and thread titles.
 - Refreshed Durable chat subagent rows and running indicators, and added readable, timed Pi SDK tool entries in the side-panel log.
