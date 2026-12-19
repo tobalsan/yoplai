@@ -436,8 +436,8 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
           /* Keep the collapsed width at zero so closing never animates space back into the page. */
           min-width: var(--agent-sidebar-width);
           overflow: visible;
-          background: var(--surface);
-          box-shadow: 8px 0 24px rgb(0 0 0 / 12%), 1px 0 0 rgb(0 0 0 / 4%);
+          background: var(--canvas);
+          box-shadow: 1px 0 0 var(--line), var(--elev-3);
           transition: none;
         }
         .agent-sidebar-slot.agent-sidebar-peek-opening {
@@ -499,7 +499,7 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
           position: absolute;
           inset: 0;
           z-index: 39;
-          background: rgb(0 0 0 / 45%);
+          background: var(--scrim);
         }
         @media (max-width: 768px) {
           .shell-toolbar { gap: 4px; }
@@ -509,7 +509,7 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
             inset: 0 auto 0 0;
             z-index: 40;
             width: calc(56px + var(--agent-sidebar-width));
-            box-shadow: 12px 0 24px color-mix(in srgb, var(--scrim) 50%, transparent);
+            box-shadow: var(--elev-3);
             transition: transform 200ms ease-out, visibility 200ms;
           }
           .left-nav-drawer.drawer-rail-only { width: 56px; }

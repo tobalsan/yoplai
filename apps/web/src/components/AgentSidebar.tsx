@@ -167,7 +167,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
         } else if (openMenu() === owner) closeMenu();
       }}>
         <summary aria-label={menuProps.label} hidden={!!menuProps.openWith} tabIndex={menuProps.openWith ? -1 : undefined}>
-          {menuProps.trigger ?? "⋯"}
+          {menuProps.trigger ?? <Icon name="ellipsis" size={16} aria-hidden="true" />}
         </summary>
         <Show when={openMenu() === owner}>
           <Portal>
@@ -876,19 +876,25 @@ export function AgentSidebar(props: AgentSidebarProps) {
           width: 100%;
           height: 100%;
           background: var(--canvas);
-          border-right: 1px solid var(--line-control);
+          border-right: 1px solid var(--line);
           display: flex;
           flex-direction: column;
           overflow: hidden;
         }
 
+        .agent-sidebar-peek .agent-sidebar-shell { border-right-color: transparent; }
+
         .sidebar-content {
           flex: 1;
           min-height: 0;
-          padding: 8px 10px 14px;
+          padding: 2px 10px 16px 6px;
           display: flex;
           flex-direction: column;
           gap: 16px;
+        }
+
+        .sidebar-content:has(.durable-pinned-shelf) {
+          padding-top: 0;
         }
 
         .sidebar-sessions {
@@ -1115,13 +1121,13 @@ export function AgentSidebar(props: AgentSidebarProps) {
           gap: 2px;
           opacity: 0;
           pointer-events: none;
-          background: linear-gradient(to right, transparent, var(--hover) 40%);
-          border-radius: 0 8px 8px 0;
+          background: linear-gradient(to right, transparent, var(--row-bg, var(--hover)) 40%);
+          border-radius: 0 var(--r-md) var(--r-md) 0;
         }
 
         /* Reserve room for the menu button only while it shows, so titles use the full row otherwise. */
-        .session-row-wrap:is(:hover, :focus-within) :is(.session-row, .chat-project-header),
-        .session-row-wrap:has(> .session-actions[open]) :is(.session-row, .chat-project-header) {
+        .session-row-wrap:where(:not(.durable-pinned-tile)):is(:hover, :focus-within) :is(.session-row, .chat-project-header),
+        .session-row-wrap:where(:not(.durable-pinned-tile)):has(> .session-actions[open]) :is(.session-row, .chat-project-header) {
           padding-right: 40px;
         }
 
@@ -1140,13 +1146,18 @@ export function AgentSidebar(props: AgentSidebarProps) {
         .session-actions summary {
           display: grid;
           place-items: center;
-          width: 28px;
-          height: 28px;
-          border-radius: 6px;
+          width: 26px;
+          height: 26px;
+          border-radius: var(--r-md);
+          color: var(--ink-faint);
           cursor: pointer;
           list-style: none;
-          font-size: 18px;
+          font-size: 16px;
           line-height: 1;
+        }
+
+        .session-actions summary:focus-visible {
+          outline-color: var(--focus-ring);
         }
 
         .session-actions summary::-webkit-details-marker {
