@@ -10,6 +10,15 @@ import { ConfirmDialog } from "./ui/ConfirmDialog";
 type Archive = { rooms: SidebarRoom[]; failed: string[]; error?: string };
 
 const sameRoom = (a: SidebarRoom, b: SidebarRoom) => a.id === b.id && a.gateway === b.gateway;
+const archiveTimeFormat = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+
+function archivedTime(timestamp: number, now: number): string {
+  const days = Math.floor((now - timestamp) / 86_400_000);
+  if (days < 7) return relativeTime(timestamp, now);
+  if (days < 28) return archiveTimeFormat.format(-Math.floor(days / 7), "week");
+  if (days < 365) return archiveTimeFormat.format(-Math.max(1, Math.floor(days / 30)), "month");
+  return archiveTimeFormat.format(-Math.floor(days / 365), "year");
+}
 
 /** The "Archived rooms" section of Account settings: open, restore or delete the rooms that left the sidebar. */
 export function ArchivedRooms() {
@@ -101,7 +110,7 @@ export function ArchivedRooms() {
                 <span class="archived-room-title">{room.name}</span>
                 <span class="archived-room-meta">
                   <Show when={room.gateway}>{(gateway) => <>{gateway()} · </>}</Show>
-                  Archived {relativeTime(room.archivedAt ?? now(), now())}
+                  Archived {archivedTime(room.archivedAt ?? now(), now())}
                 </span>
               </div>
               <div class="archived-room-actions">
@@ -148,8 +157,8 @@ const styles = `
   }
   .archived-room-title { color: var(--ink); font-size: var(--type-md); line-height: var(--leading-md); font-weight: 500; }
   .archived-room-meta { color: var(--ink-muted); font-size: var(--type-sm); line-height: var(--leading-sm); }
-  .archived-room-actions { display: flex; gap: 6px; }
-  .archived-room-actions .ui-button { background: transparent; }
+  .archived-room-actions { display: flex; gap: 4px; }
+  .archived-room-actions .ui-button { border: 0; background: transparent; box-shadow: inset 0 0 0 1px var(--line-control); }
   .archived-room-actions .ui-button:hover { background: var(--field); }
   .archived-room-actions .archived-room-delete { color: var(--danger); }
   .archived-room-actions .archived-room-delete:hover { background: var(--danger-wash); }

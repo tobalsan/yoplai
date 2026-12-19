@@ -100,6 +100,19 @@ describe("Archived rooms section", () => {
     expect(vineyard.getByText(/Archived 1h ago/)).toBeTruthy();
   });
 
+  it("shows relative dates for rooms archived weeks or months ago", async () => {
+    local = [
+      row("orchard", "Orchard", "owner", hoursAgo(14 * 24)),
+      row("meadow", "Meadow", "read", hoursAgo(35 * 24)),
+    ];
+    linked = [row("vineyard", "Vineyard", "owner", hoursAgo(65 * 24))];
+    serve();
+    const page = mount();
+    expect(await page.findByText("Archived 2 weeks ago")).toBeTruthy();
+    expect(page.getByText("Archived last month")).toBeTruthy();
+    expect(page.getByText("Studio · Archived 2 months ago")).toBeTruthy();
+  });
+
   it("opens an archived room on its own gateway", async () => {
     serve();
     const page = mount();

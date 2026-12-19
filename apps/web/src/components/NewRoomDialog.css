@@ -58,4 +58,7 @@
 }
 .nr-cb .lucide { width: 13px; height: 13px; stroke-width: 2.5; }
 .nr-pk[aria-checked="true"] .nr-cb { background: var(--ink); box-shadow: none; color: var(--on-ink); }
-@media (max-width: 760px) { .nr-where { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px) {
+  .nr-where { grid-template-columns: minmax(0, 1fr); }
+  .new-room-dialog .ui-modal__footer .ui-button--primary { white-space: normal; line-height: var(--leading-xs); }
+}
