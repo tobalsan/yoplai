@@ -1,71 +1,73 @@
-:root {
+/* Defaults from docs/design/tokens.css. */
+:where(:root) {
   color-scheme: light;
   --dk-font:
     -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI",
     system-ui, ui-sans-serif, Roboto, "Helvetica Neue", Arial, sans-serif;
-  --dk-radius: 12px;
-  --dk-bg: #f6f7f9;
-  --dk-surface: #fdfdfe;
-  --dk-text: #1a1c21;
-  --dk-muted: #626874;
-  --dk-border: #e1e4e9;
-  --dk-accent: #3a62d7;
-  --dk-positive: #16794b;
-  --dk-negative: #c43b3b;
-  --dk-warning: #cf8a1f;
-  --dk-info: #2e6bbf;
-  --dk-chart-2: #1f9483;
-  --dk-chart-3: #d08a22;
-  --dk-chart-4: #c0567a;
-  --dk-chart-5: #6f7a8e;
-  --dk-chart-6: #7f9433;
-  --dk-link-mix: 82%;
+  --dk-radius: 7px; /* radius-md (--r-md) */
+  --_dk-control-radius: 5px; /* radius-sm (--r-sm) */
+  --dk-bg: var(--_dk-theme-bg, #f7f7f5); /* canvas */
+  --dk-surface: var(--_dk-theme-surface, #ffffff); /* surface */
+  --dk-text: var(--_dk-theme-text, #0b0b0b); /* ink */
+  --dk-muted: var(--_dk-theme-muted, #5c5c58); /* ink-muted */
+  --dk-border: var(--_dk-theme-border, #dddddd); /* line-control over surface */
+  --dk-accent: var(--_dk-theme-accent, #f2681c); /* accent */
+  --dk-positive: #1f6b45; /* success */
+  --dk-negative: #b42318; /* danger */
+  --dk-warning: #8a5a12; /* warning */
+  --dk-info: #5c5c58; /* ink-muted */
+  --dk-chart-2: #057e70;
+  --dk-chart-3: #30302a;
+  --dk-chart-4: #8b3068;
+  --dk-chart-5: #84741a;
+  --dk-chart-6: #88877e;
+  --_dk-link-ink: rgb(from var(--dk-accent) calc(r - 58) calc(g - 33) calc(b - 18)); /* accent-ink */
   font: 14px/1.5 var(--dk-font);
   background: var(--dk-bg);
   color: var(--dk-text);
 }
-[data-theme="dark"] {
+:where([data-theme="dark"]) {
   color-scheme: dark;
-  --dk-bg: #111317;
-  --dk-surface: #181a1f;
-  --dk-text: #e8e9ec;
-  --dk-muted: #9ba1ad;
-  --dk-border: #2b2e36;
-  --dk-accent: #86a5ff;
-  --dk-positive: #4dc28c;
-  --dk-negative: #f07474;
-  --dk-warning: #dfa24c;
-  --dk-info: #79aaf5;
-  --dk-chart-2: #45c0a8;
-  --dk-chart-3: #eeb050;
-  --dk-chart-4: #e97fa1;
-  --dk-chart-5: #9ea8b9;
-  --dk-chart-6: #b5c661;
-  --dk-link-mix: 55%;
+  --dk-bg: var(--_dk-theme-bg, #0b0b0b); /* canvas */
+  --dk-surface: var(--_dk-theme-surface, #121212); /* surface */
+  --dk-text: var(--_dk-theme-text, #f5f5f3); /* ink */
+  --dk-muted: var(--_dk-theme-muted, #a8a8a3); /* ink-muted */
+  --dk-border: var(--_dk-theme-border, #333333); /* line-control over surface */
+  --dk-accent: var(--_dk-theme-accent, #f2681c); /* accent */
+  --dk-positive: #7fcf9f; /* success */
+  --dk-negative: #f47c7c; /* danger */
+  --dk-warning: #e0b064; /* warning */
+  --dk-info: #a8a8a3; /* ink-muted */
+  --dk-chart-2: #28b29f;
+  --dk-chart-3: #dcdcd3;
+  --dk-chart-4: #e896d2;
+  --dk-chart-5: #b7c957;
+  --dk-chart-6: #777770;
+  --_dk-link-ink: rgb(from var(--dk-accent) calc(r + 13) calc(g + 34) calc(b + 48)); /* accent-ink */
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
+  :where(:root:not([data-theme="light"])) {
     color-scheme: dark;
-    --dk-bg: #111317;
-    --dk-surface: #181a1f;
-    --dk-text: #e8e9ec;
-    --dk-muted: #9ba1ad;
-    --dk-border: #2b2e36;
-    --dk-accent: #86a5ff;
-    --dk-positive: #4dc28c;
-    --dk-negative: #f07474;
-    --dk-warning: #dfa24c;
-    --dk-info: #79aaf5;
-    --dk-chart-2: #45c0a8;
-    --dk-chart-3: #eeb050;
-    --dk-chart-4: #e97fa1;
-    --dk-chart-5: #9ea8b9;
-    --dk-chart-6: #b5c661;
-    --dk-link-mix: 55%;
+    --dk-bg: var(--_dk-theme-bg, #0b0b0b); /* canvas */
+    --dk-surface: var(--_dk-theme-surface, #121212); /* surface */
+    --dk-text: var(--_dk-theme-text, #f5f5f3); /* ink */
+    --dk-muted: var(--_dk-theme-muted, #a8a8a3); /* ink-muted */
+    --dk-border: var(--_dk-theme-border, #333333); /* line-control over surface */
+    --dk-accent: var(--_dk-theme-accent, #f2681c); /* accent */
+    --dk-positive: #7fcf9f; /* success */
+    --dk-negative: #f47c7c; /* danger */
+    --dk-warning: #e0b064; /* warning */
+    --dk-info: #a8a8a3; /* ink-muted */
+    --dk-chart-2: #28b29f;
+    --dk-chart-3: #dcdcd3;
+    --dk-chart-4: #e896d2;
+    --dk-chart-5: #b7c957;
+    --dk-chart-6: #777770;
+    --_dk-link-ink: rgb(from var(--dk-accent) calc(r + 13) calc(g + 34) calc(b + 48)); /* accent-ink */
   }
 }
 /* Derived tokens follow any theme override of the base tokens above. */
-:root {
+:where(:root) {
   --dk-surface-2: color-mix(in oklab, var(--dk-surface) 95%, var(--dk-text));
   --dk-border-subtle: color-mix(
     in oklab,
@@ -73,11 +75,13 @@
     var(--dk-surface)
   );
   --dk-faint: color-mix(in oklab, var(--dk-muted) 72%, var(--dk-surface));
-  --dk-link: color-mix(
+  /* Honor a dashboard-provided link mix when present. */
+  --_dk-link-mixed: color-mix(
     in oklab,
     var(--dk-accent) var(--dk-link-mix),
     var(--dk-text)
   );
+  --dk-link: var(--_dk-link-mixed, var(--_dk-link-ink));
   --dk-chart-1: var(--dk-accent);
 }
 * {
@@ -419,7 +423,7 @@ select,
   color: inherit;
   background: var(--dk-surface);
   border: 1px solid var(--dk-border);
-  border-radius: 8px;
+  border-radius: var(--_dk-control-radius);
   padding: 6px 10px;
   min-height: 32px;
   transition:
@@ -469,7 +473,7 @@ input[type="range"] {
   padding: 3px;
   background: var(--dk-surface-2);
   border: 1px solid var(--dk-border-subtle);
-  border-radius: 10px;
+  border-radius: var(--_dk-control-radius);
 }
 .dk-tab,
 .dk-segmented button {
@@ -479,7 +483,7 @@ input[type="range"] {
   color: var(--dk-muted);
   background: transparent;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--_dk-control-radius);
   padding: 5px 12px;
   transition:
     color 0.15s,
@@ -596,7 +600,7 @@ input[type="range"] {
   color: var(--dk-link);
   background: none;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--_dk-control-radius);
   padding: 5px 8px;
 }
 .dk-link-button:hover {
@@ -746,7 +750,7 @@ textarea[data-edit] {
   color: inherit;
   background: var(--dk-surface);
   border: 1px solid var(--dk-border);
-  border-radius: 8px;
+  border-radius: var(--_dk-control-radius);
   padding: 6px 10px;
   min-height: 32px;
   resize: vertical;
