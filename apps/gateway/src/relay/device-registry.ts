@@ -10,6 +10,7 @@ import {
   type DeviceCall,
   type DeviceResult,
 } from "@mage/shared";
+import { logInfo } from "../logging.js";
 import { roomCapabilities, roomDeviceName, type RoomDeviceEndpoint, type RoomPeerHub } from "../rooms/peer-hub.js";
 
 /** Deadline of one device call. It is shorter than the 300 s default of a sandbox tool call. */
@@ -112,6 +113,7 @@ export class DeviceRegistry {
         connection = new DeviceConnection(socket, message.deviceName, isAuthorized);
         const previous = this.connections.get(userId);
         this.connections.set(userId, connection);
+        logInfo("device link connected", { userId, deviceName: connection.deviceName });
         if (previous) {
           previous.rooms?.close();
           previous.failPending(new Error(`${DEVICE_OFFLINE_CALL_TEXT} The link was replaced by a new connection during the call.`));
@@ -153,8 +155,9 @@ export class DeviceRegistry {
     // ws closes the socket after the error, and the close handler fails the pending calls.
     socket.on("error", () => socket.terminate());
 
-    socket.on("close", () => {
+    socket.on("close", (code) => {
       if (!connection) return;
+      logInfo("device link closed", { userId, deviceName: connection.deviceName, code });
       connection.rooms?.close();
       if (this.connections.get(userId) === connection) this.connections.delete(userId);
       connection.failPending(new Error(`${DEVICE_OFFLINE_CALL_TEXT} The link dropped during the call, so the call may have run.`));

@@ -11,7 +11,7 @@ vi.mock("ws", async () => {
     sent: Array<Record<string, unknown>> = [];
     constructor() { super(); state.sockets.push(this); }
     send(raw: string) { this.sent.push(JSON.parse(raw)); }
-    close() { this.readyState = 3; this.emit("close"); }
+    close() { this.readyState = 3; this.emit("close", 1006, Buffer.alloc(0)); }
     terminate() { this.close(); }
   }
   return { WebSocket };
