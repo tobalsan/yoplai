@@ -12,6 +12,7 @@ type Activity = {
   excerpt: string;
   unread: boolean;
   workingThread?: string;
+  working?: { main: boolean; threads: string[] };
   threadReply?: { thread: string; text: string; at: number };
   lastMessageAt?: number;
   ownExcerpt?: true;

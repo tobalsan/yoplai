@@ -2451,6 +2451,7 @@ export class DurableHost {
     const conversations = await this.conversationActivity(owner);
     if (!conversations) return;
     const { mainActivity, threadActivities } = conversations;
+    const workingThreads: string[] = [];
     let workingThread: string | undefined;
     let workingAt = -Infinity;
     let lastResponseAt = mainActivity.lastResponseAt;
@@ -2459,6 +2460,7 @@ export class DurableHost {
     for (const { id, thread, activity } of threadActivities) {
       const name = thread.title ?? "New thread";
       const activityAt = thread.lastActivityAt ?? activity.lastMessageAt ?? thread.createdAt;
+      if (activity.running) workingThreads.push(id);
       if (!mainActivity.running && activity.running && activityAt > workingAt) {
         workingThread = name;
         workingAt = activityAt;
@@ -2475,6 +2477,7 @@ export class DurableHost {
     const lastMessageAt = threadReply?.at ?? mainActivity.lastMessageAt;
     return {
       running: mainActivity.running || workingThread !== undefined,
+      working: { main: mainActivity.running, threads: workingThreads },
       lastResponseAt,
       lastResponseThread,
       replies: {

@@ -20,6 +20,8 @@ export type ThreadApi = {
   tablistLabel: string;
   /** Show agent unread marks. Rooms have none. */
   unreadMarks: boolean;
+  /** Agent chats track runs in the activity snapshot. Rooms use their thread rows. */
+  workingSource: "agent" | "room";
   /** On a phone the Threads menu lists open threads too, because the tab strip is hidden. */
   allThreadsInMenu: boolean;
   /** The conversation takes no new thread (an archived room). Starting one is refused, existing threads stay readable. */
@@ -38,6 +40,7 @@ export const durableThreadApi: ThreadApi = {
   rootLabel: "Main",
   tablistLabel: "Conversation and threads",
   unreadMarks: true,
+  workingSource: "agent",
   allThreadsInMenu: false,
   list: fetchThreads,
   start: startThread,

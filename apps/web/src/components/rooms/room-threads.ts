@@ -10,6 +10,7 @@ export function roomThreadApi(room: RoomRef, canStart: () => boolean): ThreadApi
     rootLabel: "Room",
     tablistLabel: "Room and threads",
     unreadMarks: false,
+    workingSource: "room",
     allThreadsInMenu: true,
     canStart,
     list: () => fetchRoomThreads(room),
