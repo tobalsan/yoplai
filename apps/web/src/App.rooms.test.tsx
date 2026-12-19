@@ -557,6 +557,7 @@ it("replaces the first-room hint and keeps the heading create button after pinni
   const dialog = within(await within(document.body).findByRole("dialog", { name: "New room" }));
   fireEvent.input(await dialog.findByLabelText("Name"), { target: { value: "Orchard" } });
   await vi.waitFor(() => expect(dialog.getByRole("button", { name: "Create room" }).hasAttribute("disabled")).toBe(false));
+  expect(dialog.queryByRole("radiogroup", { name: "Where it lives" })).toBeNull();
   dialog.getByRole("button", { name: "Create room" }).click();
 
   expect(await sidebar.findByRole("link", { name: /#\s*Orchard/ })).toBeTruthy();

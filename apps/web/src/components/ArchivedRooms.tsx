@@ -4,6 +4,7 @@ import { archiveRoom, deleteRoom, roomHref } from "../api/rooms";
 import { listArchivedRooms, refreshRooms, type SidebarRoom } from "../lib/rooms";
 import { relativeTime } from "../lib/relative-time";
 import { showToast } from "../lib/toast";
+import { Button } from "./ui/Button";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 
 type Archive = { rooms: SidebarRoom[]; failed: string[]; error?: string };
@@ -71,6 +72,7 @@ export function ArchivedRooms() {
     <section class="archived-rooms" aria-labelledby="archived-rooms-heading">
       <style>{styles}</style>
       <h2 id="archived-rooms-heading">Archived rooms</h2>
+      <p class="archived-rooms-help">Archived rooms leave the sidebar. Open one to read it, or restore it.</p>
       <Show when={archive()?.error}>{(message) => (
         <p role="alert" class="archived-rooms-error">
           Could not load archived rooms. {message()}{" "}
@@ -103,10 +105,10 @@ export function ArchivedRooms() {
                 </span>
               </div>
               <div class="archived-room-actions">
-                <button type="button" onClick={() => navigate(roomHref(room))}>Open</button>
+                <Button size="sm" onClick={() => navigate(roomHref(room))}>Open</Button>
                 <Show when={room.role === "owner"}>
-                  <button type="button" onClick={() => void restore(room)}>Restore</button>
-                  <button type="button" class="danger" onClick={() => setDeleting(room)}>Delete</button>
+                  <Button size="sm" onClick={() => void restore(room)}>Restore</Button>
+                  <Button size="sm" classList={{ "archived-room-delete": true }} onClick={() => setDeleting(room)}>Delete</Button>
                 </Show>
               </div>
             </li>
@@ -124,35 +126,37 @@ export function ArchivedRooms() {
 
 const styles = `
   .archived-rooms { margin-top: 32px; }
-  .archived-rooms h2 { margin: 0 0 12px; color: var(--text-primary); font-size: 16px; font-weight: 600; }
-  .archived-rooms-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+  .archived-rooms #archived-rooms-heading {
+    margin: 0 0 4px; color: var(--ink); font-size: var(--type-2xl); line-height: var(--leading-2xl); font-weight: 600;
+  }
+  .archived-rooms .archived-rooms-help {
+    margin: 0 0 24px; color: var(--ink-muted); font-size: var(--type-md); line-height: var(--leading-md);
+  }
+  .archived-rooms-list { margin: 0; padding: 0; list-style: none; }
   .archived-room {
-    display: grid; grid-template-columns: 40px 1fr auto; gap: 12px; align-items: center;
-    padding: 16px; border: 1px solid var(--border-default); border-radius: 10px; background: var(--bg-surface);
+    display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 12px; align-items: center;
+    padding: 10px 0;
   }
+  .archived-room + .archived-room { border-top: 1px solid var(--line); }
+  .archived-room:hover { background: var(--hover); }
   .archived-room-hash {
-    display: grid; place-items: center; width: 40px; height: 40px; border-radius: 8px;
-    background: var(--bg-raised); color: var(--text-secondary); font-size: 18px; font-weight: 600;
+    display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--r-md);
+    background: var(--field); color: var(--ink-faint); font-size: var(--type-xl); font-weight: 500;
   }
-  .archived-room-content { min-width: 0; }
-  .archived-room-title {
-    display: block; margin-bottom: 4px; overflow: hidden; color: var(--text-primary);
-    font-size: 15px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap;
+  .archived-room-title, .archived-room-meta {
+    display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
-  .archived-room-meta { display: block; color: var(--text-secondary); font-size: 13px; }
-  .archived-room-actions { display: flex; gap: 8px; }
-  .archived-room-actions button {
-    padding: 8px 14px; border: 1px solid var(--border-default); border-radius: 7px; background: transparent;
-    color: var(--text-primary); font-size: 14px; cursor: pointer; white-space: nowrap;
-    transition: background 0.2s ease, color 0.2s ease;
-  }
-  .archived-room-actions button:hover { background: var(--bg-raised); }
-  .archived-room-actions button.danger { color: #ef4444; }
-  .archived-room-actions button.danger:hover { background: rgb(239 68 68 / 0.1); }
-  .archived-rooms-empty { padding: 24px 0; color: var(--text-secondary); font-size: 14px; }
-  .archived-rooms-error {
-    padding: 12px 16px; margin: 0 0 12px; border: 1px solid #ef4444; border-radius: 8px;
-    background: rgb(239 68 68 / 0.1); color: #ef4444 !important; font-size: 14px;
+  .archived-room-title { color: var(--ink); font-size: var(--type-md); line-height: var(--leading-md); font-weight: 500; }
+  .archived-room-meta { color: var(--ink-muted); font-size: var(--type-sm); line-height: var(--leading-sm); }
+  .archived-room-actions { display: flex; gap: 6px; }
+  .archived-room-actions .ui-button { background: transparent; }
+  .archived-room-actions .ui-button:hover { background: var(--field); }
+  .archived-room-actions .archived-room-delete { color: var(--danger); }
+  .archived-room-actions .archived-room-delete:hover { background: var(--danger-wash); }
+  .archived-rooms .archived-rooms-empty { padding: 24px 0; color: var(--ink-muted); font-size: var(--type-md); }
+  .archived-rooms .archived-rooms-error {
+    padding: 12px 16px; margin: 0 0 12px; border-radius: var(--r-md);
+    background: var(--danger-wash); color: var(--danger); font-size: var(--type-md);
   }
   .archived-rooms-link { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
 `;

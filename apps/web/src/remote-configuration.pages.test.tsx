@@ -765,13 +765,12 @@ describe("Dashboards page", () => {
     action("East board", "Manage access");
     await vi.waitFor(() => expect(gateways.log()).toContain(`GET ${east}/api/dashboards/recipients`));
     await tick();
-    const general = document.querySelector<HTMLSelectElement>('select[aria-label="General access"]')!;
-    general.value = "all";
-    general.dispatchEvent(new Event("change", { bubbles: true }));
+    getByRole(document.body, "button", { name: "General access" }).click();
+    within(getByRole(document.body, "menu", { name: "General access" })).getByRole("menuitemradio", { name: "Everyone on the platform" }).click();
     await tick();
     Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find((item) => item.textContent?.trim() === "Save")!.click();
     await vi.waitFor(() => expect(gateways.requests.find((request) => request.url === `${east}/api/dashboards/shared-id/sharing`)?.body).toEqual({ shares: [{ kind: "all", mode: "read" }] }));
-    await vi.waitFor(() => expect(document.querySelector('select[aria-label="General access"]')).toBeNull());
+    await vi.waitFor(() => expect(within(document.body).queryByRole("button", { name: "General access" })).toBeNull());
     action("East board", "Delete");
     await tick();
     confirmDelete();

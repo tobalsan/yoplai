@@ -70,10 +70,13 @@ export function roomAgentMention(agent: RoomAgent) {
   return agent.borrowed ? roomMentionId(agent.id) : agent.id;
 }
 
-export function roomAgentLabel(agent: RoomAgent) {
-  if (!agent.borrowed) return agent.name;
+export function roomAgentGateway(agent: RoomAgent) {
   // The suffix is the device hostname: show the part before the first dot.
-  const gateway = agent.id.slice(roomAgentMention(agent).length + 1).split(".")[0];
+  return agent.borrowed ? agent.id.slice(roomAgentMention(agent).length + 1).split(".")[0] : undefined;
+}
+
+export function roomAgentLabel(agent: RoomAgent) {
+  const gateway = roomAgentGateway(agent);
   return gateway ? `${agent.name} · ${gateway}` : agent.name;
 }
 

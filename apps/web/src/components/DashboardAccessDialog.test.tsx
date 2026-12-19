@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getByRole, getByText, within } from "@testing-library/dom";
 import { render } from "solid-js/web";
 
 const { saveMock, recipientsMock } = vi.hoisted(() => ({ saveMock: vi.fn(), recipientsMock: vi.fn() }));
@@ -11,8 +12,11 @@ import { DashboardAccessDialog } from "./DashboardAccessDialog";
 let root: HTMLDivElement;
 let dispose: () => void;
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
-const select = (label: string) => document.body.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`)!;
-const choose = (element: HTMLSelectElement, value: string) => { element.value = value; element.dispatchEvent(new Event("change", { bubbles: true })); };
+const trigger = (name: string) => getByRole(root, "button", { name });
+const choose = (name: string, label: string) => {
+  trigger(name).click();
+  within(getByRole(root, "menu", { name })).getByRole(label === "Remove" ? "menuitem" : "menuitemradio", { name: label }).click();
+};
 const search = async (text: string) => {
   const input = document.body.querySelector<HTMLInputElement>('[role="combobox"][aria-label="Select a user"]')!;
   input.focus();
@@ -44,27 +48,42 @@ describe("DashboardAccessDialog", () => {
       { id: "u2", name: "Bob Ross", email: "bob@example.com", image: null },
     ] });
     await open([{ kind: "user", id: "u1", mode: "read" }, { kind: "user", id: "u2", mode: "read" }]);
-    const rows = document.body.querySelectorAll(".share-person");
+    const rows = within(root).getAllByRole("listitem");
     expect(rows[0]!.querySelector("img")?.getAttribute("src")).toBe("https://lh3.googleusercontent.com/owner");
     const photo = rows[1]!.querySelector("img");
     expect(photo?.getAttribute("src")).toBe("https://lh3.googleusercontent.com/ada");
-    expect(rows[2]!.querySelector(".share-avatar")?.textContent).toBe("BR");
+    expect(rows[2]!.textContent).toContain("BR");
     photo!.dispatchEvent(new Event("error"));
     expect(rows[1]!.querySelector("img")).toBeNull();
-    expect(rows[1]!.querySelector(".share-avatar")?.textContent).toBe("AL");
+    expect(rows[1]!.textContent).toContain("AL");
   });
 
   it("titles the dialog with the dashboard and disables Save until changed", async () => {
     await open();
-    expect(document.body.textContent).toContain('Share "Revenue"');
+    expect(getByRole(root, "dialog", { name: "Share “Revenue”" })).toBeTruthy();
     expect(button("Save").disabled).toBe(true);
+  });
+
+  it("describes general access using the room and read-only skill role labels", async () => {
+    dispose = render(() => <>
+      <DashboardAccessDialog dashboard={{ id: "room", title: "Orchard", shares: [] }} modeLabels={{ read: "Can chat", write: "Can edit" }} onClose={() => {}} onSaved={() => {}} />
+      <DashboardAccessDialog dashboard={{ id: "skill", title: "Notes", shares: [] }} platformReadOnly onClose={() => {}} onSaved={() => {}} />
+    </>, root);
+    await tick();
+    const room = getByRole(root, "dialog", { name: /Orchard/ });
+    const skill = getByRole(root, "dialog", { name: /Notes/ });
+    expect(getByText(room, "Or Everyone on the platform, who can chat or edit.")).toBeTruthy();
+    expect(getByText(skill, "Or Everyone on the platform, who can view.")).toBeTruthy();
   });
 
   it("saves Everyone on the platform with Can edit as a single all share", async () => {
     await open();
-    choose(select("General access"), "all");
+    choose("General access", "Everyone on the platform");
     await tick();
-    choose(select("Everyone permission"), "write");
+    trigger("Everyone permission").click();
+    const roles = within(getByRole(root, "menu", { name: "Everyone permission" }));
+    expect(roles.getByRole("menuitemradio", { name: "Can view", checked: true })).toBeTruthy();
+    roles.getByRole("menuitemradio", { name: "Can edit", checked: false }).click();
     await tick();
     expect(button("Save").disabled).toBe(false);
     button("Save").click();
@@ -75,8 +94,7 @@ describe("DashboardAccessDialog", () => {
   it("keeps Save disabled after removing and adding back the same person", async () => {
     recipientsMock.mockResolvedValue({ users: [{ id: "u1", name: "Ada Lovelace", email: "ada@example.com" }, { id: "u2", name: "Bob Ross", email: "bob@example.com" }] });
     await open([{ kind: "user", id: "u1", mode: "read" }, { kind: "user", id: "u2", mode: "read" }]);
-    const remove = document.body.querySelector<HTMLButtonElement>('button[aria-label="Remove Ada Lovelace"]')!;
-    remove.click();
+    choose("Permission for Ada Lovelace", "Remove");
     await tick();
     expect(button("Save").disabled).toBe(false);
     await search("ada");
@@ -96,7 +114,7 @@ describe("DashboardAccessDialog", () => {
     expect(options().map((option) => option.textContent)).toEqual(["BRBob Ross (bob@paint.org)"]);
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     await tick();
-    expect(document.body.querySelector('button[aria-label="Remove Bob Ross"]')).not.toBeNull();
+    expect(trigger("Permission for Bob Ross")).toBeTruthy();
     expect(input.value).toBe("");
     await search("zzz");
     expect(document.body.textContent).toContain("No matching users");
@@ -105,9 +123,10 @@ describe("DashboardAccessDialog", () => {
   it("lists existing people and removes them", async () => {
     await open([{ kind: "user", id: "u1", mode: "read" }]);
     expect(document.body.textContent).toContain("Ada Lovelace");
-    expect(document.body.textContent).toContain("ada@example.com");
-    document.body.querySelector<HTMLButtonElement>('button[aria-label="Remove Ada Lovelace"]')!.click();
+    expect(within(root).getByTitle("ada@example.com").textContent).toContain("Ada Lovelace");
+    choose("Permission for Ada Lovelace", "Remove");
     await tick();
+    expect(document.activeElement).toBe(trigger("General access"));
     button("Save").click();
     await tick();
     expect(saveMock).toHaveBeenCalledWith("d1", [], undefined);
@@ -121,7 +140,7 @@ describe("DashboardAccessDialog", () => {
     it("keeps its old behavior with no reload: Save turns on again after a failed save", async () => {
       saveMock.mockRejectedValue(new Error("Offline"));
       await openWith();
-      choose(select("General access"), "all");
+      choose("General access", "Everyone on the platform");
       button("Save").click();
       await tick(); await tick();
       expect(document.body.textContent).toContain("Offline");
@@ -131,10 +150,10 @@ describe("DashboardAccessDialog", () => {
     it("replaces the draft with the shares that the reload returns", async () => {
       saveMock.mockRejectedValue(new Error("Offline"));
       await openWith(async () => [{ kind: "all", mode: "read" }]);
-      choose(select("General access"), "all");
+      choose("General access", "Everyone on the platform");
       button("Save").click();
       await tick(); await tick();
-      expect(select("General access").value).toBe("all");
+      expect(trigger("General access").textContent).toBe("Everyone on the platform");
       expect(button("Save").disabled).toBe(true);
       expect(saveMock).toHaveBeenCalledTimes(1);
     });
@@ -143,7 +162,7 @@ describe("DashboardAccessDialog", () => {
       saveMock.mockRejectedValue(new Error("Offline"));
       let failing = true;
       await openWith(async () => { if (failing) throw new Error("Offline"); return []; });
-      choose(select("General access"), "all");
+      choose("General access", "Everyone on the platform");
       button("Save").click();
       await tick(); await tick();
       expect(button("Save").disabled).toBe(true);
@@ -153,7 +172,7 @@ describe("DashboardAccessDialog", () => {
       button("Read shares").click();
       await tick(); await tick();
       expect(button("Read shares")).toBeUndefined();
-      choose(select("General access"), "all");
+      choose("General access", "Everyone on the platform");
       expect(button("Save").disabled).toBe(false);
     });
   });

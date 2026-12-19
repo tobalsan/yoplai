@@ -83,6 +83,7 @@ describe("Archived rooms section", () => {
     serve();
     const page = mount();
     const orchard = await rowOf(page, "Orchard");
+    expect(page.getByText("Archived rooms leave the sidebar. Open one to read it, or restore it.")).toBeTruthy();
     expect(orchard.getByText(/Archived 3h ago/)).toBeTruthy();
     expect(orchard.getByRole("button", { name: "Open" })).toBeTruthy();
     expect(orchard.getByRole("button", { name: "Restore" })).toBeTruthy();

@@ -3,6 +3,7 @@ import { JSX, Show, splitProps } from "solid-js";
 
 type ButtonProps = {
   variant?: "primary" | "secondary" | "danger" | "ghost";
+  size?: "sm";
   loading?: boolean;
   loadingLabel?: string;
   icon?: IconName;
@@ -10,7 +11,7 @@ type ButtonProps = {
 } & JSX.ButtonHTMLAttributes<HTMLButtonElement>;
 
 export function Button(props: ButtonProps) {
-  const [local, rest] = splitProps(props, ["variant", "loading", "loadingLabel", "icon", "children"]);
+  const [local, rest] = splitProps(props, ["variant", "size", "loading", "loadingLabel", "icon", "children", "classList"]);
   const variant = () => local.variant ?? "secondary";
 
   return (
@@ -19,6 +20,8 @@ export function Button(props: ButtonProps) {
         type="button"
         class="ui-button"
         classList={{
+          ...local.classList,
+          "ui-button--sm": local.size === "sm",
           "ui-button--primary": variant() === "primary",
           "ui-button--secondary": variant() === "secondary",
           "ui-button--danger": variant() === "danger",
@@ -44,6 +47,13 @@ export function Button(props: ButtonProps) {
           align-items: center;
           gap: 6px;
           font-family: inherit;
+        }
+
+        .ui-button--sm {
+          height: 28px;
+          padding: 0 10px;
+          font-size: var(--type-xs);
+          border-radius: var(--r-md);
         }
 
         .ui-button:focus-visible {

@@ -867,7 +867,12 @@ describe("AgentSidebar", () => {
       const radio = (label: RegExp) => dialog.getByRole("radio", { name: label });
       await vi.waitFor(() => expect(radio(/Mac-Studio/).getAttribute("aria-checked")).toBe("true"));
       expect(dialog.getByRole("checkbox", { name: "Pilot" })).toBeTruthy();
+      expect(dialog.getByRole("radiogroup", { name: "Where it lives" })).toBeTruthy();
+      dialog.getByRole("checkbox", { name: "Pilot" }).click();
+      expect(dialog.getByText("· 1 chosen")).toBeTruthy();
       radio(/This Mac/).click();
+      expect(dialog.queryByText("· 1 chosen")).toBeNull();
+      expect(dialog.getByText("Write instructions next.")).toBeTruthy();
       expect(dialog.getByRole("checkbox", { name: "Cedar" })).toBeTruthy();
       expect(dialog.queryByRole("checkbox", { name: "Pilot" })).toBeNull();
       radio(/Mac-Studio/).click();

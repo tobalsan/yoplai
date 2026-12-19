@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getByText, queryByRole } from "@testing-library/dom";
 import { render } from "solid-js/web";
 import { ErrorBoundary, Suspense } from "solid-js";
 import { Route, Router } from "@solidjs/router";
@@ -70,9 +71,12 @@ describe("Skills", () => {
     const picker = control<HTMLInputElement>("combobox", "Select a user"); await vi.waitFor(() => expect(picker.disabled).toBe(false)); picker.focus(); picker.value = "Bob"; picker.dispatchEvent(new InputEvent("input", { bubbles: true }));
     await vi.waitFor(() => expect(document.body.textContent).toContain("Bob (bob@example.com)"));
     control<HTMLElement>("option", "BBob (bob@example.com)").click(); click("Add");
-    const permission = control<HTMLSelectElement>("combobox", "Permission for Bob"); permission.value = "write"; permission.dispatchEvent(new Event("change", { bubbles: true }));
-    const general = control<HTMLSelectElement>("combobox", "General access"); general.value = "all"; general.dispatchEvent(new Event("change", { bubbles: true }));
-    expect(control<HTMLSelectElement>("combobox", "Everyone permission").textContent).not.toContain("Can edit");
+    click("Permission for Bob");
+    control<HTMLElement>("menuitemradio", "Can edit").click();
+    click("General access");
+    control<HTMLElement>("menuitemradio", "Everyone on the platform").click();
+    expect(getByText(document.body, "Can view")).toBeTruthy();
+    expect(queryByRole(document.body, "button", { name: "Everyone permission" })).toBeNull();
     click("Save");
     await vi.waitFor(() => expect(requests).toContainEqual({ path: "/api/skills/s1/shares", method: "PUT", body: { shares: [{ kind: "user", id: "bob", mode: "write" }, { kind: "all", mode: "read" }] } }));
   });

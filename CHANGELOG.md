@@ -18,6 +18,7 @@ Breaking changes are marked **⚠ BREAKING**.
 ### Changed
 
 - Redesigned the Chats sidebar with an updated pinned shelf, foldable Agents section, and clearer unread and working states across desktop and phone.
+- Refreshed New room, Share and Archived rooms, including mobile dialog sheets and role menus.
 
 - Refreshed direct-chat message styling with channel attribution, recent day labels, visible reply actions, and smaller image previews.
 - Redraw chat and room composers, show what Send does during an agent run, and move model repair beside the draft.
