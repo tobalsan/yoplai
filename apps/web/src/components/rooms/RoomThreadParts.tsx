@@ -3,7 +3,7 @@ import { For, Show, type JSX } from "solid-js";
 import type { RoomPerson, RoomThread } from "../../api/rooms";
 import type { RoomAgentProfile } from "../../lib/room-agents";
 import { namesSentence } from "../../lib/names-sentence";
-import { formatThreadAge } from "../chat/DurableThreadTabs";
+import { formatFeedDay } from "../chat/FeedTranscript";
 import { ThreadWorking } from "../chat/ThreadWorking";
 import { RoomAgentAvatar, RoomFaces, RoomPersonAvatar } from "./RoomAgentAvatar";
 import "./RoomThreadParts.css";
@@ -11,7 +11,8 @@ import "./RoomThreadParts.css";
 const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 
 function replyTime(timestamp: number) {
-  return new Date(timestamp).toDateString() === new Date().toDateString() ? clock.format(timestamp) : formatThreadAge(timestamp, Date.now());
+  const day = formatFeedDay(timestamp, Date.now(), { recentWeekdays: true });
+  return day === "Today" ? clock.format(timestamp) : day;
 }
 
 /** The face of a person or agent named in a thread, from what the room already knows about them. */

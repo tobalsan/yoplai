@@ -1,32 +1,32 @@
 /* Thread link under a message: faces, count, status. The whole row opens the thread. */
 .room-thread-link {
-  --row-bg: var(--canvas);
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   box-sizing: border-box;
-  width: 100%;
-  max-width: 520px;
-  min-height: 36px;
-  margin: 8px 0 0 -6px;
-  padding: 4px 10px 4px 6px;
+  width: max-content;
+  max-width: 100%;
+  min-height: 34px;
+  margin: 16px 0 0 -6px;
+  padding: 0 8px 0 6px;
   border: 0;
-  border-radius: 9px;
+  border-radius: var(--r-md);
   background: transparent;
-  color: var(--ink);
+  color: var(--ink-faint);
   font: inherit;
   font-size: 13px;
+  line-height: 18px;
   text-align: left;
   cursor: pointer;
-  transition: background-color 120ms, box-shadow 120ms;
+  transition: background-color 120ms;
 }
 
-.room-thread-link .room-thread-link-faces { --faces-ring: var(--row-bg); }
+.room-thread-link .room-thread-link-faces { --faces-ring: var(--surface); flex: none; }
 .room-thread-link .room-thread-link-faces > * + * { margin-left: -5px; }
-.room-thread-link-count { color: var(--primary-text, var(--primary)); font-weight: 600; white-space: nowrap; }
+.room-thread-link-count { color: var(--accent-ink); font-weight: 600; white-space: nowrap; }
 
 .room-thread-link-meta {
-  display: inline-flex;
+  display: block;
   align-items: center;
   gap: 5px;
   min-width: 0;
@@ -36,40 +36,32 @@
   white-space: nowrap;
 }
 
-.room-thread-link-meta.live { color: var(--primary-text, var(--primary)); }
+.room-thread-link-meta.live { display: inline-flex; color: var(--ink-muted); }
 .room-thread-link-meta > span { overflow: hidden; text-overflow: ellipsis; }
 
 .room-thread-link-go {
-  display: inline-flex;
+  display: none;
   align-items: center;
-  gap: 6px;
-  margin-left: auto;
+  gap: 2px;
   color: var(--ink-muted);
   white-space: nowrap;
-  opacity: 0;
-  transition: opacity 120ms;
 }
 
-.room-thread-link-go .lucide { width: 10px; height: 10px; }
+.room-thread-link-go .lucide { width: 14px; height: 14px; }
 
 .room-thread-link:hover,
 .room-thread-link:focus-visible {
-  --row-bg: var(--surface);
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--line-control);
+  background: var(--hover);
 }
 
-.room-thread-link:hover .room-thread-link-count { text-decoration: underline; text-underline-offset: 2px; }
-.room-thread-link:is(:hover, :focus-visible) .room-thread-link-go { opacity: 1; }
-.room-thread-link:focus-visible { outline: 2px solid var(--ink-muted); outline-offset: 2px; }
+.room-thread-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
-@media (max-width: 720px) {
-  .room-thread-link { min-height: 44px; }
-  .room-thread-link-go { display: none; }
+@media (min-width: 721px) {
+  .room-thread-link:is(:hover, :focus-visible) .room-thread-link-go { display: inline-flex; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .room-thread-link, .room-thread-link-go { transition: none; }
+  .room-thread-link { transition: none; }
 }
 
 /* The source message above a thread's feed. */

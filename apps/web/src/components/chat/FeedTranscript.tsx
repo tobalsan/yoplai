@@ -633,8 +633,10 @@ export function FeedTranscript(props: TranscriptProps & {
   reopenable?: (threadId: string) => boolean;
   threadActionBusy?: boolean;
   resolveUserAttachmentUrl?: UserAttachmentUrl;
+  showAttachmentCards?: boolean;
   userContent?: (item: Accessor<Extract<FeedItem, { role: "user" }>>,
     images: ReturnType<typeof createUserImages> & { resolveUrl?: UserAttachmentUrl }) => JSX.Element;
+  roomReplyFiles?: (detail: FeedDetail) => JSX.Element;
   /** Room feeds: a sender head (avatar, name, time) above each message instead of the chat footer. */
   userAvatar?: (item: Extract<FeedItem, { role: "user" }>) => JSX.Element;
   isViewer?: (item: Extract<FeedItem, { role: "user" }>) => boolean;
@@ -841,6 +843,12 @@ export function FeedTranscript(props: TranscriptProps & {
       };
       // Only the final reply can be silent; narration before it never is.
       const quiet = (bubble: { footer: boolean }) => silent() && bubble.footer;
+      const ReplyButtons = (reply: { message: Assistant }) => <>
+        <CopyButton label="Copy reply" copy={() => writeReplyClipboard(formatReplyClipboard([reply.message.text]))} />
+        {props.assistantReplyAction?.(reply.message)}
+        <StartThreadButton id={reply.message.id} />
+        {props.assistantActions?.(reply.message)}
+      </>;
       const AnswerMessage = (bubble: { text?: string; timestamp?: number; footer: boolean; streaming?: boolean }) => {
         const replyTime = () => bubble.timestamp ?? (direct() && bubble.footer ? timedAssistant()?.timestamp : undefined);
         const Time = () => <Show when={!quiet(bubble) && !assistantSender() && replyTime() !== undefined}>
@@ -861,19 +869,16 @@ export function FeedTranscript(props: TranscriptProps & {
           </Show>
           <Show when={bubble.footer && plan()}>{(current) => <TurnChecklist plan={current()} settled={settled()} />}</Show>
           <Show when={(!quiet(bubble) && replyTime() !== undefined && !assistantSender())
-            || (bubble.footer && timedAssistant() && (!quiet(bubble) || assistant()?.deliveries?.length))}>
+            || (bubble.footer && timedAssistant() && (direct() && !quiet(bubble) || assistant()?.stopped || assistant()?.deliveries?.length))}>
             <div class="message-time" classList={{ "feed-reply-foot": direct() && bubble.footer, "feed-narration-time": direct() && !bubble.footer }}>
               <Show when={!direct()}><Time /></Show>
               <Show when={bubble.footer && timedAssistant()}>{(message) => <>
                 <Show when={message().stopped}>{" "}<span>Stopped</span></Show>
                 <For each={message().deliveries}>{(delivery) => <span>{delivery.surface} · {delivery.state}</span>}</For>
                 <Show when={direct()}><Time /></Show>
-                <Show when={!quiet(bubble) && message().text && (!direct() || settled())}>
+                <Show when={direct() && !quiet(bubble) && message().text && settled()}>
                   <span class="feed-reply-actions">
-                    <CopyButton label="Copy reply" copy={() => writeReplyClipboard(formatReplyClipboard([message().text]))} />
-                    {props.assistantReplyAction?.(message())}
-                    <StartThreadButton id={message().id} />
-                    {props.assistantActions?.(message())}
+                    <ReplyButtons message={message()} />
                   </span>
                 </Show>
               </>}</Show>
@@ -882,21 +887,21 @@ export function FeedTranscript(props: TranscriptProps & {
           </Show>
         </div>;
       };
-      return <div ref={observe} class="feed-row" data-feed-message={item()?.id} onClick={(event) => toggleActions(key, event)}
+      const Day = () => <Show when={transcript().days.get(key)}>{(day) =>
+        <div class="feed-day" role="separator" aria-label={day()}>{day()}</div>
+      }</Show>;
+      const row = <div ref={observe} class="feed-row" data-feed-message={item()?.id} onClick={(event) => toggleActions(key, event)}
         classList={{ "direct-feed-row": direct(), "feed-user-row": direct() && !!user(), "feed-flash": !!item() && props.flashing === item()?.id, "feed-row-actions-open": actionsOpen() === key }}>
-        <Show when={transcript().days.get(key)}>{(day) => <div class="feed-day" role="separator" aria-label={day()}>{day()}</div>}</Show>
+        <Show when={direct()}><Day /></Show>
         <Show when={user()}>
           {(message) => {
-            const images = createUserImages(() => message().attachments, () => message().text);
+            const images = createUserImages(() => message().attachments, () => message().text, props.showAttachmentCards);
             return <>
               <Show when={direct() && channelSurface(message().surface)}>{(source) => <div class="feed-user-source">
                 <SurfaceLogo surface={message().surface} /><span>via {source().name} · DM</span>
               </div>}</Show>
               <Show when={!props.userContent}><UserImageThumbnails images={images.thumbs()} onError={images.fail} resolveUrl={props.resolveUserAttachmentUrl} /></Show>
               <div class="message user no-anim" classList={{ "image-only": !props.userContent && images.thumbs().length > 0 && !images.text() }}>
-                <Show when={props.userContent || images.text()}>
-                  {props.userContent ? <div class="content">{props.userContent(message, { ...images, resolveUrl: props.resolveUserAttachmentUrl })}</div> : <UserText text={images.text()} />}
-                </Show>
                 <Show when={!direct()}>
                   <div class="message-time">
                     <Show when={props.userAvatar} fallback={<>
@@ -912,6 +917,9 @@ export function FeedTranscript(props: TranscriptProps & {
                     </>}</Show>
                   </div>
                 </Show>
+                <Show when={props.userContent || images.text()}>
+                  {props.userContent ? <div class="content">{props.userContent(message, { ...images, resolveUrl: props.resolveUserAttachmentUrl })}</div> : <UserText text={images.text()} />}
+                </Show>
               </div>
               <Show when={direct() && message().inTurn}>
                 <div class="feed-user-submission">
@@ -920,7 +928,8 @@ export function FeedTranscript(props: TranscriptProps & {
                 </div>
               </Show>
               <Show when={direct() || props.showUserActions}>
-                <div class="feed-user-actions">
+                <div class="feed-user-actions" role={direct() ? undefined : "group"}
+                  aria-label={direct() ? undefined : "Message actions"}>
                   <Show when={direct()}><FeedTime timestamp={message().timestamp} sender={message().sender} /></Show>
                   <Show when={props.showUserActions}>
                     <CopyButton label="Copy message" copy={() => writeReplyClipboard(formatReplyClipboard([message().text]))} />
@@ -956,6 +965,10 @@ export function FeedTranscript(props: TranscriptProps & {
               renderFooter={() => <Show when={assistant()?.deliveries?.length || plan()}><AnswerMessage footer /></Show>} />
           }</Show>
         </Show>
+        <Show when={props.roomReplyFiles && settledDetail()}>{(detail) => props.roomReplyFiles?.(detail())}</Show>
+        <Show when={!direct() && settled() && !silent() && !!assistant()?.text && assistant()}>{(message) =>
+          <div class="feed-reply-actions" role="group" aria-label="Message actions"><ReplyButtons message={message()} /></div>
+        }</Show>
         <Show when={key.startsWith("answer:") && assistant() && !isRunning()}>{props.threadLink?.(assistant()!.id)}</Show>
         <Show when={seam()}>{(marker) => <MemoryRefreshed seam={marker()} />}</Show>
         <Show when={event()}>
@@ -967,6 +980,7 @@ export function FeedTranscript(props: TranscriptProps & {
             classList={{ "tool-interrupted": notice().kind === "tool_interrupted" }}>{notice().text}</div>}
         </Show>
       </div>;
+      return <><Show when={!direct()}><Day /></Show>{row}</>;
     }}</For>
     <Show when={!props.feed.detached()}>
       <For each={props.feed.pendingSends()}>{(send, index) => <>

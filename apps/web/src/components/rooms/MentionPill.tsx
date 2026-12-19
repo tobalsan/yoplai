@@ -71,6 +71,7 @@ function MentionPill(props: {
   run?: RoomRunStatus;
   canStop: boolean;
   canCancel: boolean;
+  preferAbove?: boolean;
   onOpenRun: (selection: RoomRunSelection) => void;
 }) {
   let pill!: HTMLButtonElement;
@@ -108,12 +109,20 @@ function MentionPill(props: {
   function positionCard() {
     if (!card || !open()) return;
     const rect = pill.getBoundingClientRect();
-    const left = Math.max(8, Math.min(rect.left, window.innerWidth - card.offsetWidth - 8));
-    const above = rect.bottom + card.offsetHeight + 8 > window.innerHeight && rect.top > card.offsetHeight + 8;
+    const margin = 16;
+    const gap = 6;
+    const left = Math.max(margin, Math.min(rect.left, window.innerWidth - card.offsetWidth - margin));
+    const aboveSpace = rect.top - gap;
+    const belowSpace = window.innerHeight - rect.bottom - gap;
+    const above = props.preferAbove
+      ? aboveSpace >= card.offsetHeight || belowSpace < card.offsetHeight && aboveSpace >= belowSpace
+      : belowSpace < card.offsetHeight && aboveSpace > belowSpace;
     card.style.left = `${left}px`;
-    card.style.top = `${above ? rect.top - card.offsetHeight - 6 : rect.bottom + 6}px`;
+    card.style.top = `${above ? aboveSpace - card.offsetHeight : rect.bottom + gap}px`;
     card.classList.toggle("room-mention-card-above", above);
   }
+
+  createEffect(positionCard);
 
   createEffect(() => {
     if (!open()) return;
@@ -220,13 +229,12 @@ function MentionPill(props: {
       onFocus={() => { if (!pointerIsTouch) show(); }}
       onClick={() => { if (pointerIsTouch && open()) hide(); else show(); }}>
       <span class="room-mention-at" aria-hidden="true">@</span>{props.name}
-      <Show when={state() !== "ended"}>
-        <span class="room-mention-badge" aria-hidden="true">
-          <Show when={state() === "working"}>
-            <canvas ref={(element) => onCleanup(registerNova(element, pill))} />
-          </Show>
-          <Show when={state() === "replied"}><Icon name="check" /></Show>
-        </span>
+      <Show when={state() === "working"}>
+        <canvas class="room-mention-nova" role="img" aria-label="Nova"
+          ref={(element) => onCleanup(registerNova(element, pill))} />
+      </Show>
+      <Show when={state() === "replied"}>
+        <Icon class="room-mention-check" name="check" role="img" aria-label="Replied" />
       </Show>
     </button>
     <Show when={open()}>
@@ -252,7 +260,7 @@ function MentionPill(props: {
           <Show when={state() === "working" && props.run}>
             <Show when={props.canStop}>
               <button type="button" class="room-mention-btn stop" disabled={busy()} onClick={() => void endRequest()}>
-                <Icon name="square" aria-hidden="true" />Stop
+                <span class="room-mention-stop-square" aria-hidden="true" />Stop
               </button>
             </Show>
           </Show>
@@ -276,6 +284,7 @@ export function RoomMessageContent(props: {
   status: Pick<FeedWindow, "roomRuns" | "roomQueued">;
   viewerId?: string;
   owner: boolean;
+  preferAbove?: boolean;
   onOpenRun: (selection: RoomRunSelection) => void;
 }) {
   const [refreshed, setRefreshed] = createSignal<{ source: UserMessage; message: UserMessage; verified: Map<string, string> }>();
@@ -367,6 +376,7 @@ export function RoomMessageContent(props: {
         requestedAt={props.item.timestamp} mention={mention()} messageId={props.item.id} run={run()}
         canStop={props.owner || (!!props.viewerId && props.viewerId === run()?.startedBy.id)}
         canCancel={props.owner || (!!props.viewerId && props.viewerId === props.item.senderId)}
+        preferAbove={props.preferAbove}
         onOpenRun={props.onOpenRun} />);
       return mount;
     };

@@ -11,12 +11,14 @@ export const fileIcons: Partial<Record<string, IconName>> = {
   mp4: "file-video-camera", mov: "file-video-camera", webm: "file-video-camera", m4v: "file-video-camera",
 };
 
-export function fileExtension(file: ChatProjectFile) {
+type FileType = Pick<ChatProjectFile, "name" | "mimeType">;
+
+export function fileExtension(file: FileType) {
   const ext = /\.([A-Za-z0-9]{1,5})$/.exec(file.name)?.[1]?.toLowerCase() ?? file.mimeType.split("/")[1]?.split(/[+;]/)[0]?.toLowerCase() ?? "";
   return ext;
 }
 
-export function roomFileIcon(file: ChatProjectFile): IconName {
+export function roomFileIcon(file: FileType): IconName {
   const ext = fileExtension(file);
   return Object.hasOwn(fileIcons, ext) ? fileIcons[ext] ?? "file" : "file";
 }
@@ -25,7 +27,7 @@ const fileKinds: Record<string, string> = {
   xlsx: "Spreadsheet", xls: "Spreadsheet", csv: "Spreadsheet", md: "Markdown", txt: "Text", docx: "Document", doc: "Document",
 };
 
-export function fileTypeLabel(file: ChatProjectFile) {
+export function fileTypeLabel(file: FileType) {
   const ext = fileExtension(file);
   return Object.hasOwn(fileKinds, ext) ? fileKinds[ext]! : (ext && ext.length <= 5 ? ext.toUpperCase() : "");
 }

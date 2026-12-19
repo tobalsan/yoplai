@@ -52,108 +52,145 @@
 .room-share-pill .lucide { color: var(--ink-muted); width: 12px; height: 12px; }
 
 .room-view .room-body { min-height: 0; }
+.room-view .room-comp-wrap { z-index: 3; }
 
 .room-view .messages {
-  gap: 18px;
+  gap: 4px;
   padding-block: 28px 30px;
+  padding-inline: max(32px, calc((100% - var(--transcript-width)) / 2 + 32px));
 }
 
-/* Human and agent messages share one head: 32px avatar, name, tag, time, then the body in a 44px gutter. */
+.room-view .feed-day {
+  padding: 0;
+  margin-block: 4px 16px;
+  flex: none;
+  color: var(--ink-faint);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+}
+
+.room-view .feed-row:has(> .message.user, > .room-assistant-attribution) {
+  position: relative;
+  isolation: isolate;
+  gap: 0;
+  margin-inline: -12px;
+  padding: 8px 12px 8px 56px;
+  border-radius: var(--r-lg);
+}
+
+.room-view .feed-row:is(:focus-within, .feed-row-actions-open) {
+  z-index: 1;
+  background: color-mix(in oklch, var(--ink) 3%, transparent);
+}
+
+@media (hover: hover) {
+  .room-view .feed-row:has(> .message.user, > .room-assistant-attribution):hover {
+    z-index: 1;
+    background: color-mix(in oklch, var(--ink) 3%, transparent);
+  }
+}
+
+/* The mention card must paint above neighboring rows and their action toolbars. */
+.room-view .feed-row:has(.room-mention-card) { z-index: 2; }
+
 .room-view .message.user {
   position: relative;
   display: flex;
-  flex-direction: column-reverse;
-  align-self: flex-start;
+  flex-direction: column;
+  align-self: stretch;
   align-items: flex-start;
   box-sizing: border-box;
   width: 100%;
   max-width: 100%;
-  padding: 0 0 0 44px;
+  padding: 0;
   border: 0;
   background: transparent;
   color: var(--ink);
 }
-
-[data-theme="light"] .room-view .room-messages .message.user { color: var(--ink); }
 
 .room-view .message.user .message-time,
 .room-assistant-attribution {
   position: relative;
   display: flex;
   align-items: baseline;
-  gap: 8px;
-  margin: 1px 0 3px;
-  color: var(--ink);
-  font-size: 14.5px;
-  text-align: left;
-}
-
-.room-view .feed-sender { font-size: 14.5px; font-weight: 600; }
-.room-view .feed-sender-tag { color: var(--ink-faint); font-size: 11.5px; font-weight: 400; }
-.room-view .message.user .feed-sender-tag:first-of-type { font-size: 12.5px; }
-
-.room-view .message-time time,
-.room-assistant-attribution time {
+  flex-wrap: wrap;
+  gap: 0 6px;
+  margin: 0;
   color: var(--ink-faint);
   font-size: 12px;
   font-weight: 400;
-  font-variant-numeric: tabular-nums;
+  line-height: 20px;
+  text-align: left;
 }
 
-.room-view .room-feed-avatar {
-  position: absolute;
-  top: 1px;
-  left: 0;
-}
+.room-view .feed-sender { color: var(--ink); font-size: 15px; font-weight: 600; }
+.room-view .feed-sender-tag { color: var(--ink-faint); font-size: 12px; }
+.room-view .message-time time, .room-assistant-attribution time { font-variant-numeric: tabular-nums; }
 
-.room-view .message.user .room-feed-avatar { left: -44px; }
+.room-view .room-feed-avatar { position: absolute; top: 2px; left: -44px; }
+.room-view .feed-row:has(> .room-assistant-attribution) > .activity-group { margin: 2px 0 6px; }
 
-.room-view .message.user .content {
-  margin: 0;
+.room-view .feed-row > .message.assistant:not(.system-message) {
+  width: 100%;
   max-width: 100%;
-  font-size: 16px;
-  line-height: 1.6;
-  letter-spacing: -.01em;
-  white-space: normal;
+  border: 0;
+  padding: 0;
 }
 
-/* Agent answers: the head, trace disclosure, body and actions sit in the text column. */
-.room-view .feed-row:has(> .room-assistant-attribution) { gap: 0; padding-left: 44px; }
-.room-view .feed-row:has(> .room-assistant-attribution) > .activity-group { margin: 0 0 6px; }
-.room-view .message.assistant .content { font-size: 16px; line-height: 1.6; letter-spacing: -.01em; }
-/* The action row fades in on hover but keeps its space; pulling the next message up keeps hidden rows from spreading the feed. */
-.room-view .message.assistant .message-time { gap: 4px; margin-top: 2px; margin-bottom: -12px; margin-left: -15px; }
-.room-view .message.assistant .copy-button { width: 28px; height: 28px; padding: 0; justify-content: center; }
-/* A quiet tint marks the message the pointer is on, or the one opened by a tap. */
-.room-view .feed-row:has(> .message.user, > .room-assistant-attribution) { position: relative; isolation: isolate; }
-/* Isolation traps the mention card's z-index inside its row, so later rows would paint over it and take its clicks.
-   Lift the row above its siblings while its card is open, but keep it under the composer's @ picker (z-index 5). */
-.room-view .feed-row:has(.room-mention-card) { z-index: 1; }
-.room-view .feed-row:is(:hover, :focus-within, .feed-row-actions-open) { z-index: 1; }
-.room-view .feed-row:has(> .message.user, > .room-assistant-attribution)::before {
-  content: "";
+.room-view .message:is(.user, .assistant) > .content {
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+  font-size: 16px;
+  line-height: 26px;
+  letter-spacing: normal;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.room-view .message .markdown-content > p { margin: 2px 0 0; }
+.room-view .message.assistant .message-time { margin: 2px 0 0; }
+
+.room-view .feed-row > :is(.feed-user-actions, .feed-reply-actions) {
   position: absolute;
-  inset: -6px -12px -16px;
-  z-index: -1;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--ink) 3%, transparent);
-  opacity: 0;
+  display: flex;
+  z-index: 1;
+  top: -14px;
+  right: 12px;
+  align-items: center;
+  gap: 2px;
+  margin: 0;
+  padding: 2px;
+  border-radius: var(--r-md);
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line), var(--elev-1);
   pointer-events: none;
-  transition: opacity 120ms ease-out;
 }
+
+.room-view .feed-row:focus-within > :is(.feed-user-actions, .feed-reply-actions) { opacity: 1; pointer-events: auto; }
 @media (hover: hover) {
-  .room-view .feed-row:has(> .message.user, > .room-assistant-attribution):hover::before { opacity: 1; }
+  .room-view .feed-row:hover > :is(.feed-user-actions, .feed-reply-actions) { opacity: 1; pointer-events: auto; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .room-view .feed-row:has(> .message.user, > .room-assistant-attribution)::before { transition: none; }
+
+.room-view .feed-row > :is(.feed-user-actions, .feed-reply-actions) .copy-button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border-radius: var(--r-sm);
+  color: var(--ink-muted);
 }
-@media (hover: none) {
-  .room-view .message.assistant .message-time { margin-bottom: -6px; }
-  .room-view .feed-row-actions-open:has(> .message.user, > .room-assistant-attribution)::before { opacity: 1; }
-  .room-view .feed-row-actions-open .message.assistant .copy-button { width: 44px; height: 44px; }
+.room-view .feed-row > :is(.feed-user-actions, .feed-reply-actions) .copy-button:hover { color: var(--ink); background: var(--hover); }
+
+@media (hover: none), (max-width: 720px) {
+  .room-view .feed-row.feed-row-actions-open > :is(.feed-user-actions, .feed-reply-actions) { opacity: 1; pointer-events: auto; }
+  .room-view .feed-row > :is(.feed-user-actions, .feed-reply-actions) .copy-button { width: 44px; height: 44px; }
 }
-.room-view .feed-row:has(> .room-assistant-attribution) > .feed-day { margin-left: -44px; }
-.room-view .room-assistant-attribution .room-feed-avatar { left: -44px; }
 
 .room-messages > .room-empty { flex: 1; }
 /* Scrollbar hidden until the feed scrolls, like the chat history list (createScrollReveal). */
@@ -164,80 +201,100 @@
 
 .room-empty {
   width: 100%;
-  max-width: 520px;
+  max-width: 460px;
   margin: 12vh auto 0;
   text-align: left;
 }
 
 .room-empty-tile {
   display: grid;
-  width: 56px;
-  height: 56px;
+  width: 44px;
+  height: 44px;
   place-items: center;
-  border-radius: 14px;
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--line-control);
+  border-radius: var(--r-lg);
+  background: var(--field);
   color: var(--ink-muted);
-  font-size: 28px;
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1;
 }
 
 .room-empty h2 {
   margin: 16px 0 6px;
   font-size: 22px;
   font-weight: 600;
-  letter-spacing: -.01em;
+  line-height: 28px;
   overflow-wrap: anywhere;
 }
 
 .room-empty p {
-  margin: 0;
+  margin: 0 0 20px;
   color: var(--ink-muted);
-  font-size: 14.5px;
-  line-height: 1.55;
+  font-size: 15px;
+  line-height: 22px;
 }
 
-.room-empty-agents,
-.room-empty-actions {
+.room-empty-agents {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  margin-bottom: 20px;
 }
-
-.room-empty-agents { margin: 18px 0 22px; }
-.room-empty p + .room-empty-actions { margin-top: 22px; }
 
 .room-empty-chip,
 .room-empty-action {
-  display: inline-flex;
   align-items: center;
-  border: 1px solid var(--line-control);
-  background: var(--surface);
+  border: 0;
+  background: transparent;
   color: var(--ink);
   font: inherit;
   cursor: pointer;
 }
 
 .room-empty-chip {
+  display: inline-flex;
   gap: 8px;
   height: 36px;
-  padding: 0 12px 0 4px;
-  border-radius: 999px;
-  font-size: 13.5px;
+  padding: 0 14px 0 6px;
+  border-radius: var(--r-full);
+  background: var(--sunken);
+  box-shadow: inset 0 0 0 1px var(--line-control);
+  font-size: 14px;
   font-weight: 500;
+  line-height: 20px;
 }
+
+.room-empty-actions { display: flex; flex-direction: column; }
 
 .room-empty-action {
-  gap: 7px;
-  height: 34px;
-  padding: 0 12px;
-  border-radius: 8px;
-  font-size: 13px;
-  font-weight: 500;
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) 16px;
+  gap: 12px;
+  margin-inline: -8px;
+  padding: 10px 8px;
+  border-radius: var(--r-md);
+  text-align: left;
 }
 
-.room-empty-action .lucide { color: var(--ink-muted); width: 11px; height: 11px; }
+.room-empty-action + .room-empty-action { box-shadow: 0 -1px 0 var(--line); }
+.room-empty-action:hover + .room-empty-action,
+.room-empty-action:hover { box-shadow: none; }
 .room-empty-chip:hover, .room-empty-action:hover { background: var(--hover); }
-.room-empty-chip:focus-visible, .room-empty-action:focus-visible { outline: 2px solid var(--ink-muted); outline-offset: 1px; }
+.room-empty-chip:focus-visible, .room-empty-action:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+
+.room-empty-action-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-md);
+  background: var(--field);
+  color: var(--ink-muted);
+}
+
+.room-empty-action strong { display: block; font-size: 14px; font-weight: 500; line-height: 20px; }
+.room-empty-action-description { display: block; color: var(--ink-muted); font-size: 13px; line-height: 18px; }
+.room-empty-action > .lucide { color: var(--ink-faint); }
 
 @media (max-width: 720px) {
   .room-toolbar-sub, .room-pill-label, .room-share-pill { display: none; }
@@ -287,11 +344,6 @@
   background: var(--surface); color: var(--ink-muted); font-size: 14px;
 }
 
-/* Reply in thread sits under a room message, left-aligned with its text like the agent replies' actions. */
-.room-view .feed-user-actions { justify-content: flex-start; margin: 0 0 0 30px; font-size: 11px; }
-.room-view .feed-user-actions .copy-button { width: 28px; height: 28px; padding: 0; justify-content: center; }
-.room-view .feed-row:has(> .feed-user-actions) { gap: 0; }
-
 .room-thread-loading { padding: 16px; color: var(--ink-muted); font-size: 13px; }
 
 /* On a phone the header names the open thread instead of the room. */
@@ -303,3 +355,47 @@
 }
 
 .room-view .message.user .user-thumbs { justify-content: flex-start; margin: 4px 0 8px; }
+
+.room-file-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(100%, 420px);
+  margin: 4px 0 10px;
+  padding: 8px 12px 8px 8px;
+  border: 0;
+  border-radius: var(--r-lg);
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line-control);
+  color: var(--ink-muted);
+  font: inherit;
+  font-size: 12px;
+  line-height: 16px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.room-file-card:hover { background: var(--hover); }
+.room-file-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+.room-file-card-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: var(--r-md);
+  background: var(--sunken);
+}
+
+.room-file-card-details { min-width: 0; }
+.room-file-card-details strong {
+  display: block;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

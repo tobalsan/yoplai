@@ -1,5 +1,5 @@
 import { Icon } from "../ui/Icon";
-import { createMemo, createResource, createSignal, createUniqueId, For, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createResource, createSignal, createUniqueId, For, onCleanup, onMount, Show, type JSX } from "solid-js";
 import type { FeedWindow } from "@mage/shared/types";
 import type { ChatProjectFile } from "../../api/chat-projects";
 import type { DashboardShare } from "../../api/dashboards";
@@ -236,6 +236,7 @@ export function RoomPanel(props: {
   /** The status follows a thread feed, not the room. */
   inThread?: boolean;
   initialSection?: "instructions" | "files";
+  filesRequest?: number;
   files?: RoomFileData;
   filesLoading: boolean;
   filesError: boolean;
@@ -330,8 +331,12 @@ export function RoomPanel(props: {
   let filesGroup!: HTMLDivElement;
   let agentList!: HTMLUListElement;
   let close!: HTMLButtonElement;
+  createEffect(() => {
+    if (props.filesRequest !== undefined || props.initialSection === "files") {
+      filesGroup?.scrollIntoView?.({ block: "nearest" });
+    }
+  });
   queueMicrotask(() => {
-    if (props.initialSection === "files") filesGroup?.scrollIntoView?.({ block: "nearest" });
     if (props.initialSection !== "instructions" && window.innerWidth <= 768) close?.focus();
   });
   return <>
