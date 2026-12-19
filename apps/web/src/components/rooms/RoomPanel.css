@@ -131,6 +131,7 @@
 @media (max-width: 768px) {
   .room-panel-rm { opacity: 1; }
   .room-panel-h { gap: 8px; }
+  .room-panel-h h2 { flex: none; }
   .room-panel-h .room-panel-sub {
     display: -webkit-box;
     -webkit-box-orient: vertical;
