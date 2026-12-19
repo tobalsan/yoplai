@@ -28,6 +28,8 @@ it.each([1, 3])("jumps to a selected run when %s async runs are active", async (
     const show = await waitFor(() => getByRole(root, "button", { name: "Show" }));
     if (count === 1) {
       expect(getByText(root, "Survey")).toBeTruthy();
+      expect(getByText(root, "running")).toBeTruthy();
+      expect(getByText(root, "0:42")).toBeTruthy();
       fireEvent.click(show);
       expect(jump).toHaveBeenCalledWith("tool-0");
     } else {

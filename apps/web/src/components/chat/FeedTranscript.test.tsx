@@ -115,7 +115,7 @@ it.each([
   const row = await waitFor(() => getByRole(root, "button", { name: new RegExp(`Survey ${verb} 0m 42s`) }));
   if (gist) expect(row.textContent).toContain(gist);
   fireEvent.click(row);
-  expect(getByText(root, "Researcher · Codex · fixture-model · Orchard waits for the result")).toBeTruthy();
+  expect(getByText(root, "Researcher · Codex · fixture-model · Orchard waited for the result")).toBeTruthy();
   expect(within(getByRole(root, "list")).getByText(lastStep)).toBeTruthy();
   expect(getByText(root, "Read prices.md")).toBeTruthy();
   expect(getByText(root, "Reading it again")).toBeTruthy();

@@ -42,16 +42,16 @@ export function ChatSubagentLog(props: { chat: ChatSubagents; run: SubagentRun }
     props.chat.logRevision();
     void refresh();
   });
-  return <>
-    <header class="chat-panel-tabs subagent-log-header">
-      <span class="chat-panel-tab-title">{props.run.label} · Log</span>
-      <div class="chat-panel-tab">
-        <button type="button" class="chat-panel-tab-close" aria-label="Close log" onClick={() => props.chat.openLog(undefined)}>
-          <Icon name="x" aria-hidden="true" />
-        </button>
-      </div>
+  return <div class="panel-surface">
+    <header class="panel-surface-header">
+      <h2 aria-label={`${props.run.label} · Log`}>
+        {props.run.label}{" "}<span class="subagent-log-title-suffix">· Log</span>
+      </h2>
+      <button type="button" class="chat-toolbar-button" aria-label="Close log" onClick={() => props.chat.openLog(undefined)}>
+        <Icon name="x" aria-hidden="true" />
+      </button>
     </header>
-    <div class="subagent-log-entries">
+    <div class="panel-surface-body subagent-log-entries">
       <Show when={failed()}><div class="feed-subagent-error" role="alert">Couldn’t load the subagent log.</div></Show>
       <Show when={events()?.length} fallback={<Show when={!failed()}>
         <p role="status">{events() ? "No log entries yet." : "Loading log…"}</p>
@@ -59,5 +59,5 @@ export function ChatSubagentLog(props: { chat: ChatSubagents; run: SubagentRun }
         <SubagentLogEntries events={events() ?? []} />
       </Show>
     </div>
-  </>;
+  </div>;
 }

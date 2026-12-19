@@ -35,17 +35,16 @@ export function SubagentRunningStrip(props: { chat: ChatSubagents; onShow: (tool
       document.removeEventListener("keydown", closeOnEscape);
     });
   });
-  const elapsed = (startedAt: string) => subagentElapsed(Date.parse(startedAt), props.chat.now());
+  const elapsed = (startedAt: string) => subagentElapsed(Date.parse(startedAt), props.chat.now(), "timer");
 
   return <Show when={runs().length}>
     <div ref={wrap} class="subagent-strip-wrap">
       <div class="subagent-strip">
-        <ThreadWorking decorative />
         <Show when={single()} fallback={<span><b>{runs().length} subagents</b> running</span>}>{(run) => <>
           <span class="subagent-strip-label"><b>{run().label}</b> running</span>
           <span class="subagent-elapsed">{elapsed(run().startedAt)}</span>
         </>}</Show>
-        <button ref={trigger} type="button" class="feed-event-link"
+        <button ref={trigger} type="button" class="subagent-strip-show"
           aria-expanded={runs().length > 1 ? open() : undefined} aria-controls={open() ? popover : undefined}
           onClick={() => {
             const id = single()?.toolCallId;

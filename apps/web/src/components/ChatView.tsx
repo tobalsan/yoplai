@@ -930,7 +930,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
       if (current === feed() && autoScrollPinned() && !current.detached()) scrollToBottom();
     });
   }
-  const [flashingSubagent, setFlashingSubagent] = createSignal<string>();
+  const [flashingSubagent, setFlashingSubagent] = createSignal<string | undefined>(undefined, { equals: false });
   let dispatchFlashTimer: ReturnType<typeof setTimeout> | undefined;
   let cancelDispatchJump: (() => void) | undefined;
   let dispatchJumpGeneration = 0;

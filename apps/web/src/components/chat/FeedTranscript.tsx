@@ -526,7 +526,7 @@ function SubagentReportRow(props: { item: Extract<FeedEvent, { kind: "subagent" 
           <Show when={props.item.instruction}><p class="feed-subagent-instruction">{props.item.instruction}</p></Show>
         </div>
         <div class="feed-subagent-footer">
-          <button type="button" class="feed-event-link" aria-label="Copy run ID" title={props.item.run}
+          <button type="button" class="subagent-link" aria-label="Copy run ID" title={props.item.run}
             data-feedback={feedback() || undefined} onClick={copy}>
             <span role="status">{feedback() || "Copy run ID"}</span>
           </button>
@@ -547,7 +547,7 @@ function FeedEventRow(props: {
       <div class="feed-subagent-completion">
         <Icon name={appearance.icon} class="feed-subagent-status" role="img" aria-label={appearance.label} />
         <span class="feed-subagent-summary">Subagent <b>{label}</b> {appearance.verb}</span>
-        <span class="feed-subagent-gist">{subagentElapsed(0, durationMs)}</span>
+        <span class="subagent-elapsed">{subagentElapsed(0, durationMs)}</span>
         <FeedTime timestamp={timestamp} />
       </div>
     </div>;

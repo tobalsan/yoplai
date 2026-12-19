@@ -117,24 +117,15 @@
           color: var(--ink);
         }
 
-.subagent-log-header {
-  align-items: center;
-  justify-content: space-between;
-  padding-inline-start: 12px;
-  color: var(--ink);
-  font-size: 13px;
+.subagent-log-title-suffix {
+  color: var(--ink-faint);
+  font: 400 13px/18px var(--font);
 }
 .subagent-log-entries {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 10px;
-  overflow: auto;
-  padding: 12px;
   color: var(--ink-muted);
-  font-size: 13px;
+  font: 400 13px/20px var(--font);
 }
-.subagent-log-entries > * { flex-shrink: 0; }
+.subagent-log-entries > p { margin: 0; }
 
 .chat-artifact-layer { display: contents; }
 .chat-artifact-layer[hidden] { display: none; }

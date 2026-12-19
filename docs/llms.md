@@ -798,7 +798,7 @@ Core `/api/admin/subagents` serves single-user owners and multi-user superadmins
 
 Native actions scope runs to the calling owner and agent. HTTP routes and WebSocket events scope runtime runs to their owner. Service-owned native runs use their conversation scope. `extensions.subagents.maxActiveRuns` defaults to eight starting or running attempts per owner and agent, including attributed CLI runs.
 
-Durable Web chat joins native start and resume calls to the current run by `toolCallId`. Each attempt stores up to 20 readable progress updates from raw CLI or Pi SDK events and publishes changes through `subagent_changed`. The current attempt owns the run's conversation and identifies its async report in the feed.
+Durable Web chat joins native start and resume calls to the current run by `toolCallId`. Each attempt stores up to 20 readable progress updates from raw CLI or Pi SDK events and publishes changes through `subagent_changed`. The current attempt owns the run's conversation and identifies its async report in the feed. Runtime-written log events include timestamps, and Pi SDK tool execution appears as readable calls and outputs in the side-panel log.
 
 ### Tracker orchestrator
 

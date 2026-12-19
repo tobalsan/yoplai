@@ -62,7 +62,9 @@ exec sleep 30
     const logs = await app.request(logRoute + "?since=0");
     expect(logs.status).toBe(200);
     const first = await logs.json() as { cursor: number; events: unknown[] };
-    expect(first.events).toEqual([{ type: "user", text: "Check sample." }]);
+    expect(first.events).toEqual([expect.objectContaining({
+      type: "user", text: "Check sample.", ts: main.startedAt,
+    })]);
     expect((await app.request(logRoute + "?since=0.5")).status).toBe(400);
     await fs.writeFile(path.join(dataDir, "logs-release"), "");
     await vi.waitFor(async () => {
