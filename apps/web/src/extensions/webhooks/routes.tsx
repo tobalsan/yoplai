@@ -1,6 +1,6 @@
 import { lazy } from "solid-js";
 
-const WebhooksConfigPage = lazy(() => import("../../pages/WebhooksConfig"));
+const WebhooksConfigPage = lazy(() => import("./WebhooksRoute"));
 
 export const webRouteExtension = {
   extensionId: "webhooks",

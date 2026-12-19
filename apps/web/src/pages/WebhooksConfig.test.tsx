@@ -54,7 +54,8 @@ vi.mock("../api/agents", () => ({ fetchAgents: fetchAgentsMock }));
 vi.mock("../api/extensions", () => ({ fetchAgentExtensions: fetchAgentExtensionsMock }));
 
 import { resetCapabilitiesForTests, setCapabilitiesForTests } from "../lib/capabilities";
-import WebhooksConfigPage from "./WebhooksConfig";
+import WebhooksConfigPage from "../extensions/webhooks/WebhooksRoute";
+import { WebhooksBody } from "./WebhooksConfig";
 
 let container: HTMLElement;
 let dispose: (() => void) | undefined;
@@ -106,6 +107,22 @@ afterEach(() => {
 });
 
 describe("WebhooksConfigPage", () => {
+  it("reads a linked agent's webhooks through its gateway", async () => {
+    route.agentId = () => "agent@east";
+    fetchAgentsMock.mockResolvedValue([{ id: "agent@east", name: "Cedar", gateway: "east" }]);
+    dispose = render(() => <WebhooksConfigPage />, container);
+    await settle();
+    expect(fetchWebhooksMock).toHaveBeenCalledWith("agent@east", "east");
+    expect(getByRole(container, "heading", { name: "1 webhook" })).toBeTruthy();
+    expect(container.textContent).toContain("starts a run of Cedar with the prompt you set");
+  });
+
+  it("counts visible webhooks and offers Add when the requester can create", async () => {
+    dispose = render(() => <WebhooksConfigPage />, container);
+    await settle();
+    expect(getByRole(container, "heading", { name: "1 webhook" })).toBeTruthy();
+    expect(getByRole(container, "button", { name: "Add webhook" })).toBeTruthy();
+  });
   it("hides ownership choices and toggles a single-user webhook without changing its stored mode", async () => {
     setCapabilitiesForTests({ multiUser: false });
     session.user = null;
@@ -208,8 +225,8 @@ describe("WebhooksConfigPage", () => {
     expect(container.querySelector(".wh-more")).toBeNull();
     expect(queryByRole(container, "textbox", { name: "Webhook URL for triage" })).toBeNull();
     getByRole(container, "button", { name: /Add webhook/ }).click();
-    expect(getByRole(container, "dialog")).toBeTruthy();
-    const modes = Array.from(getByRole(container, "dialog").querySelectorAll<HTMLButtonElement>('[role="radio"]'));
+    expect(getByRole(document.body, "dialog")).toBeTruthy();
+    const modes = Array.from(getByRole(document.body, "dialog").querySelectorAll<HTMLButtonElement>('[role="radio"]'));
     expect(modes[0].getAttribute("aria-checked")).toBe("true");
     expect(modes[1].disabled).toBe(true);
   });
@@ -275,7 +292,7 @@ describe("WebhooksConfigPage", () => {
       .click();
     await settle();
     expect(writeText).toHaveBeenCalledWith(WEBHOOK_URL);
-    expect(container.textContent).toContain("Copied");
+    expect(getByRole(container, "status").textContent).toBe("Copied");
   });
 
   it("disables both modes and explains why without an authenticated user", async () => {
@@ -704,9 +721,8 @@ describe("WebhooksConfigPage", () => {
       field<HTMLInputElement>('.wh-check input').click();
       await click(byText("button", "Advanced Signing secret, setup check, size limit"));
       typeInto(field("#wh-secret"), "whsec_123");
-      const select = field<HTMLSelectElement>("select.wh-select");
-      select.value = "payload";
-      select.dispatchEvent(new Event("change", { bubbles: true }));
+      await click(getByRole(body(), "button", { name: "Where the check field is" }));
+      await click(getByRole(body(), "option", { name: "Payload" }));
       typeInto(field('input[aria-label="Field name"]'), "verification_token");
       typeInto(field("#wh-size"), "2");
       await click(Array.from(body().querySelectorAll<HTMLElement>(".wh-dialog-actions button")).pop());
@@ -794,6 +810,47 @@ describe("WebhooksConfigPage", () => {
       expect(updateWebhookMock).toHaveBeenCalledWith("scribe", "triage", expect.objectContaining({ signingSecret: "sample-signing-key" }), undefined);
     });
 
+    it("publishes the visible list after loading, toggling, creating and deleting", async () => {
+      const first = hook({ enabled: false });
+      const second = hook({ name: "deploys", url: NEW_URL });
+      fetchWebhooksMock.mockResolvedValue([first]);
+      updateWebhookMock.mockResolvedValue(hook());
+      createWebhookMock.mockResolvedValue(second);
+      const onListChange = vi.fn();
+      dispose = render(() => <WebhooksBody agentId="scribe" onListChange={onListChange} />, container);
+      await settle();
+      expect(onListChange).toHaveBeenLastCalledWith([first]);
+      await click(toggle());
+      expect(onListChange).toHaveBeenLastCalledWith([hook()]);
+
+      await click(byText("button", "Add webhook"));
+      typeInto(field("#wh-name"), "deploys");
+      typeInto(field("#wh-prompt"), "On deploy");
+      await click(getByRole(getByRole(body(), "dialog"), "button", { name: "Add webhook" }));
+      expect(onListChange).toHaveBeenLastCalledWith([hook(), second]);
+
+      await click(byText("button", "Done"));
+      await openMenu("deploys");
+      await click(getByRole(body(), "menuitem", { name: "Delete…" }));
+      await click(getByRole(getByRole(body(), "alertdialog"), "button", { name: "Delete webhook" }));
+      expect(onListChange).toHaveBeenLastCalledWith([hook()]);
+    });
+
+    it("lists prompts and signing status only where available to the requester", async () => {
+      fetchWebhooksMock.mockResolvedValue([
+        hook({ hasSigningSecret: true }),
+        hook({ name: "status", prompt: "Check status" }),
+        hook({ name: "private", prompt: "Private instructions", url: undefined, credentialMode: "owner", ownerUserId: "bob" }),
+      ]);
+      dispose = render(() => <WebhooksConfigPage />, container);
+      await settle();
+      expect(getByRole(container, "heading", { name: "3 webhooks" })).toBeTruthy();
+      expect(container.textContent).toContain("“Check status”");
+      expect(container.textContent).toContain("“Summarise $WEBHOOK_PAYLOAD”");
+      expect(container.textContent).not.toContain("Private instructions");
+      expect(container.textContent?.match(/Set · checked before each run/g)).toHaveLength(1);
+    });
+
     it("shows the review banner for a webhook waiting for approval and approves it with the switch", async () => {
       fetchWebhooksMock.mockResolvedValue([hook({ enabled: false, pendingApproval: true })]);
       updateWebhookMock.mockResolvedValue(hook({ enabled: true, pendingApproval: false }));
@@ -801,7 +858,11 @@ describe("WebhooksConfigPage", () => {
       await settle();
       expect(container.textContent).toContain("Waiting for approval");
       expect(container.textContent).not.toContain("Disabled");
-      expect(container.textContent).toContain("Iris created this in chat. It does nothing until you turn it on.");
+      expect(queryByRole(container, "textbox", { name: "Webhook URL for triage" })).toBeNull();
+      expect(getByRole(container, "switch", { name: "Enable triage webhook" })).toBeTruthy();
+      await openMenu();
+      expect(getByRole(container, "menuitem", { name: "Delete…" })).toBeTruthy();
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
       await click(byText("button", "Review"));
       expect(body().textContent).toContain("Check the prompt, then turn it on from the list.");
       await click(byText("button", "Cancel"));

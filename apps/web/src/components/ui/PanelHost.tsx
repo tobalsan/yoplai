@@ -41,6 +41,18 @@ export function createPanelHost(panels: Accessor<readonly PanelDefinition[]>, se
   function close(then?: () => void) {
     discard.request(() => batch(() => { setActiveId(undefined); then?.(); }));
   }
+  function dismissOverlayAt(event: MouseEvent, dismiss: () => void) {
+    // The form is portalled over the controls. Route a press on a panel control
+    // through its normal guarded action, while keeping the rest of the app modal.
+    for (const element of document.elementsFromPoint(event.clientX, event.clientY)) {
+      const control = element.closest<HTMLButtonElement>(".panel-tool-button, .panel-surface-header button");
+      if (control) {
+        control.click();
+        return;
+      }
+    }
+    discard.request(dismiss);
+  }
   function toggleLast(trigger?: HTMLElement) {
     if (active()) close();
     else {
@@ -60,7 +72,7 @@ export function createPanelHost(panels: Accessor<readonly PanelDefinition[]>, se
   });
 
   return {
-    panels, active, dirty, open, close, toggleLast, Dialog: discard.Dialog,
+    panels, active, dirty, open, close, toggleLast, dismissOverlayAt, Dialog: discard.Dialog,
     isOpen: (id: string) => active()?.id === id,
     toggle: (id: string, trigger?: HTMLElement) => active()?.id === id ? close() : open(id, trigger),
     closeFromSurface: () => close(() => { if (opener?.isConnected) opener.focus(); }),

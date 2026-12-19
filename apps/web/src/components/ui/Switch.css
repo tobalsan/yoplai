@@ -13,7 +13,9 @@
 .ui-switch[aria-checked="true"] { background: var(--ink); }
 .ui-switch:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .ui-switch:disabled { opacity: 0.5; cursor: default; }
-.ui-switch span {
+.ui-switch > span {
+  display: grid;
+  place-items: center;
   width: 16px;
   height: 16px;
   border-radius: var(--r-full);
@@ -24,3 +26,5 @@
 [data-theme="dark"] .ui-switch { --switch-knob: var(--ink); }
 .ui-switch[aria-checked="true"] span { background: var(--surface); transform: translateX(12px); }
 @media (prefers-reduced-motion: reduce) { .ui-switch span { transition: none; } }
+
+.ui-switch > span > svg { width: 10px; height: 10px; color: var(--ink-muted); }

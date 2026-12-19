@@ -1,4 +1,4 @@
-import { A, useParams } from "@solidjs/router";
+import { Portal } from "solid-js/web";
 import { createComputed, createEffect, createResource, createSignal, For, on, onCleanup, Show } from "solid-js";
 import {
   createWebhook,
@@ -11,30 +11,21 @@ import {
   type WebhookPatch,
 } from "../api/webhooks";
 import { fetchAgents } from "../api/agents";
+import { Select } from "../components/ui/Select";
+import { CopyButton } from "../components/CopyButton";
+import { Switch } from "../components/ui/Switch";
+import { Icon as UiIcon } from "../components/ui/Icon";
 import { ScopeIcon } from "../components/CredentialScopeTabs";
 import { MODES, SCHEDULES_STYLES } from "./SchedulesPanel";
-import { decodeRouteParam } from "../lib/path";
 import { useAgentTarget } from "../lib/agent-target";
 import { isSingleUser, useRequester } from "../lib/requester";
 import { fetchAgentExtensions } from "../api/extensions";
 import { gatewayKey, rawAgentId } from "../api/gateway";
 
 function WebhookUrl(props: { name: string; url: string }) {
-  const [copied, setCopied] = createSignal(false);
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  onCleanup(() => clearTimeout(timer));
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(props.url);
-      setCopied(true);
-      clearTimeout(timer);
-      timer = setTimeout(() => setCopied(false), 1500);
-    } catch {
-      setCopied(false);
-    }
-  };
   return (
     <div class="webhook-url">
+      <span>POST</span>
       <input
         type="text"
         readonly
@@ -42,13 +33,10 @@ function WebhookUrl(props: { name: string; url: string }) {
         aria-label={`Webhook URL for ${props.name}`}
         onFocus={(event) => event.currentTarget.select()}
       />
-      <button
-        type="button"
-        aria-label={`Copy URL for ${props.name}`}
-        onClick={() => void copy()}
-      >
-        {copied() ? "Copied" : "Copy"}
-      </button>
+      <CopyButton label={`Copy URL for ${props.name}`} copy={async () => {
+        await navigator.clipboard.writeText(props.url);
+        return true;
+      }} />
     </div>
   );
 }
@@ -63,16 +51,13 @@ type SecretAction = "keep" | "replace" | "remove";
 
 const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const DEFAULT_MAX_PAYLOAD_KB = 1024;
+const CHECK_LOCATIONS = [
+  { value: "none", label: "None" },
+  { value: "header", label: "Header" },
+  { value: "payload", label: "Payload" },
+];
 const OWNER_ONLY_TITLE = "Only the owner can change this webhook";
 const TEAM_ONLY_TITLE = "Only agent managers can change team webhooks";
-
-const Icon = (props: { path: string; viewBox?: string }) => (
-  <svg viewBox={props.viewBox ?? "0 0 20 20"} aria-hidden="true"><path d={props.path} /></svg>
-);
-const HOOK_PATH = "M8 6h4M4 10h12M8 14h4M6 4L4 6l2 2M14 12l2 2-2 2";
-const LOCK = (
-  <svg viewBox="0 0 12 12"><rect x="3" y="5.5" width="6" height="4.5" rx="1" /><path d="M4.25 5.5V4a1.75 1.75 0 0 1 3.5 0v1.5" /></svg>
-);
 
 /** Copy field of the created and regenerated views. */
 function BigUrl(props: { name: string; url: string }) {
@@ -99,10 +84,15 @@ function BigUrl(props: { name: string; url: string }) {
   );
 }
 
-export default function WebhooksConfigPage() {
-  const routeParams = useParams<{ agentId: string }>();
-  const params = { get agentId() { return decodeRouteParam(routeParams.agentId); } };
-  const { target, retry } = useAgentTarget(() => params.agentId);
+export function WebhooksBody(props: {
+  agentId: string;
+  refreshVersion?: number;
+  onListChange?: (list: WebhookCredentials[]) => void;
+  onDirtyChange?: (dirty: boolean) => void;
+  onRefreshNeeded?: (agentId: string, gateway: string | undefined) => void;
+  onFormBackdropClick?: (event: MouseEvent, closeForm: () => void) => void;
+}) {
+  const { target, retry } = useAgentTarget(() => props.agentId);
   const gateway = () => { const current = target(); return current.state === "ready" ? current.gateway : undefined; };
   const requester = useRequester(gateway);
   const multi = () => target().state === "ready" && requester().multiUser;
@@ -126,10 +116,15 @@ export default function WebhooksConfigPage() {
   // Each visit has its own number. Returning to the same gateway and agent is a new visit, so an answer
   // that started in an older visit changes nothing. The page closing ends the visit too.
   let visit = 0;
-  createComputed(() => { void gatewayKey(gateway(), params.agentId); visit++; });
+  createComputed(() => { void gatewayKey(gateway(), props.agentId); visit++; });
   onCleanup(() => { visit++; });
   const scopeOf = (host: string | undefined, agentId: string) => `${visit}|${gatewayKey(host, agentId)}`;
-  const sameScope = (key: string) => key === scopeOf(gateway(), params.agentId);
+  const sameScope = (key: string) => key === scopeOf(gateway(), props.agentId);
+  const canApplyWrite = (key: string, agentId: string, host: string | undefined) => {
+    if (sameScope(key)) return true;
+    props.onRefreshNeeded?.(agentId, host);
+    return false;
+  };
   const [error, setError] = createSignal<string>();
   const [busy, setBusy] = createSignal<string[]>([]);
   // Optimistic on/off state while a toggle request is in flight.
@@ -140,32 +135,63 @@ export default function WebhooksConfigPage() {
   const [flash, setFlash] = createSignal<string>();
   const [saving, setSaving] = createSignal(false);
   const [dialogError, setDialogError] = createSignal<string>();
+  const [loadedScope, setLoadedScope] = createSignal<string>();
+  let listRevision = 0;
+  let latestRead = 0;
+  let backgroundTarget: { agentId: string; gateway: string | undefined } | undefined;
   const [webhooks, { mutate, refetch }] = createResource(
     () => { const current = target(); return current.state === "ready" ? { agentId: current.agentId, gateway: current.gateway } : null; },
-    async ({ agentId, gateway: host }) => {
-      setLoadError(undefined);
-      setError(undefined);
-      setBusy([]);
-      setPending({});
-      setDialog(undefined);
-      setMenuFor(undefined);
-      setSaving(false);
+    async ({ agentId, gateway: host }, { refetching }): Promise<WebhookCredentials[]> => {
+      if (refetching !== "run-end") {
+        setLoadError(undefined);
+        setError(undefined);
+        setBusy([]);
+        setPending({});
+        setDialog(undefined);
+        setMenuFor(undefined);
+        setSaving(false);
+      }
       const startedIn = scopeOf(host, agentId);
+      const read = ++latestRead;
+      backgroundTarget = refetching === "run-end" ? { agentId, gateway: host } : undefined;
       try {
-        return await fetchWebhooks(agentId, host);
-      } catch (cause) {
-        if (sameScope(startedIn))
-          setLoadError(
-            cause instanceof Error
-              ? cause.message
-              : "Failed to load webhooks. Try again."
-          );
-        return [];
+        while (true) {
+          const revision = listRevision;
+          let list: WebhookCredentials[] = [];
+          let failure: string | undefined;
+          try {
+            list = await fetchWebhooks(agentId, host);
+          } catch (cause) {
+            failure = cause instanceof Error ? cause.message : "Failed to load webhooks. Try again.";
+          }
+          if (!sameScope(startedIn) || read !== latestRead) return list;
+          // A mutation settled during this read. Re-read so we keep both changes.
+          if (revision !== listRevision) continue;
+          setMenuFor(undefined);
+          setLoadError(failure);
+          setLoadedScope(startedIn);
+          props.onListChange?.(list);
+          return list;
+        }
+      } finally {
+        if (read === latestRead) backgroundTarget = undefined;
       }
     }
   );
+  const applyList = (change: (current: WebhookCredentials[]) => WebhookCredentials[]) => {
+    listRevision++;
+    const list = change(webhooks.latest ?? []);
+    mutate(list);
+    props.onListChange?.(list);
+  };
+  createEffect(on(() => props.refreshVersion, () => void refetch("run-end"), { defer: true }));
+  createEffect(() => props.onDirtyChange?.(dialog()?.kind === "form"));
+  onCleanup(() => {
+    props.onDirtyChange?.(false);
+    if (backgroundTarget) props.onRefreshNeeded?.(backgroundTarget.agentId, backgroundTarget.gateway);
+  });
   // A list from another agent or gateway never survives a move to a new target.
-  createEffect(on(() => gatewayKey(gateway(), params.agentId), () => {
+  createEffect(on(() => gatewayKey(gateway(), props.agentId), () => {
     setDialog(undefined);
     setMenuFor(undefined);
     setSaving(false);
@@ -173,8 +199,8 @@ export default function WebhooksConfigPage() {
   const [agents] = createResource(async () => {
     try { return await fetchAgents(); } catch { return []; }
   });
-  const rawId = () => rawAgentId(params.agentId, gateway());
-  const agentName = () => agents()?.find((agent) => agent.id === params.agentId)?.name || rawId();
+  const rawId = () => rawAgentId(props.agentId, gateway());
+  const agentName = () => agents()?.find((agent) => agent.id === props.agentId)?.name || rawId();
 
   const isReadOnly = (webhook: WebhookCredentials) =>
     !webhook.url || (webhook.credentialMode === "owner"
@@ -184,7 +210,7 @@ export default function WebhooksConfigPage() {
     webhook.credentialMode === "owner" ? OWNER_ONLY_TITLE : TEAM_ONLY_TITLE;
 
   const replaceWebhook = (updated: WebhookCredentials) =>
-    mutate((current) => current?.map((item) => (item.name === updated.name ? updated : item)));
+    applyList((current) => current.map((item) => (item.name === updated.name ? updated : item)));
 
   const changeMode = async (
     webhook: WebhookCredentials,
@@ -197,7 +223,7 @@ export default function WebhooksConfigPage() {
       webhook.credentialMode === credentialMode
     )
       return;
-    const agentId = params.agentId;
+    const agentId = props.agentId;
     const host = gateway();
     const scopeKey = scopeOf(host, agentId);
     setError(undefined);
@@ -206,7 +232,7 @@ export default function WebhooksConfigPage() {
       const updated = await updateWebhook(agentId, webhook.name, {
         credentialMode,
       }, host);
-      if (!sameScope(scopeKey)) return;
+      if (!canApplyWrite(scopeKey, agentId, host)) return;
       replaceWebhook(updated);
     } catch (cause) {
       if (!sameScope(scopeKey)) return;
@@ -236,7 +262,7 @@ export default function WebhooksConfigPage() {
       isReadOnly(webhook)
     )
       return;
-    const agentId = params.agentId;
+    const agentId = props.agentId;
     const host = gateway();
     const scopeKey = scopeOf(host, agentId);
     setError(undefined);
@@ -244,7 +270,7 @@ export default function WebhooksConfigPage() {
     setPending((current) => ({ ...current, [webhook.name]: enabled }));
     try {
       const updated = await updateWebhook(agentId, webhook.name, { enabled }, host);
-      if (!sameScope(scopeKey)) return;
+      if (!canApplyWrite(scopeKey, agentId, host)) return;
       replaceWebhook(updated);
     } catch (cause) {
       if (!sameScope(scopeKey)) return;
@@ -306,7 +332,7 @@ export default function WebhooksConfigPage() {
   const trapTab = (event: KeyboardEvent) => {
     if (event.key !== "Tab") return;
     const box = (event.currentTarget as HTMLElement).querySelector<HTMLElement>("[role=dialog],[role=alertdialog]");
-    const items = box ? [...box.querySelectorAll<HTMLElement>("button,input,select,textarea,a[href],[tabindex]:not([tabindex='-1'])")].filter((el) => !el.hasAttribute("disabled")) : [];
+    const items = box ? [...box.querySelectorAll<HTMLElement>("button,input,select,textarea,a[href],[tabindex]:not([tabindex='-1'])")].filter((el) => el.tabIndex >= 0 && !el.hasAttribute("disabled")) : [];
     if (!items.length) return;
     const first = items[0];
     const last = items[items.length - 1];
@@ -356,20 +382,20 @@ export default function WebhooksConfigPage() {
     } else if (secretText()) {
       patch.signingSecret = secretText();
     }
-    const agentId = params.agentId;
+    const agentId = props.agentId;
     const host = gateway();
     const scopeKey = scopeOf(host, agentId);
     setSaving(true);
     try {
       if (existing) {
         const updated = await updateWebhook(agentId, existing.name, patch, host);
-        if (!sameScope(scopeKey)) return;
+        if (!canApplyWrite(scopeKey, agentId, host)) return;
         replaceWebhook(updated);
         setDialog(undefined);
       } else {
         const created = await createWebhook(agentId, { ...patch, name: formName(), prompt: formPrompt() }, host);
-        if (!sameScope(scopeKey)) return;
-        mutate((current) => [...(current ?? []), created]);
+        if (!canApplyWrite(scopeKey, agentId, host)) return;
+        applyList((current) => [...current, created]);
         setDialog({ kind: "created", webhook: created, regenerated: false });
       }
     } catch (cause) {
@@ -389,14 +415,14 @@ export default function WebhooksConfigPage() {
 
   const regenerate = async (webhook: WebhookCredentials) => {
     if (saving()) return;
-    const agentId = params.agentId;
+    const agentId = props.agentId;
     const host = gateway();
     const scopeKey = scopeOf(host, agentId);
     setSaving(true);
     setDialogError(undefined);
     try {
       const updated = await rotateWebhook(agentId, webhook.name, host);
-      if (!sameScope(scopeKey)) return;
+      if (!canApplyWrite(scopeKey, agentId, host)) return;
       replaceWebhook(updated);
       setDialog({ kind: "created", webhook: updated, regenerated: true });
     } catch (cause) {
@@ -408,15 +434,15 @@ export default function WebhooksConfigPage() {
 
   const remove = async (webhook: WebhookCredentials) => {
     if (saving()) return;
-    const agentId = params.agentId;
+    const agentId = props.agentId;
     const host = gateway();
     const scopeKey = scopeOf(host, agentId);
     setSaving(true);
     setDialogError(undefined);
     try {
       await deleteWebhook(agentId, webhook.name, host);
-      if (!sameScope(scopeKey)) return;
-      mutate((current) => current?.filter((item) => item.name !== webhook.name));
+      if (!canApplyWrite(scopeKey, agentId, host)) return;
+      applyList((current) => current.filter((item) => item.name !== webhook.name));
       setDialog(undefined);
     } catch (cause) {
       if (sameScope(scopeKey)) setDialogError(cause instanceof Error ? cause.message : "Failed to delete webhook. Try again.");
@@ -425,27 +451,35 @@ export default function WebhooksConfigPage() {
     }
   };
 
+  let menuTrigger: HTMLButtonElement | undefined;
   createEffect(() => {
-    if (!dialog() && !menuFor()) return;
+    if (!menuFor()) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      if (dialog()) closeDialog();
-      else setMenuFor(undefined);
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setMenuFor(undefined);
+      menuTrigger?.focus();
     };
     const onClick = (event: MouseEvent) => {
       if (!(event.target as Element | null)?.closest?.(".wh-more-wrap")) setMenuFor(undefined);
     };
-    document.addEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey, true);
     document.addEventListener("click", onClick);
     onCleanup(() => {
-      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("keydown", onKey, true);
       document.removeEventListener("click", onClick);
     });
   });
 
-  const ready = () => target().state === "ready" && !webhooks.loading && !loadError();
-  const isEmpty = () => ready() && webhooks()?.length === 0;
-  const hasRows = () => !webhooks.loading && (webhooks()?.length ?? 0) > 0;
+  const currentList = () => {
+    const scope = loadedScope();
+    return scope && sameScope(scope) ? webhooks.latest : undefined;
+  };
+  const loading = () => target().state === "loading" || (webhooks.loading && !currentList());
+  const ready = () => target().state === "ready" && !loading() && !loadError();
+  const isEmpty = () => ready() && currentList()?.length === 0;
+  const hasRows = () => (currentList()?.length ?? 0) > 0;
 
   const modeHint = () =>
     formMode() === "owner"
@@ -454,32 +488,20 @@ export default function WebhooksConfigPage() {
 
   // A component, not one shared element: the header and the empty box each need their own button node.
   const AddButton = () => (
-    <button type="button" class="wh-btn wh-btn-primary" onClick={() => openForm()}>
-      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
+    <button type="button" class="wh-btn wh-btn-primary wh-small wh-add" onClick={() => openForm()}>
+      <UiIcon name="plus" aria-hidden="true" />
       Add webhook
     </button>
   );
 
   return (
     <>
-      <main class="webhooks-config">
+      <div class="webhooks-config">
         <style>{SCHEDULES_STYLES}</style>
         <style>{STYLES}</style>
-        <A
-          class="webhooks-back"
-          href={`/agents/${encodeURIComponent(params.agentId)}/edit`}
-        >
-          Back to agent
-        </A>
-        <div class="wh-head">
-          <div>
-            <h1>Webhooks</h1>
-            <p class="webhooks-description">
-              A webhook gives a service a private URL. Each call to it starts a run of {agentName()} with the prompt you set.
-            </p>
-          </div>
-          <Show when={ready() && !isEmpty() && canCreate()}><AddButton /></Show>
-        </div>
+        <p class="webhooks-description">
+          A webhook gives a service a private URL. Each call to it starts a run of {agentName()} with the prompt you set.
+        </p>
         <Show when={error()}>
           {(message) => (
             <p class="webhooks-error" role="alert">
@@ -503,7 +525,7 @@ export default function WebhooksConfigPage() {
             <button type="button" class="webhooks-retry" onClick={retry}>Retry</button>
           </div>
         </Show>
-        <Show when={target().state === "loading" || webhooks.loading}>
+        <Show when={loading()}>
           <p class="webhooks-note" role="status">
             Loading webhooks…
           </p>
@@ -533,13 +555,17 @@ export default function WebhooksConfigPage() {
           </div>
         </Show>
         <Show when={hasRows()}>
-          <ul class="schedule-list">
-            <For each={webhooks()}>
+          <div class="wh-list-head">
+            <h2>{currentList()?.length} {currentList()?.length === 1 ? "webhook" : "webhooks"}</h2>
+            <Show when={ready() && canCreate()}><AddButton /></Show>
+          </div>
+          <ul class="wh-list">
+            <For each={currentList()}>
               {(webhook) => {
                 const readOnly = () => isReadOnly(webhook);
                 const enabled = () =>
                   (Object.hasOwn(pending(), webhook.name) ? pending()[webhook.name] : webhook.enabled);
-                const awaiting = () => webhook.pendingApproval === true && !enabled();
+                const awaiting = () => webhook.pendingApproval === true && !webhook.enabled;
                 const ownerLine = () =>
                   multi() && webhook.credentialMode === "owner"
                     ? webhook.ownerUserId
@@ -548,155 +574,135 @@ export default function WebhooksConfigPage() {
                     : undefined;
                 return (
                   <li
-                    class="schedule"
+                    class="wh-row"
                     data-paused={enabled() ? undefined : ""}
                     data-pending={awaiting() ? "" : undefined}
                     data-read-only={readOnly() ? "" : undefined}
                     data-new={flash() === webhook.name ? "" : undefined}
                     aria-busy={busy().includes(webhook.name)}
                   >
-                    <span class="schedule-mark" aria-hidden="true">
-                      <Icon path={HOOK_PATH} />
-                    </span>
-                    <div class="schedule-main">
-                      <div class="schedule-title">
-                        <Show when={!readOnly()} fallback={<strong>{webhook.name}</strong>}>
-                          <button type="button" class="wh-name" title={`Edit ${webhook.name}`} onClick={() => openForm(webhook)}>
-                            <strong>{webhook.name}</strong>
-                          </button>
-                        </Show>
-                        <Show
-                          when={awaiting()}
-                          fallback={
-                            <Show when={!enabled()}>
-                              <span class="schedule-paused">Disabled</span>
-                            </Show>
-                          }
-                        >
-                          <span class="wh-pending">Waiting for approval</span>
-                        </Show>
-                      </div>
-                      <Show when={!readOnly() && webhook.url}>
-                        {(url) => <WebhookUrl name={webhook.name} url={url()} />}
+                    <div class="wh-row-head">
+                      <Show when={!readOnly()} fallback={<strong>{webhook.name}</strong>}>
+                        <button type="button" class="wh-name" title={`Edit ${webhook.name}`} onClick={() => openForm(webhook)}>
+                          <strong>{webhook.name}</strong>
+                        </button>
                       </Show>
                       <Show
-                        when={awaiting() && !readOnly()}
+                        when={awaiting()}
                         fallback={
-                          <Show when={ownerLine()}>
-                            {(line) => <p class="schedule-prompt">{line()}</p>}
+                          <Show when={!enabled()}>
+                            <span class="wh-badge">Disabled</span>
                           </Show>
                         }
                       >
-                        <p class="wh-pending-note">
-                          {agentName()} created this in chat. It does nothing until you turn it on.{" "}
-                          <button type="button" onClick={() => openForm(webhook)}>Review</button>
-                        </p>
+                        <span class="wh-badge wh-pending">Waiting for approval</span>
                       </Show>
-                    </div>
-                    <Show when={multi()}>
-                      <div class="schedule-mode">
-                        <span class="schedule-mode-label">Runs with</span>
-                        <div
-                          class="schedule-mode-switch"
-                          role="radiogroup"
-                          aria-label={`Credentials for ${webhook.name}`}
-                        >
-                          <For each={MODES}>
-                            {(option) => (
+                      <div class="wh-actions">
+                        <Show when={awaiting() && !readOnly()}>
+                          <button type="button" class="wh-btn wh-btn-primary wh-small" onClick={() => openForm(webhook)}>Review</button>
+                        </Show>
+                        <Switch
+                          checked={enabled()}
+                          aria-label={`Enable ${webhook.name} webhook`}
+                          title={readOnly() ? readOnlyTitle(webhook) : enabled() ? "Disable this webhook" : "Enable this webhook"}
+                          disabled={readOnly() || busy().includes(webhook.name)}
+                          busy={Object.hasOwn(pending(), webhook.name)}
+                          thumbIcon={multi() && readOnly() ? <UiIcon name="lock" /> : undefined}
+                          onChange={(next) => void toggleEnabled(webhook, next)}
+                        />
+                        <Show when={!readOnly()}>
+                            <div class="wh-more-wrap">
                               <button
                                 type="button"
-                                role="radio"
-                                aria-checked={
-                                  webhook.credentialMode === option.mode
-                                }
-                                title={readOnly() ? readOnlyTitle(webhook) : option.title}
-                                disabled={
-                                  busy().includes(webhook.name) ||
-                                  readOnly() ||
-                                  (option.mode === "owner" ? !requester().user : !canManageTeam())
-                                }
-                                onClick={() =>
-                                  void changeMode(webhook, option.mode)
-                                }
+                                class="wh-more"
+                                aria-label={`More actions for ${webhook.name}`}
+                                aria-haspopup="menu"
+                                aria-expanded={menuFor() === webhook.name}
+                                onClick={(event) => {
+                                  menuTrigger = event.currentTarget;
+                                  setMenuFor((current) => current === webhook.name ? undefined : webhook.name);
+                                }}
                               >
-                                <ScopeIcon
-                                  scope={
-                                    option.mode === "owner" ? "personal" : "team"
-                                  }
-                                  class="schedule-mode-icon"
-                                />
-                                {option.label}
+                                <UiIcon name="ellipsis" aria-hidden="true" />
                               </button>
-                            )}
-                          </For>
-                        </div>
+                              <Show when={menuFor() === webhook.name}>
+                                <ul class="wh-menu" role="menu">
+                                  <li>
+                                    <button type="button" role="menuitem" onClick={() => openForm(webhook)}>
+                                      <UiIcon name="pencil" aria-hidden="true" />
+                                      Edit…
+                                    </button>
+                                  </li>
+                                  <li>
+                                    <button type="button" role="menuitem" onClick={() => openConfirm("regenerate", webhook)}>
+                                      <UiIcon name="refresh-cw" aria-hidden="true" />
+                                      Regenerate URL…
+                                    </button>
+                                  </li>
+                                  <li role="separator"><hr /></li>
+                                  <li>
+                                    <button type="button" role="menuitem" class="wh-danger" onClick={() => openConfirm("delete", webhook)}>
+                                      <UiIcon name="trash" aria-hidden="true" />
+                                      Delete…
+                                    </button>
+                                  </li>
+                                </ul>
+                              </Show>
+                            </div>
+                        </Show>
                       </div>
-                    </Show>
-                    <div class="schedule-toggle">
-                      <span class="schedule-mode-label" aria-hidden="true">
-                        {enabled() ? "On" : "Off"}
-                      </span>
-                      <button
-                        type="button"
-                        role="switch"
-                        class="schedule-switch"
-                        aria-checked={enabled()}
-                        aria-label={`Enable ${webhook.name} webhook`}
-                        title={
-                          readOnly()
-                            ? readOnlyTitle(webhook)
-                            : enabled()
-                              ? "Disable this webhook"
-                              : "Enable this webhook"
-                        }
-                        disabled={readOnly() || busy().includes(webhook.name)}
-                        aria-busy={Object.hasOwn(pending(), webhook.name)}
-                        onClick={() => void toggleEnabled(webhook, !enabled())}
-                      >
-                        <span class="schedule-switch-thumb" aria-hidden="true">
-                          <Show when={readOnly()}>{LOCK}</Show>
-                        </span>
-                      </button>
                     </div>
-                    <Show when={!readOnly()}>
-                    <div class="wh-more-wrap">
-                      <button
-                        type="button"
-                        class="wh-more"
-                        aria-label={`More actions for ${webhook.name}`}
-                        aria-haspopup="menu"
-                        aria-expanded={menuFor() === webhook.name}
-                        onClick={() => setMenuFor((current) => (current === webhook.name ? undefined : webhook.name))}
-                      >
-                        <svg viewBox="0 0 20 20" aria-hidden="true">
-                          <circle cx="4.5" cy="10" r="1.6" /><circle cx="10" cy="10" r="1.6" /><circle cx="15.5" cy="10" r="1.6" />
-                        </svg>
-                      </button>
-                      <Show when={menuFor() === webhook.name}>
-                        <ul class="wh-menu" role="menu">
-                          <li>
-                            <button type="button" role="menuitem" onClick={() => openForm(webhook)}>
-                              <Icon path="M12.5 4.5l3 3L7 16H4v-3zM11 6l3 3" />
-                              Edit…
-                            </button>
-                          </li>
-                          <li>
-                            <button type="button" role="menuitem" onClick={() => openConfirm("regenerate", webhook)}>
-                              <Icon path="M15.5 8A6 6 0 0 0 4.7 6.5M4.5 12a6 6 0 0 0 10.8 1.5M15.5 3.5V8H11M4.5 16.5V12H9" />
-                              Regenerate URL…
-                            </button>
-                          </li>
-                          <li role="separator"><hr /></li>
-                          <li>
-                            <button type="button" role="menuitem" class="wh-danger" onClick={() => openConfirm("delete", webhook)}>
-                              <Icon path="M4 6h12M8 6V4.5h4V6M6 6l.7 9.5h6.6L14 6M8.75 9v4M11.25 9v4" />
-                              Delete…
-                            </button>
-                          </li>
-                        </ul>
+                    <Show when={!readOnly() && !awaiting() && webhook.url}>
+                      {(url) => <WebhookUrl name={webhook.name} url={url()} />}
+                    </Show>
+                    <dl class="wh-details">
+                      <Show when={!readOnly() && webhook.prompt}>
+                        {(prompt) => <><dt>Prompt</dt><dd class="wh-prompt">“{prompt()}”</dd></>}
                       </Show>
-                    </div>
-                    </Show>
+                      <Show when={!readOnly() && webhook.hasSigningSecret}>
+                        <dt>Signing secret</dt><dd>Set · checked before each run</dd>
+                      </Show>
+                      <Show when={multi()}>
+                        <dt>Runs with</dt>
+                        <dd class="wh-credentials">
+                          <div
+                            class="schedule-mode-switch"
+                            role="radiogroup"
+                            aria-label={`Credentials for ${webhook.name}`}
+                          >
+                            <For each={MODES}>
+                              {(option) => (
+                                <button
+                                  type="button"
+                                  role="radio"
+                                  aria-checked={
+                                    webhook.credentialMode === option.mode
+                                  }
+                                  title={readOnly() ? readOnlyTitle(webhook) : option.title}
+                                  disabled={
+                                    busy().includes(webhook.name) ||
+                                    readOnly() ||
+                                    (option.mode === "owner" ? !requester().user : !canManageTeam())
+                                  }
+                                  onClick={() =>
+                                    void changeMode(webhook, option.mode)
+                                  }
+                                >
+                                  <ScopeIcon
+                                    scope={
+                                      option.mode === "owner" ? "personal" : "team"
+                                    }
+                                    class="schedule-mode-icon"
+                                  />
+                                  {option.label}
+                                </button>
+                              )}
+                            </For>
+                          </div>
+                          <Show when={ownerLine()}>{(line) => <span class="wh-owner">{line()}</span>}</Show>
+                        </dd>
+                      </Show>
+                    </dl>
                   </li>
                 );
               }}
@@ -705,10 +711,27 @@ export default function WebhooksConfigPage() {
         </Show>
         <Show when={dialog()}>
           {(open) => (
+            <Portal>
             <div
-              class="schedule-dialog-backdrop"
-              onKeyDown={trapTab}
-              onMouseDown={(event) => { if (event.target === event.currentTarget) closeDialog(); }}
+              class="schedule-dialog-backdrop wh-backdrop"
+              onKeyDown={(event) => {
+                if (event.defaultPrevented) return;
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  closeDialog();
+                } else trapTab(event);
+              }}
+              onMouseDown={(event) => {
+                if (event.target === event.currentTarget && open().kind === "form" && props.onFormBackdropClick) {
+                  event.preventDefault();
+                }
+              }}
+              onClick={(event) => {
+                if (event.target !== event.currentTarget) return;
+                if (open().kind === "form" && props.onFormBackdropClick) props.onFormBackdropClick(event, closeDialog);
+                else closeDialog();
+              }}
             >
               <Show when={open().kind === "form"}>
                 <div class="schedule-dialog wh-dialog" role="dialog" aria-modal="true" aria-labelledby="wh-title">
@@ -904,16 +927,14 @@ export default function WebhooksConfigPage() {
                             <span class="wh-opt">Optional</span>
                           </div>
                           <div class="wh-row2">
-                            <select
-                              class="wh-select"
+                            <Select
                               aria-label="Where the check field is"
                               value={checkLocation()}
-                              onChange={(event) => setCheckLocation(event.currentTarget.value as "none" | "header" | "payload")}
-                            >
-                              <option value="none" selected={checkLocation() === "none"}>None</option>
-                              <option value="header" selected={checkLocation() === "header"}>Header</option>
-                              <option value="payload" selected={checkLocation() === "payload"}>Payload</option>
-                            </select>
+                              options={CHECK_LOCATIONS}
+                              onChange={(value) => {
+                                if (value === "none" || value === "header" || value === "payload") setCheckLocation(value);
+                              }}
+                            />
                             <input
                               class="wh-input"
                               aria-label="Field name"
@@ -1032,61 +1053,78 @@ export default function WebhooksConfigPage() {
                 )}
               </Show>
             </div>
+            </Portal>
           )}
         </Show>
-      </main>
+      </div>
     </>
   );
 }
 
 
 const STYLES = `
-.webhooks-config { max-width: 860px; margin: 0 auto; padding: 32px 24px; }
-.webhooks-back { color: var(--text-secondary); font-size: 13px; text-decoration: none; }
-.webhooks-back:hover { color: var(--text-primary); text-decoration: underline; }
-.webhooks-config h1 { margin: 24px 0 8px; color: var(--text-primary); font-size: 22px; font-weight: 650; letter-spacing: -0.01em; }
-.webhooks-description { max-width: 70ch; margin: 0 0 24px; color: var(--text-secondary); font-size: 13px; line-height: 1.5; }
-.webhooks-error { margin: 0 0 16px; color: var(--tone-error); font-size: 13px; }
-.webhooks-retry { margin-left: 8px; padding: 8px 12px; border: 1px solid var(--border-default); border-radius: 8px; background: var(--bg-surface); color: var(--text-primary); font: inherit; cursor: pointer; }
-.webhooks-retry:hover { background: var(--bg-inset); }
+.webhooks-page { max-width: 860px; margin: 0 auto; padding: 32px 24px; }
+.webhooks-back { color: var(--ink-muted); font-size: 13px; text-decoration: none; }
+.webhooks-back:hover { color: var(--ink); text-decoration: underline; }
+.webhooks-page h1 { margin: 24px 0 8px; color: var(--ink); font-size: 22px; font-weight: 650; letter-spacing: -0.01em; }
+.webhooks-description { max-width: 70ch; margin: 0 0 20px; color: var(--ink-muted); font: 400 13px/18px var(--font); }
+.webhooks-error { margin: 0 0 16px; color: var(--danger); font-size: 13px; }
+.webhooks-retry { margin-left: 8px; padding: 8px 12px; border: 1px solid var(--line-control); border-radius: var(--r-md); background: var(--raised); color: var(--ink); font: inherit; cursor: pointer; }
+.webhooks-retry:hover { background: var(--hover); }
 .webhooks-retry:focus-visible, .webhooks-back:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.webhooks-note { margin: 0 0 16px; color: var(--text-secondary); font-size: 13px; line-height: 1.5; }
-.webhook-url { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.webhook-url input { flex: 1; min-width: 0; padding: 3px 8px; border: 1px solid var(--border-subtle, var(--border-default)); border-radius: 6px; background: var(--bg-inset); color: var(--text-secondary); font: 12px var(--mono); text-overflow: ellipsis; }
-.webhook-url button { flex: 0 0 auto; min-width: 56px; padding: 3px 10px; border: 1px solid var(--border-default); border-radius: 6px; background: var(--bg-surface); color: var(--text-primary); font: inherit; font-size: 12px; cursor: pointer; }
-.webhook-url button:hover { background: var(--bg-inset); }
-.webhook-url button:focus-visible, .webhook-url input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.schedule[data-paused] .webhook-url { opacity: .6; }
-@media (max-width: 768px) {
-  .webhooks-config { padding: 72px 16px 24px; }
-}
-.wh-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin: 24px 0 20px; }
-.wh-head h1 { margin: 0 0 6px !important; }
-.wh-head .webhooks-description { margin: 0; }
+.webhooks-note { margin: 0 0 16px; color: var(--ink-muted); font-size: 13px; line-height: 1.5; }
+.wh-list-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.wh-list-head h2 { margin: 0; color: var(--ink-muted); font: 600 13px/18px var(--font); }
+.wh-list { margin: 0; padding: 0; list-style: none; }
+.wh-row { padding: 14px 0; border-bottom: 1px solid var(--line); }
+.wh-row-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font: 600 14px/20px var(--font); }
+.wh-row-head strong { font-weight: 600; overflow-wrap: anywhere; }
+.wh-actions { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+.wh-badge { display: inline-flex; align-items: center; min-height: 20px; padding: 0 7px; border-radius: var(--r-full); font: 500 11px/14px var(--font); background: var(--sunken); color: var(--ink-muted); }
+.wh-pending { background: var(--warning-wash); color: var(--warning); }
+.webhook-url { display: flex; align-items: center; gap: 6px; height: 32px; margin-top: 8px; padding: 0 4px 0 10px; border-radius: var(--r-md); background: var(--field); color: var(--ink-muted); font: 400 12.5px/19px var(--mono); }
+.webhook-url > span { color: var(--ink-faint); }
+.webhook-url input { flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-overflow: ellipsis; }
+.webhook-url .copy-button { display: grid; place-items: center; flex: none; width: 26px; height: 26px; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink-muted); cursor: pointer; }
+.webhook-url .copy-button:hover { color: var(--ink); background: var(--hover); }
+.webhook-url .copy-button svg { width: 15px; height: 15px; }
+.webhook-url .copy-button[data-tip]::after { left: auto; right: 0; background: var(--ink); color: var(--surface); }
+.webhook-url :is(button, input):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.wh-row[data-paused]:not([data-pending]) :is(.wh-name, .webhook-url) { opacity: .6; }
+.wh-details { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 6px 12px; margin: 10px 0 0; color: var(--ink); font: 400 13px/18px var(--font); }
+.wh-details:empty { display: none; }
+.wh-details dt { color: var(--ink-faint); }
+.wh-details dd { margin: 0; }
+.wh-prompt { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.wh-credentials { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.wh-owner { color: var(--ink-muted); }
 .wh-btn {
   display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 7px 14px; border-radius: 8px;
   font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap;
-  border: 1px solid var(--border-default); background: var(--bg-surface); color: var(--text-primary);
+  border: 1px solid var(--line-control); background: var(--surface); color: var(--ink);
   transition: background-color .15s ease, filter .15s ease;
 }
-.wh-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--text-primary) 5%, var(--bg-surface)); }
+.wh-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 5%, var(--surface)); }
 .wh-btn:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus-ring) 55%, transparent); outline-offset: 2px; }
 .wh-btn:disabled { opacity: .55; cursor: not-allowed; }
+.wh-btn.wh-small { min-height: 28px; padding: 0 9px; border-radius: var(--r-md); font-size: 12px; }
+.wh-btn.wh-add { background: var(--raised); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-control); }
+.wh-btn.wh-add:hover:not(:disabled) { background: var(--hover); filter: none; }
 .wh-btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
-.wh-btn-primary { border-color: transparent; background: var(--primary); color: var(--on-ink); }
-.wh-btn-primary:hover:not(:disabled) { background: var(--primary); filter: brightness(.93); }
+.wh-btn-primary { border-color: transparent; background: var(--ink); color: var(--on-ink); }
+.wh-btn-primary:hover:not(:disabled) { background: var(--ink); filter: brightness(.93); }
 .wh-btn-danger { border-color: transparent; background: var(--danger); color: var(--on-danger); }
 .wh-btn-danger:hover:not(:disabled) { background: var(--danger); filter: brightness(.93); }
-.wh-btn-ghost { border-color: transparent; background: transparent; color: var(--text-secondary); padding-inline: 8px; }
-.wh-btn-ghost:hover:not(:disabled) { color: var(--text-primary); }
+.wh-btn-ghost { border-color: transparent; background: transparent; color: var(--ink-muted); padding-inline: 8px; }
+.wh-btn-ghost:hover:not(:disabled) { color: var(--ink); }
 
 /* Empty state: dashed box, as Dashboards */
 .wh-empty {
   display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 28px;
-  border: 1px dashed var(--border-default); border-radius: 14px;
+  border: 1px dashed var(--line-control); border-radius: 14px;
 }
-.wh-empty h2 { margin: 0; font-size: 15px; font-weight: 650; color: var(--text-primary); }
-.wh-empty p { margin: 0; max-width: 60ch; color: var(--text-secondary); font-size: 13px; line-height: 1.55; }
+.wh-empty h2 { margin: 0; font-size: 15px; font-weight: 650; color: var(--ink); }
+.wh-empty p { margin: 0; max-width: 60ch; color: var(--ink-muted); font-size: 13px; line-height: 1.55; }
 .wh-empty .wh-btn { margin-top: 6px; }
 
 /* Row: name is a button that opens Edit; ⋯ menu for Replace URL and Delete */
@@ -1094,134 +1132,120 @@ const STYLES = `
 .wh-name strong { display: block; }
 .wh-name:hover strong { text-decoration: underline; }
 .wh-name:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus-ring) 55%, transparent); outline-offset: 2px; border-radius: 4px; }
-.wh-pending {
-  flex: 0 0 auto; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600;
-  color: var(--wh-amber); background: color-mix(in srgb, var(--wh-amber) 13%, transparent);
-}
-.webhooks-config { --wh-amber: #f0b44c; }
-[data-theme="light"] .webhooks-config { --wh-amber: #a14a06; }
-.schedule[data-pending] .schedule-mark { color: var(--wh-amber); background: color-mix(in srgb, var(--wh-amber) 12%, transparent); }
-.wh-pending-note { margin: 2px 0 0; font-size: 12px; color: var(--text-secondary); }
-.wh-pending-note button { padding: 0; border: 0; background: none; font: inherit; color: var(--primary); font-weight: 600; cursor: pointer; }
-.wh-pending-note button:hover { text-decoration: underline; }
-.schedule[data-new] { animation: wh-new 1.6s ease-out; }
-@keyframes wh-new { from { background: color-mix(in srgb, var(--primary) 9%, transparent); } }
-@media (prefers-reduced-motion: reduce) { .schedule[data-new] { animation: none; } }
+.wh-row[data-new] { animation: wh-new 1.6s ease-out; }
+@keyframes wh-new { from { background: var(--selected); } }
+@media (prefers-reduced-motion: reduce) { .wh-row[data-new] { animation: none; } }
 
-.wh-more-wrap { position: relative; flex: 0 0 auto; margin-left: -4px; }
+.wh-more-wrap { position: relative; flex: 0 0 auto; }
 .wh-more {
   display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px;
-  background: transparent; color: var(--text-secondary); cursor: pointer;
+  background: transparent; color: var(--ink-muted); cursor: pointer;
 }
-.wh-more:hover, .wh-more[aria-expanded="true"] { color: var(--text-primary); background: color-mix(in srgb, var(--text-primary) 6%, transparent); }
+.wh-more:hover, .wh-more[aria-expanded="true"] { color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
 .wh-more:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus-ring) 55%, transparent); outline-offset: 1px; }
-.wh-more svg { width: 18px; height: 18px; fill: currentColor; }
-.webhooks-config .schedule-list:has(.wh-menu) { overflow: visible; }
+.wh-more svg { width: 17px; height: 17px; }
 .wh-menu {
   position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 190px; padding: 4px; margin: 0; list-style: none;
-  border: 1px solid var(--border-default); border-radius: 10px; background: var(--bg-surface);
-  box-shadow: 0 12px 32px color-mix(in srgb, #000 18%, transparent);
+  border: 1px solid var(--line-control); border-radius: 10px; background: var(--surface);
+  box-shadow: var(--elev-2);
 }
 .wh-menu button {
   display: flex; align-items: center; gap: 9px; width: 100%; min-height: 34px; padding: 6px 10px; border: 0; border-radius: 7px;
-  background: transparent; color: var(--text-primary); font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+  background: transparent; color: var(--ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer;
 }
-.wh-menu button:hover, .wh-menu button:focus-visible { background: color-mix(in srgb, var(--text-primary) 6%, transparent); outline: none; }
-.wh-menu svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; color: var(--text-secondary); }
-.wh-menu .wh-danger, .wh-menu .wh-danger svg { color: var(--tone-error, #dc2626); }
-.wh-menu hr { margin: 4px 6px; border: 0; border-top: 1px solid var(--border-subtle, var(--border-default)); }
+.wh-menu button:hover, .wh-menu button:focus-visible { background: color-mix(in srgb, var(--ink) 6%, transparent); outline: none; }
+.wh-menu svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; color: var(--ink-muted); }
+.wh-menu .wh-danger, .wh-menu .wh-danger svg { color: var(--danger); }
+.wh-menu hr { margin: 4px 6px; border: 0; border-top: 1px solid var(--line); }
 
 /* Form dialog */
-.wh-dialog { width: min(560px, 100%); max-height: calc(100vh - 40px); overflow: auto; padding: 22px 24px 18px; }
+.wh-backdrop .wh-dialog { width: min(560px, 100%); max-height: calc(100vh - 40px); overflow: auto; padding: 22px 24px 18px; }
 .wh-dialog h3 { font-size: 17px !important; }
 .wh-dialog .wh-sub { margin: -2px 0 18px !important; }
 .wh-field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; }
-.wh-field > label, .wh-label { color: var(--text-primary); font-size: 13px; font-weight: 600; }
+.wh-field > label, .wh-label { color: var(--ink); font-size: 13px; font-weight: 600; }
 .wh-label-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.wh-opt { color: var(--text-tertiary, var(--text-secondary)); font-weight: 400; }
-.wh-input, .wh-textarea, .wh-select {
-  width: 100%; padding: 8px 10px; border: 1px solid var(--border-default); border-radius: 8px;
-  background: var(--bg-surface); color: var(--text-primary); font: inherit; font-size: 14px; line-height: 1.45;
+.wh-opt { color: var(--ink-faint); font-weight: 400; }
+.wh-input, .wh-textarea {
+  width: 100%; padding: 8px 10px; border: 1px solid var(--line-control); border-radius: 8px;
+  background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; line-height: 1.45;
 }
 .wh-textarea { min-height: 112px; resize: vertical; font-size: 13.5px; }
-.wh-input:focus, .wh-textarea:focus, .wh-select:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 18%, transparent); }
-.wh-input[readonly] { background: var(--bg-inset); color: var(--text-secondary); }
-.wh-input[aria-invalid="true"] { border-color: var(--tone-error, #dc2626); }
-.wh-hint { margin: 0; color: var(--text-secondary); font-size: 12px; line-height: 1.5; }
-.wh-hint code, .wh-dialog code { padding: 0 4px; border-radius: 4px; background: var(--bg-inset); font-size: 11.5px; }
-.wh-err { margin: 0; color: var(--tone-error, #dc2626); font-size: 12px; }
-.wh-preview { color: var(--text-tertiary, var(--text-secondary)); font: 12px var(--mono); overflow-wrap: anywhere; }
-.wh-preview b { color: var(--text-primary); font-weight: 600; }
+.wh-input:focus, .wh-textarea:focus:focus { outline: none; border-color: var(--ink); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink) 18%, transparent); }
+.wh-input[readonly] { background: var(--field); color: var(--ink-muted); }
+.wh-input[aria-invalid="true"] { border-color: var(--danger); }
+.wh-hint { margin: 0; color: var(--ink-muted); font-size: 12px; line-height: 1.5; }
+.wh-hint code, .wh-dialog code { padding: 0 4px; border-radius: 4px; background: var(--field); font-size: 11.5px; }
+.wh-err { margin: 0; color: var(--danger); font-size: 12px; }
+.wh-preview { color: var(--ink-faint); font: 12px var(--mono); overflow-wrap: anywhere; }
+.wh-preview b { color: var(--ink); font-weight: 600; }
 .wh-check { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 16px; cursor: pointer; }
-.wh-check input { width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--primary); }
-.wh-check span { display: flex; flex-direction: column; gap: 2px; font-size: 13px; font-weight: 600; color: var(--text-primary); }
-.wh-check small { font-size: 12px; font-weight: 400; color: var(--text-secondary); }
+.wh-check input { width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--ink); }
+.wh-check span { display: flex; flex-direction: column; gap: 2px; font-size: 13px; font-weight: 600; color: var(--ink); }
+.wh-check small { font-size: 12px; font-weight: 400; color: var(--ink-muted); }
 .wh-row2 { display: grid; grid-template-columns: 140px 1fr; gap: 8px; }
 .wh-suffix { position: relative; }
 .wh-suffix .wh-input { padding-right: 38px; }
-.wh-suffix span { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: var(--text-secondary); font-size: 13px; pointer-events: none; }
+.wh-suffix span { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: var(--ink-muted); font-size: 13px; pointer-events: none; }
 
-.wh-adv { margin: 4px 0 8px; border-top: 1px solid var(--border-subtle, var(--border-default)); }
+.wh-adv { margin: 4px 0 8px; border-top: 1px solid var(--line); }
 .wh-adv-toggle {
   display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 10px 0; border: 0; background: none;
-  font: inherit; font-size: 13px; font-weight: 600; color: var(--text-primary); cursor: pointer; text-align: left;
+  font: inherit; font-size: 13px; font-weight: 600; color: var(--ink); cursor: pointer; text-align: left;
 }
-.wh-adv-toggle small { font-weight: 400; color: var(--text-secondary); }
-.wh-adv-toggle svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; color: var(--text-secondary); transition: transform .15s ease; }
+.wh-adv-toggle small { font-weight: 400; color: var(--ink-muted); }
+.wh-adv-toggle svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; color: var(--ink-muted); transition: transform .15s ease; }
 .wh-adv-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
 .wh-adv-toggle:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus-ring) 55%, transparent); outline-offset: 2px; border-radius: 6px; }
 .wh-adv-body { padding: 2px 0 4px; }
 
-.wh-secret-set { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 6px 6px 6px 12px; border: 1px solid var(--border-default); border-radius: 8px; background: var(--bg-inset); }
-.wh-secret-set .wh-dots { flex: 1; color: var(--text-secondary); font-size: 13px; letter-spacing: .12em; }
-.wh-secret-set .wh-ok { display: inline-flex; align-items: center; gap: 5px; color: var(--text-primary); font-size: 12.5px; font-weight: 600; letter-spacing: 0; }
+.wh-secret-set { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 6px 6px 6px 12px; border: 1px solid var(--line-control); border-radius: 8px; background: var(--field); }
+.wh-secret-set .wh-dots { flex: 1; color: var(--ink-muted); font-size: 13px; letter-spacing: .12em; }
+.wh-secret-set .wh-ok { display: inline-flex; align-items: center; gap: 5px; color: var(--ink); font-size: 12.5px; font-weight: 600; letter-spacing: 0; }
 .wh-secret-set .wh-ok svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .wh-secret-set .wh-btn { min-height: 28px; padding: 3px 10px; font-size: 12px; }
 .wh-pw { position: relative; }
 .wh-pw .wh-input { padding-right: 40px; }
-.wh-pw button { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 6px; background: none; color: var(--text-secondary); cursor: pointer; }
+.wh-pw button { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 6px; background: none; color: var(--ink-muted); cursor: pointer; }
 .wh-pw svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 
-.wh-banner { display: flex; gap: 10px; margin: 0 0 16px; padding: 10px 12px; border-radius: 10px; font-size: 13px; line-height: 1.5; color: var(--text-primary); background: color-mix(in srgb, var(--wh-amber) 10%, transparent); }
-.wh-banner svg { flex: 0 0 auto; width: 16px; height: 16px; margin-top: 2px; fill: none; stroke: var(--wh-amber); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.wh-banner { display: flex; gap: 10px; margin: 0 0 16px; padding: 10px 12px; border-radius: 10px; font-size: 13px; line-height: 1.5; color: var(--ink); background: var(--warning-wash); }
+.wh-banner svg { flex: 0 0 auto; width: 16px; height: 16px; margin-top: 2px; fill: none; stroke: var(--warning); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
-.wh-dialog-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border-subtle, var(--border-default)); }
+.wh-dialog-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
 
 /* Created / new URL step */
-.wh-done-icon { display: grid; place-items: center; width: 36px; height: 36px; margin-bottom: 12px; border-radius: 50%; color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, transparent); }
+.wh-done-icon { display: grid; place-items: center; width: 36px; height: 36px; margin-bottom: 12px; border-radius: 50%; color: var(--ink); background: color-mix(in srgb, var(--ink) 12%, transparent); }
 .wh-done-icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .wh-big-url { display: flex; gap: 8px; margin: 4px 0 10px; }
-.wh-big-url input { flex: 1; min-width: 0; padding: 9px 10px; border: 1px solid var(--border-default); border-radius: 8px; background: var(--bg-inset); color: var(--text-primary); font: 12.5px var(--mono); }
+.wh-big-url input { flex: 1; min-width: 0; padding: 9px 10px; border: 1px solid var(--line-control); border-radius: 8px; background: var(--field); color: var(--ink); font: 12.5px var(--mono); }
 .wh-big-url .wh-btn { min-width: 84px; justify-content: center; }
-.wh-steps { margin: 6px 0 0; padding-left: 18px; color: var(--text-secondary); font-size: 13px; line-height: 1.6; }
+.wh-steps { margin: 6px 0 0; padding-left: 18px; color: var(--ink-muted); font-size: 13px; line-height: 1.6; }
 
 
 @media (max-width: 640px) {
-  .wh-head { flex-direction: column; align-items: stretch; }
-  .wh-head .wh-btn { align-self: flex-start; }
-  .wh-dialog { padding: 18px 16px 14px; }
+  .webhooks-page { padding: 72px 16px 24px; }
+  .wh-list-head { flex-direction: column; align-items: stretch; gap: 4px; }
+  .wh-backdrop .schedule-dialog { width: 100%; }
+  .wh-backdrop .wh-dialog { width: 100%; padding: 18px 16px 14px; }
   .wh-row2 { grid-template-columns: 1fr; }
-  .wh-more-wrap { margin-left: 0; }
-  .schedule-dialog-backdrop { padding: 10px; }
-  .wh-input, .wh-textarea, .wh-select { font-size: 16px; }
-  .wh-input, .wh-select, .wh-check { min-height: 44px; }
+  .schedule-dialog-backdrop.wh-backdrop { padding: 10px; }
+  .wh-input, .wh-textarea { font-size: 16px; }
+  .wh-input, .wh-check { min-height: 44px; }
 }
 .schedule-dialog .wh-hint, .schedule-dialog .wh-err { margin: 0; }
-.wh-dialog .wh-label-row label, .wh-dialog .wh-label-row .wh-label, .wh-dialog .wh-field > label { font-size: 13px; font-weight: 600; color: var(--text-primary); }
-.wh-dialog .wh-opt { font-size: 12px; font-weight: 400; color: var(--text-tertiary, var(--text-secondary)); }
+.wh-dialog .wh-label-row label, .wh-dialog .wh-label-row .wh-label, .wh-dialog .wh-field > label { font-size: 13px; font-weight: 600; color: var(--ink); }
+.wh-dialog .wh-opt { font-size: 12px; font-weight: 400; color: var(--ink-faint); }
 .wh-preview { white-space: nowrap; }
-.schedule-dialog .wh-err { color: var(--tone-error, #dc2626); } .wh-textarea[aria-invalid="true"] { border-color: var(--tone-error, #dc2626); }
+.schedule-dialog .wh-err { color: var(--danger); } .wh-textarea[aria-invalid="true"] { border-color: var(--danger); }
 @media (max-width: 640px) {
-  .schedule .wh-more, .wh-pw button, .webhook-url button, .wh-btn, .wh-menu button { min-height: 44px; }
-  .schedule .wh-more { width: 44px; height: 44px; }
-  .schedule-switch::after { content: ""; position: absolute; inset: -11px -4px; }
+  .wh-backdrop :is(.wh-pw button, .wh-btn), .wh-menu button { min-height: 44px; }
   .wh-pw button { width: 44px; height: 44px; }
-  .webhook-url button { min-width: 64px; }
   .wh-big-url { flex-wrap: wrap; }
   .wh-secret-set .wh-btn { min-height: 44px; }
-  .webhooks-config .schedule-dialog-actions button, .webhooks-config .schedule-mode-switch button { min-height: 44px; }
-  .webhooks-config .wh-name, .webhooks-config .wh-pending-note button { position: relative; z-index: 1; }
-  .webhooks-config .wh-name::after, .webhooks-config .wh-pending-note button::after { content: ""; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: 44px; transform: translate(-50%, -50%); }
+  .wh-backdrop :is(.schedule-dialog-actions button, .schedule-mode-switch button) { min-height: 44px; }
+  .webhooks-config .wh-name { position: relative; z-index: 1; }
+  .webhooks-config .wh-name::after { content: ""; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: 44px; transform: translate(-50%, -50%); }
 }
 
 `;
