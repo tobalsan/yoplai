@@ -206,6 +206,64 @@ async function mountDurableOrder(
 }
 
 describe("AgentSidebar", () => {
+  it("keeps the selected agent visible when Agents is folded and restores the fold on remount", async () => {
+    const { close, reload, sidebar } = await mountDurableOrder(undefined, {
+      agentIds: ["alpha", "birch", "cedar"],
+      groups: [{ id: "research", name: "Research", agentIds: ["birch", "cedar"] }],
+    }, { remove: () => new Response(null, { status: 204 }), openAgent: "cedar" });
+    const toggle = () => sidebar().getByRole("button", { name: "Agents" });
+    const expectFolded = () => {
+      expect(toggle().getAttribute("aria-expanded")).toBe("false");
+      expect(sidebar().getByRole("link", { name: "Cedar", current: "page" })).toBeTruthy();
+      expect(sidebar().queryByRole("link", { name: "Alpha" })).toBeNull();
+      expect(sidebar().queryByRole("link", { name: "Birch" })).toBeNull();
+      expect(sidebar().queryByRole("button", { name: "Research" })).toBeNull();
+    };
+    try {
+      toggle().click();
+      expectFolded();
+      reload();
+      await sidebar().findByRole("link", { name: "Cedar", current: "page" });
+      expectFolded();
+      toggle().click();
+      expect(toggle().getAttribute("aria-expanded")).toBe("true");
+      expect(sidebar().getByRole("link", { name: "Alpha" })).toBeTruthy();
+      expect(await sidebar().findByRole("link", { name: "Birch" })).toBeTruthy();
+    } finally {
+      close();
+      localStorage.removeItem("mage:collapsed-agents");
+    }
+  });
+
+  it("shows age only on the idle, read agent row", async () => {
+    const { startAgentActivity } = await import("../lib/agent-activity");
+    const timestamp = Date.now() - 3 * 60_000;
+    const { close, sidebar } = await mountDurableOrder(undefined, undefined, undefined, (url) => {
+      if (!url.endsWith("/me/agent-activity")) return;
+      return Response.json({ agents: {
+        alpha: { lastResponseAt: timestamp, excerpt: "All set", running: false, unread: false },
+        birch: { lastResponseAt: timestamp, excerpt: "Draft ready", running: false, unread: true },
+        cedar: { lastResponseAt: timestamp, excerpt: "Previous reply", running: true, unread: false },
+      } });
+    });
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    const activity = startAgentActivity(() => {});
+    try {
+      await sidebar().findByText("All set");
+      const read = sidebar().getByRole("link", { name: /^Alpha/ });
+      const unread = sidebar().getByRole("link", { name: /Birch.*New messages/ });
+      const working = sidebar().getByRole("link", { name: /Cedar.*Working/ });
+      expect(within(read).getByText("3m")).toBeTruthy();
+      expect(within(unread).getByText("Draft ready")).toBeTruthy();
+      expect(within(unread).queryByText("3m")).toBeNull();
+      expect(within(working).getByText("Working…")).toBeTruthy();
+      expect(within(working).queryByText("3m")).toBeNull();
+    } finally {
+      activity.stop();
+      close();
+    }
+  });
+
   it("offers deletion only with permission, protects the main agent, and restores focus on cancel", async () => {
     const remove = vi.fn(() => new Response(null, { status: 204 }));
     const { close, link, sidebar } = await mountDurableOrder(undefined, undefined, { mainAgentId: "alpha", remove });

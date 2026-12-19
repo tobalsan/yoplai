@@ -33,6 +33,7 @@ export type SidebarMenuProps = {
 type AgentDeletion = { id: string; phase: "confirm" | "deleting" | "leaving" | "failed"; message?: string };
 const collapsedGroupsKey = "mage:collapsed-agent-groups";
 const roomsCollapsedKey = "mage:collapsed-rooms";
+const agentsCollapsedKey = "mage:collapsed-agents";
 
 function readCollapsedGroups(): Set<string> {
   try {
@@ -98,6 +99,11 @@ export function DurableAgentList(props: {
   const [creatingRoom, setCreatingRoom] = createSignal(false);
   const [deletingRoom, setDeletingRoom] = createSignal<SidebarRoom>();
   const [deleteRoomError, setDeleteRoomError] = createSignal("");
+  const [agentsCollapsed, setAgentsCollapsed] = createSignal(localStorage.getItem(agentsCollapsedKey) === "1");
+  function setAgentsFolded(collapsed: boolean) {
+    setAgentsCollapsed(collapsed);
+    localStorage.setItem(agentsCollapsedKey, collapsed ? "1" : "0");
+  }
   const [roomsCollapsed, setRoomsCollapsed] = createSignal(localStorage.getItem(roomsCollapsedKey) === "1");
   const toggleRooms = () => {
     const next = !roomsCollapsed();
@@ -589,6 +595,7 @@ export function DurableAgentList(props: {
   }
 
   function addGroup(agentId?: string) {
+    if (agentsCollapsed()) setAgentsFolded(false);
     const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
     const fresh = { id, name: "New group", agentIds: agentId ? [agentId] : [] };
     setEditing({ id: fresh.id, fresh });
@@ -765,6 +772,7 @@ export function DurableAgentList(props: {
     for (const item of rows()) animations.get(item)?.forEach((animation) => animation.cancel());
     const card = row.querySelector("a")!.cloneNode(true) as HTMLElement;
     card.classList.remove("active");
+    card.classList.toggle("unread", row.classList.contains("unread"));
     card.classList.add("durable-agent-drag-card");
     if (pinned().has(press.id)) card.classList.add("durable-pinned-card");
     card.setAttribute("aria-hidden", "true");
@@ -1004,7 +1012,7 @@ export function DurableAgentList(props: {
           </span>
           <span class="durable-agent-sr-only">{status()}</span>
           <span class="durable-agent-meta">
-            <Show when={timestamp() > 0}>
+            <Show when={!unread() && !working() && timestamp() > 0}>
               <time class="durable-agent-time" dateTime={new Date(timestamp()).toISOString()}>{props.relativeTime(timestamp(), props.now)}</time>
             </Show>
             <Show when={unread()}><span class="durable-agent-dot" aria-hidden="true" /></Show>
@@ -1080,7 +1088,7 @@ export function DurableAgentList(props: {
       return member !== props.readingId && activity?.unread && !activity.running;
     }).length;
     const bodyId = createUniqueId();
-    const chevron = () => <Icon name="chevron-down" class="durable-group-chevron" aria-hidden="true" />;
+    const chevron = () => <Icon name="chevron-down" size={13} class="durable-group-chevron" aria-hidden="true" />;
     const rename = () => setEditing({ id });
     return (
       <section class="durable-agent-group" aria-label={group().name} classList={{ collapsed: collapsed() }}>
@@ -1180,8 +1188,8 @@ export function DurableAgentList(props: {
         </Show>
         <div class="durable-agent-heading durable-rooms-heading">
           <h2>
-            <button type="button" class="durable-rooms-toggle" aria-expanded={!roomsCollapsed()} onClick={toggleRooms}>
-              <Icon name="chevron-down" class="durable-group-chevron" classList={{ "durable-rooms-collapsed": roomsCollapsed() }} aria-hidden="true" />
+            <button type="button" class="durable-section-toggle" aria-expanded={!roomsCollapsed()} onClick={toggleRooms}>
+              <Icon name="chevron-down" size={14} class="durable-group-chevron" aria-hidden="true" />
               Rooms
             </button>
           </h2>
@@ -1201,9 +1209,13 @@ export function DurableAgentList(props: {
           </div>
         </Show>
         <For each={unpinnedRoomPaths()}>{(room) => renderRoom(room)}</For>
-        <div class="durable-sec-gap" aria-hidden="true" />
         <div class="durable-agent-heading durable-agents-heading">
-          <h2>Agents</h2>
+          <h2>
+            <button type="button" class="durable-section-toggle" aria-expanded={!agentsCollapsed()} onClick={() => setAgentsFolded(!agentsCollapsed())}>
+              <Icon name="chevron-down" size={14} class="durable-group-chevron" aria-hidden="true" />
+              Agents
+            </button>
+          </h2>
           <props.Menu label="New agent or group" trigger={<Icon name="plus" aria-hidden="true" />}>
             <A class="session-action" href="/agents/new"><Icon name="user-plus" aria-hidden="true" />New agent</A>
             <button class="session-action" type="button" disabled={!ready()} onClick={() => addGroup()}>
@@ -1214,8 +1226,14 @@ export function DurableAgentList(props: {
         <Show when={saveError() || error()}>{(message) =>
           <div role="alert" class="durable-agent-error">{message()}</div>
         }</Show>
-        <For each={ungrouped()}>{(id) => renderAgent(id)}</For>
-        <For each={groups().map((group) => group.id)}>{renderGroup}</For>
+        <Show when={agentsCollapsed()} fallback={<>
+          <For each={ungrouped()}>{(id) => renderAgent(id)}</For>
+          <For each={groups().map((group) => group.id)}>{renderGroup}</For>
+        </>}>
+          <For each={displayedIds().filter((id) => id === props.selectedId && !pinned().has(id))}>
+            {(id) => renderAgent(id)}
+          </For>
+        </Show>
         <Show when={(() => { const target = drop(); return target?.kind === "row" && target.line; })()}>{(line) => (
           <span class="durable-agent-drop-line" aria-hidden="true"
             style={{ left: `${line().x}px`, top: `${line().y}px`, width: `${line().width}px`, height: `${line().height}px` }} />

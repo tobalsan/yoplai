@@ -17,6 +17,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
+- Redesigned the Chats sidebar with an updated pinned shelf, foldable Agents section, and clearer unread and working states across desktop and phone.
+
 - Refreshed direct-chat message styling with channel attribution, recent day labels, visible reply actions, and smaller image previews.
 
 - Durable conversation tabs and the Threads menu follow the Mage design, with Nova on each conversation that has a live agent run.

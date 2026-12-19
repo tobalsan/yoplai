@@ -1,6 +1,6 @@
 .remote-agent-mark {
   margin-left: 6px;
-  color: var(--text-secondary);
+  color: var(--ink-faint);
   font-size: .85em;
   font-weight: 400;
   white-space: nowrap;

@@ -161,20 +161,20 @@ it("shows pinned members in their group's summary while keeping their links on t
   expect(getByRole(view, "link", { name: /New.*Working/ })).toBeTruthy();
 });
 
-it("badges working rows on the avatar and keeps their time without any unread status", async () => {
+it("badges working rows on the avatar without showing age or unread status", async () => {
   entries = {
     local: { running: true, lastResponseAt: responseAt, excerpt: "Local answer", unread: true },
     "linked@studio": { running: true, workingThread: "Orchard", lastResponseAt: responseAt, excerpt: "Linked answer", unread: true },
   };
   const view = mount();
   await flush();
-  const local = getByRole(view, "link", { name: /^Local\s*Working…\s*, Working\s*6m$/ });
+  const local = getByRole(view, "link", { name: /^Local\s*Working…\s*, Working$/ });
   expect(within(local).getByText("Working…")).toBeTruthy();
   expect(within(local).queryByText("Local answer")).toBeNull();
-  expect(within(local).getByText("6m")).toBeTruthy();
+  expect(within(local).queryByText("6m")).toBeNull();
   expect(local.querySelector(".durable-agent-avatar > .durable-agent-energy canvas")).not.toBeNull();
   expect(local.querySelector(".durable-agent-meta .durable-agent-energy, .durable-agent-dot")).toBeNull();
-  const linked = getByRole(view, "link", { name: /^Linked\s*, on studio\s*Working in Orchard\s*, Working in Orchard\s*6m$/ });
+  const linked = getByRole(view, "link", { name: /^Linked\s*, on studio\s*Working in Orchard\s*, Working in Orchard$/ });
   expect(linked.querySelector(".durable-agent-avatar > .durable-agent-energy")).not.toBeNull();
   expect(within(view).queryByText(", New messages")).toBeNull();
   expect(within(view).queryByRole("img", { name: "Running" })).toBeNull();
@@ -221,13 +221,14 @@ it("holds the working subtitle until the finale releases unread and read rows", 
   expect(local().getByText("Working in")).toBeTruthy();
   expect(linked().getByText("Working…")).toBeTruthy();
   expect(local().queryByText(", New messages")).toBeNull();
-  expect(local().getByText("6m")).toBeTruthy();
+  expect(local().queryByText("6m")).toBeNull();
   await vi.advanceTimersByTimeAsync(20);
   expect(local().getByText("Orchard:")).toBeTruthy();
   expect(local().getByText("Six apples.")).toBeTruthy();
   expect(local().getByText(", New messages")).toBeTruthy();
-  expect(local().getByText("6m")).toBeTruthy();
+  expect(local().queryByText("6m")).toBeNull();
   expect(linked().getByText("Ready.")).toBeTruthy();
+  expect(linked().getByText("6m")).toBeTruthy();
   expect(linked().queryByText(", New messages")).toBeNull();
 });
 
