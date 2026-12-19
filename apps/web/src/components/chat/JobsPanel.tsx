@@ -1,5 +1,5 @@
 import { A, useNavigate } from "@solidjs/router";
-import { createEffect, createSignal, For, Show, onCleanup } from "solid-js";
+import { createComputed, createEffect, createSignal, For, Show, onCleanup } from "solid-js";
 import { MODES } from "../../lib/schedule-actions";
 import { describeSchedule, elapsedTime, jobSummary, scheduleDeleteDescription } from "../../lib/schedule-format";
 import { ActionMenu } from "../ui/ActionMenu";
@@ -8,6 +8,7 @@ import { Icon } from "../ui/Icon";
 import { Switch } from "../ui/Switch";
 import { formatNextRun, formatRunStart, type createAgentJobs } from "./agent-jobs";
 import { Button } from "../ui/Button";
+import { NewJobForm } from "./NewJobForm";
 import "./JobsPanel.css";
 
 const runStatuses = { ok: "Done", error: "Failed", interrupted: "Interrupted", running: "Running" };
@@ -16,6 +17,22 @@ export function JobsPanel(props: { agentName: string; state: ReturnType<typeof c
   const actions = props.state.actions;
   const navigate = useNavigate();
   const [now, setNow] = createSignal(Date.now());
+  const [formOpen, setFormOpen] = createSignal(false);
+  let panel!: HTMLDivElement;
+  const closeForm = (jobId?: string) => {
+    const identity = props.state.identity();
+    setFormOpen(false);
+    requestAnimationFrame(() => {
+      if (!panel.isConnected || formOpen() || identity !== props.state.identity()) return;
+      const title = jobId && Array.from(panel.querySelectorAll<HTMLElement>("[data-job-id]"))
+        .find((element) => element.dataset.jobId === jobId);
+      (title || panel.querySelector<HTMLElement>(".jobs-panel-new"))?.focus();
+    });
+  };
+  createComputed(() => {
+    void props.state.identity();
+    setFormOpen(false);
+  });
   createEffect(() => {
     if (!props.state.jobs().some((job) => props.state.runs(job.id)?.some((run) => run.status === "running"))) return;
     setNow(Date.now());
@@ -23,24 +40,45 @@ export function JobsPanel(props: { agentName: string; state: ReturnType<typeof c
     onCleanup(() => clearInterval(clock));
   });
   onCleanup(actions.closeDelete);
-  return <div class="jobs-panel">
+  const list = () => <>
     <Show when={actions.error()}>{(error) => <p role="alert">{error()}</p>}</Show>
+    <div aria-live="polite" role={props.state.runNotice() ? "status" : undefined}>{props.state.runNotice()}</div>
     <Show when={props.state.loading()}><p role="status">Loading scheduled jobs…</p></Show>
     <Show when={props.state.error()}>{(error) => <div role="alert">
       <p>{error()}</p><Button variant="secondary" onClick={props.state.refresh}>Try again</Button>
     </div>}</Show>
+    <Show when={props.state.canCreate() || props.state.jobs().length}>
+      <div class="jobs-panel-count">
+        <Show when={props.state.jobs().length}>
+          <h3>{props.state.jobs().length} {props.state.jobs().length === 1 ? "job" : "jobs"}</h3>
+        </Show>
+        <Show when={props.state.canCreate()}>
+          <Button size="sm" icon="plus"
+            classList={{ "jobs-panel-new": true }} onClick={() => setFormOpen(true)}>New job</Button>
+        </Show>
+      </div>
+    </Show>
     <Show when={!props.state.loading() && !props.state.error() && !props.state.jobs().length}>
-      <p>No scheduled jobs yet. Ask {props.agentName} in chat to create one.</p>
+      <p>No scheduled jobs yet. {props.state.canCreate() ? `Create one, or ask ${props.agentName} in chat.` : `Ask ${props.agentName} in chat to create one.`}</p>
     </Show>
     <Show when={props.state.jobs().length}>
-      <h3>{props.state.jobs().length} {props.state.jobs().length === 1 ? "job" : "jobs"}</h3>
       <For each={props.state.jobs()}>{(job) => {
         const historyHref = () => `/agents/${encodeURIComponent(props.state.agentId()!)}/schedules/${encodeURIComponent(job.id)}/runs`;
         const { mode, attribution, enabled, toggling, canToggle, toggleTitle, deleteTitle, modeTitle, canChangeMode } = actions.forJob(job);
         return <section class="jobs-panel-job" classList={{ "jobs-panel-paused": !enabled() }}>
           <div class="jobs-panel-heading">
-            <strong title={jobSummary(job)}>{job.name}</strong>
+            <strong data-job-id={job.id} tabIndex={-1} title={jobSummary(job)}>{job.name}</strong>
             <div class="jobs-panel-actions">
+              <Show when={props.state.canRun(job)}>
+                <span title={props.state.starting[job.id] || props.state.isRunning(job) ? `${job.name} is running` : "Run now"}>
+                  <button type="button" class="chat-toolbar-button jobs-panel-play"
+                    aria-label={`Run ${job.name} now`} aria-busy={!!props.state.starting[job.id]}
+                    disabled={props.state.starting[job.id] || props.state.isRunning(job)}
+                    onClick={() => void props.state.runNow(job)}>
+                    <Icon name="play" aria-hidden="true" />
+                  </button>
+                </span>
+              </Show>
               <span title={toggleTitle()}><Switch aria-label={`Run ${job.name} on schedule`} checked={enabled()} busy={toggling()} title={toggleTitle()}
                 disabled={!canToggle()} onChange={(next) => void actions.toggleEnabled(job, next)} /></span>
               <ActionMenu label={`More for ${job.name}`} class="chat-toolbar-button jobs-panel-more" fitViewport selection
@@ -107,5 +145,11 @@ export function JobsPanel(props: { agentName: string; state: ReturnType<typeof c
     <Show when={actions.confirming()}>{(job) => <ConfirmDialog danger title={`Delete “${job().name}”?`}
       description={scheduleDeleteDescription(job(), props.agentName, actions.singleUser())} confirmLabel="Delete job"
       onCancel={actions.closeDelete} onConfirm={actions.confirmDelete} error={actions.deleteError() ?? undefined} />}</Show>
+  </>;
+
+  return <div class="jobs-panel" ref={panel}>
+    <Show when={formOpen()} fallback={list()}>
+      <NewJobForm agentName={props.agentName} state={props.state} onCancel={() => closeForm()} onCreated={closeForm} />
+    </Show>
   </div>;
 }

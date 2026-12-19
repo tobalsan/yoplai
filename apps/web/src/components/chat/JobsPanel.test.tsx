@@ -90,7 +90,7 @@ it("keeps a job on cancel and deletes it after confirmation", async () => {
   fireEvent.click(panel.getByRole("menuitem", { name: "Delete" }));
   dialog = panel.getByRole("alertdialog", { name: "Delete “Bank sync”?" });
   fireEvent.click(within(dialog).getByRole("button", { name: "Delete job" }));
-  await panel.findByText("No scheduled jobs yet. Ask Ledger in chat to create one.");
+  await panel.findByText("No scheduled jobs yet. Create one, or ask Ledger in chat.");
   expect(fetchFixture).toHaveBeenCalledWith("/api/schedules/ledger/bank", expect.objectContaining({ method: "DELETE" }));
 });
 
@@ -346,10 +346,12 @@ it("removes private jobs immediately when the same chat changes to a member", as
   const panel = mount(viewer);
   try {
     await panel.findByText("Bank sync");
+    expect(panel.queryByRole("button", { name: "Run Bank sync now" })).toBeNull();
     setViewer({ ...local, multiUser: true, user: { id: "member", role: "user" } });
     expect(panel.queryByText("Bank sync")).toBeNull();
     memberJobs.resolve(Response.json([{ ...job, name: "Team rollup", credentialMode: "team" }]));
     await panel.findByText("Team rollup");
+    expect(panel.getByRole("button", { name: "Run Team rollup now" })).toBeTruthy();
     expect(fetchFixture).toHaveBeenCalledTimes(2);
   } finally {
     localStorage.removeItem("mage:show-private-items");
@@ -383,4 +385,238 @@ it("shows Done without substituting earlier narration for an empty final reply",
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(panel.queryByText("Legacy narration")).toBeNull();
   expect(panel.queryByText("Durable narration")).toBeNull();
+});
+
+it("starts a paused job once and waits for the refresh before releasing Run now", async () => {
+  let listReads = 0;
+  let replyToRun!: (response: Response) => void;
+  let replyToRefresh!: (response: Response) => void;
+  const fetchFixture = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input) === "/api/schedules/ledger/bank/run" && init?.method === "POST") {
+      return new Promise<Response>((resolve) => { replyToRun = resolve; });
+    }
+    if (++listReads === 1) return Promise.resolve(Response.json([{ ...job, enabled: false }]));
+    return new Promise<Response>((resolve) => { replyToRefresh = resolve; });
+  });
+  vi.stubGlobal("fetch", fetchFixture);
+  const panel = mount();
+  const play = await panel.findByRole<HTMLButtonElement>("button", { name: "Run Bank sync now" });
+  expect(play.disabled).toBe(false);
+  fireEvent.click(play);
+  fireEvent.click(play);
+  expect(play.disabled).toBe(true);
+  expect(play.getAttribute("aria-busy")).toBe("true");
+  expect(fetchFixture.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
+  replyToRun(Response.json({ status: "accepted" }, { status: 202 }));
+  await waitFor(() => expect(replyToRefresh).toBeDefined());
+  expect(play.disabled).toBe(true);
+  replyToRefresh(Response.json([{ ...job, enabled: false, state: { runningForMs: 0 } }]));
+  await waitFor(() => expect(play.getAttribute("aria-busy")).toBe("false"));
+  expect(play.disabled).toBe(true);
+  expect(panel.getByRole("status").textContent).toBe("Started Bank sync.");
+});
+
+it("creates a daily job from the empty panel and focuses the new job", async () => {
+  const created = { ...job, id: "brief", name: "Morning brief" };
+  let saved = false;
+  const fetchFixture = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input) === "/api/schedules" && init?.method === "POST") {
+      saved = true;
+      return Response.json(created, { status: 201 });
+    }
+    return Response.json(saved ? [created] : []);
+  });
+  vi.stubGlobal("fetch", fetchFixture);
+  const panel = mount();
+  const newJob = await panel.findByRole("button", { name: "New job" });
+  vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValueOnce({
+    ...Intl.DateTimeFormat().resolvedOptions(), timeZone: "Europe/Paris",
+  });
+  fireEvent.click(newJob);
+  vi.restoreAllMocks();
+  fireEvent.input(panel.getByLabelText("Name"), { target: { value: "  Morning brief  " } });
+  fireEvent.input(panel.getByLabelText("Prompt"), { target: { value: "  Summarize updates  " } });
+  expect(panel.queryByRole("button", { name: "Runs with" })).toBeNull();
+  fireEvent.click(panel.getByRole("button", { name: "Create job" }));
+  const title = await panel.findByText("Morning brief");
+  expect(panel.queryByLabelText("Prompt")).toBeNull();
+  await waitFor(() => expect(document.activeElement).toBe(title));
+  const request = fetchFixture.mock.calls.find(([, init]) => init?.method === "POST");
+  expect(request?.[0]).toBe("/api/schedules");
+  expect(JSON.parse(String(request?.[1]?.body))).toEqual({
+    agentId: "ledger", name: "Morning brief", payload: { message: "Summarize updates" },
+    schedule: { cron: "0 9 * * *", tz: "Europe/Paris" },
+  });
+});
+
+function choose(panel: ReturnType<typeof within>, field: string, option: string) {
+  fireEvent.click(panel.getByRole("button", { name: field }));
+  fireEvent.click(panel.getByRole("option", { name: option }));
+}
+
+it.each([
+  { repeat: "Every weekday", cron: "30 7 * * 1-5" },
+  { repeat: "Every week", option: ["Day", "Monday"], cron: "30 7 * * 1", preview: /^Monday at .*\(.+\)$/ },
+  { repeat: "Every month", option: ["Day of month", "19"], cron: "30 7 19 * *" },
+  { repeat: "Custom", cron: "H 23 * * 1-5", preview: /^No preview for this schedule/ },
+])("sends the selected $repeat schedule and keeps the inputs on rejection", async ({ repeat, option, cron, preview }) => {
+  const fetchFixture = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => init?.method === "POST"
+    ? Response.json({ error: "Internal parser detail" }, { status: 404 }) : Response.json([]));
+  vi.stubGlobal("fetch", fetchFixture);
+  const panel = mount();
+  fireEvent.click(await panel.findByRole("button", { name: "New job" }));
+  fireEvent.input(panel.getByLabelText("Name"), { target: { value: "Sample brief" } });
+  fireEvent.input(panel.getByLabelText("Prompt"), { target: { value: "Summarize updates" } });
+  choose(panel, "Repeat", repeat);
+  if (option) choose(panel, option[0]!, option[1]!);
+  if (repeat === "Custom") fireEvent.input(panel.getByLabelText("Cron"), { target: { value: "H 23 * * 1-5" } });
+  else fireEvent.input(panel.getByLabelText("Time"), { target: { value: "07:30" } });
+  if (preview) expect(panel.getByText(preview)).toBeTruthy();
+  fireEvent.click(panel.getByRole("button", { name: "Create job" }));
+  expect((await panel.findByRole("alert")).textContent).toBe("Could not create the job. Check its schedule.");
+  expect(panel.getByLabelText<HTMLInputElement>("Name").value).toBe("Sample brief");
+  expect(panel.getByLabelText<HTMLTextAreaElement>("Prompt").value).toBe("Summarize updates");
+  const post = fetchFixture.mock.calls.find(([, init]) => init?.method === "POST");
+  expect(JSON.parse(String(post?.[1]?.body)).schedule).toEqual({ cron, tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
+  expect(fetchFixture.mock.calls.filter(([url]) => url === "/api/schedules?agent=ledger").length).toBeGreaterThan(1);
+});
+
+it("blocks a past one-off and sends a future one-off as a local time converted to ISO", async () => {
+  const fetchFixture = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => init?.method === "POST"
+    ? Response.json({ ...job, name: "One-off" }, { status: 201 }) : Response.json([]));
+  vi.stubGlobal("fetch", fetchFixture);
+  const panel = mount();
+  fireEvent.click(await panel.findByRole("button", { name: "New job" }));
+  fireEvent.input(panel.getByLabelText("Name"), { target: { value: "One-off" } });
+  fireEvent.input(panel.getByLabelText("Prompt"), { target: { value: "Leave a reminder" } });
+  choose(panel, "Repeat", "Once");
+  const date = panel.getByLabelText("Date");
+  fireEvent.input(date, { target: { value: "2001-02-03" } });
+  const create = panel.getByRole<HTMLButtonElement>("button", { name: "Create job" });
+  expect(create.disabled).toBe(true);
+  expect(panel.getByText("Pick a time in the future.")).toBeTruthy();
+  fireEvent.input(date, { target: { value: "2099-12-03" } });
+  fireEvent.input(panel.getByLabelText("Time"), { target: { value: "07:10" } });
+  expect(create.disabled).toBe(false);
+  fireEvent.click(create);
+  await waitFor(() => expect(panel.queryByLabelText("Prompt")).toBeNull());
+  const post = fetchFixture.mock.calls.find(([, init]) => init?.method === "POST");
+  expect(JSON.parse(String(post?.[1]?.body)).schedule).toEqual({ runAt: new Date(2099, 11, 3, 7, 10).toISOString() });
+});
+
+it.each([
+  { id: "alice", change: false, credentialMode: "owner" },
+  { id: "alice", change: true, credentialMode: "team" },
+  { id: undefined, change: false, credentialMode: "team" },
+])("sends $credentialMode for linked gateway requester $id (changes selection=$change)", async ({ id, change, credentialMode }) => {
+  const fetchFixture = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => init?.method === "POST"
+    ? Response.json(job, { status: 201 }) : Response.json([]));
+  vi.stubGlobal("fetch", fetchFixture);
+  const panel = mount(() => ({ ...local, gateway: "remote", multiUser: true, user: id ? { id } : undefined }));
+  fireEvent.click(await panel.findByRole("button", { name: "New job" }));
+  const runsWith = panel.getByRole("button", { name: "Runs with" });
+  expect(runsWith.textContent).toContain(id ? "Mine" : "Team");
+  if (change) choose(panel, "Runs with", "Team");
+  if (!id) {
+    fireEvent.click(runsWith);
+    expect(panel.getByRole<HTMLButtonElement>("option", { name: "Mine" }).disabled).toBe(true);
+    fireEvent.click(panel.getByRole("option", { name: "Team" }));
+  }
+  fireEvent.input(panel.getByLabelText("Name"), { target: { value: "Sample job" } });
+  fireEvent.input(panel.getByLabelText("Prompt"), { target: { value: "Summarize updates" } });
+  fireEvent.click(panel.getByRole("button", { name: "Create job" }));
+  await waitFor(() => expect(panel.queryByLabelText("Prompt")).toBeNull());
+  const post = fetchFixture.mock.calls.find(([, init]) => init?.method === "POST");
+  expect(post?.[0]).toBe("/api/relay/gateways/remote/api/schedules");
+  expect(JSON.parse(String(post?.[1]?.body)).credentialMode).toBe(credentialMode);
+});
+
+it.each([
+  { status: 409, message: "Bank sync is already running." },
+  { status: 403, message: "Could not start this job. It belongs to another user or no longer exists." },
+])("refreshes the jobs and reports a $status from Run now", async ({ status, message }) => {
+  let sent = false;
+  const fetchFixture = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST") {
+      sent = true;
+      return Response.json({}, { status });
+    }
+    return Response.json(sent && status === 403 ? [] : [job]);
+  });
+  vi.stubGlobal("fetch", fetchFixture);
+  const panel = mount();
+  fireEvent.click(await panel.findByRole("button", { name: "Run Bank sync now" }));
+  expect((await panel.findByRole("alert")).textContent).toBe(message);
+  await waitFor(() => expect(fetchFixture.mock.calls.filter(([url]) => url === "/api/schedules?agent=ledger")).toHaveLength(2));
+  if (status === 403) await waitFor(() => expect(panel.queryByText("Bank sync")).toBeNull());
+});
+
+it.each(["create", "run"] as const)("ignores a late %s result after changing gateway and agent", async (action) => {
+  const post = Promise.withResolvers<Response>();
+  const fetchFixture = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST") return post.promise;
+    return Response.json(String(input).endsWith("ledger") ? [job] : [{ ...job, name: "Second job" }]);
+  });
+  vi.stubGlobal("fetch", fetchFixture);
+  const [agent, setAgent] = createSignal("ledger");
+  const [viewer, setViewer] = createSignal(local);
+  const panel = mount(viewer, agent);
+  await panel.findByText("Bank sync");
+  if (action === "create") {
+    fireEvent.click(panel.getByRole("button", { name: "New job" }));
+    fireEvent.input(panel.getByLabelText("Name"), { target: { value: "Old job" } });
+    fireEvent.input(panel.getByLabelText("Prompt"), { target: { value: "Summarize updates" } });
+    fireEvent.click(panel.getByRole("button", { name: "Create job" }));
+  } else fireEvent.click(panel.getByRole("button", { name: "Run Bank sync now" }));
+  expect(fetchFixture.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
+  batch(() => {
+    setAgent("other");
+    setViewer({ ...local, gateway: "desk" });
+  });
+  await panel.findByText("Second job");
+  const count = fetchFixture.mock.calls.length;
+  post.resolve(action === "create" ? Response.json({ ...job, name: "Old job" }, { status: 201 })
+    : Response.json({ status: "accepted" }, { status: 202 }));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(fetchFixture.mock.calls).toHaveLength(count);
+  expect(panel.queryByText("Old job")).toBeNull();
+  expect(panel.queryByText("Started Bank sync.")).toBeNull();
+});
+
+it("hides private Run now without a confirmed owner and hides all mutations when context fails", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json([{ ...job, ownerUserId: "alice", credentialMode: "owner" }])));
+  const [requester, setRequester] = createSignal<Requester>({ ...local, gateway: "desk", multiUser: true });
+  const panel = mount(requester);
+  await panel.findByText("Bank sync");
+  expect(panel.queryByRole("button", { name: "Run Bank sync now" })).toBeNull();
+  expect(panel.getByRole("button", { name: "New job" })).toBeTruthy();
+  setRequester({ ...requester(), unknown: true });
+  expect(panel.queryByRole("button", { name: "New job" })).toBeNull();
+  expect(panel.queryByRole("button", { name: "Run Bank sync now" })).toBeNull();
+});
+
+it("keeps Run now disabled until the newest overlapping list refresh is applied", async () => {
+  const other = { ...job, id: "brief", name: "Team brief" };
+  const first = Promise.withResolvers<Response>();
+  const newest = Promise.withResolvers<Response>();
+  let listReads = 0;
+  const fetchFixture = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST") return Response.json({ status: "accepted" }, { status: 202 });
+    if (++listReads === 1) return Response.json([job, other]);
+    return listReads === 2 ? first.promise : newest.promise;
+  });
+  vi.stubGlobal("fetch", fetchFixture);
+  const panel = mount();
+  const firstPlay = await panel.findByRole<HTMLButtonElement>("button", { name: "Run Bank sync now" });
+  fireEvent.click(firstPlay);
+  await waitFor(() => expect(listReads).toBe(2));
+  fireEvent.click(panel.getByRole("button", { name: "Run Team brief now" }));
+  await waitFor(() => expect(listReads).toBe(3));
+  first.resolve(Response.json([{ ...job, state: { runningForMs: 0 } }, other]));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(firstPlay.disabled).toBe(true);
+  expect(firstPlay.getAttribute("aria-busy")).toBe("true");
+  newest.resolve(Response.json([job, other].map((item) => ({ ...item, state: { runningForMs: 0 } }))));
+  await waitFor(() => expect(firstPlay.getAttribute("aria-busy")).toBe("false"));
+  expect(firstPlay.disabled).toBe(true);
 });

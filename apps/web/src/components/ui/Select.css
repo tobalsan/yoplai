@@ -37,8 +37,10 @@
   box-shadow: var(--elev-3);
 }
 .ui-select-options button { padding: 6px 8px; background: transparent; }
+.ui-select-options button:disabled { opacity: .5; cursor: default; }
+.ui-select-options button:disabled small { white-space: normal; }
 .ui-select-options button[aria-selected="true"] { background: var(--selected); }
-.ui-select-options button:hover, .ui-select-options button:focus-visible {
+.ui-select-options button:hover:not(:disabled), .ui-select-options button:focus-visible {
   background: var(--hover);
   outline: 2px solid var(--focus-ring);
   outline-offset: -2px;

@@ -14,7 +14,7 @@ export const MODES: { mode: CredentialMode; label: string; title: string }[] = [
 
 const STAFF_ROLES = ["admin", "superadmin"];
 const ownerOnlyTitle = "Only the owner can change this job";
-const unconfirmedOwnerTitle = "This gateway did not confirm who you are, so a job cannot run with your credentials.";
+export const unconfirmedOwnerTitle = "This gateway did not confirm who you are, so a job cannot run with your credentials.";
 
 export function createScheduleActions(
   identity: Accessor<string | false>,
@@ -152,6 +152,6 @@ export function createScheduleActions(
     return { mode, foreignMine, attribution, enabled, toggling, canToggle, toggleTitle, deleteTitle, modeTitle, canChangeMode };
   }
 
-  return { isAdmin, singleUser, error, forJob, toggleEnabled, changeMode, confirming, deleting,
+  return { isAdmin, singleUser, canOwn, error, setError, forJob, toggleEnabled, changeMode, confirming, deleting,
     deleteError, openDelete, closeDelete, confirmDelete };
 }

@@ -1,9 +1,9 @@
 import { fetchRunWindow, fetchTeamRunWindow } from "../../api/feed";
-import { createComputed, createEffect, createMemo, createResource, mapArray, onCleanup, type Accessor } from "solid-js";
+import { createComputed, createEffect, createMemo, createResource, createSignal, mapArray, onCleanup, type Accessor } from "solid-js";
 import { gatewayKey, type GatewayName } from "../../api/gateway";
 import { createStore, reconcile } from "solid-js/store";
 import type { ScheduleRun } from "@mage/shared/types";
-import { fetchScheduleRuns, fetchScheduleRunTrace, fetchSchedules, type ScheduleJob } from "../../api/schedules";
+import { createSchedule, fetchScheduleRuns, fetchScheduleRunTrace, fetchSchedules, runScheduleNow, ScheduleAlreadyRunningError, type NewSchedule, type ScheduleJob } from "../../api/schedules";
 import { usePrivateItemsVisibility, visibleJobs } from "../../lib/private-items";
 import { createScheduleActions } from "../../lib/schedule-actions";
 import { isSingleUser, type Requester } from "../../lib/requester";
@@ -73,7 +73,7 @@ export function createAgentJobs(agentId: Accessor<string | undefined>, gateway: 
     const scope = target();
     return scope && scope.key;
   };
-  const [loaded, { refetch }] = createResource(target, async ({ key, agentId, gateway }, { value }): Promise<{
+  const [loaded, { refetch: refetchList }] = createResource(target, async ({ key, agentId, gateway }, { value }): Promise<{
     key: string; jobs: ScheduleJob[]; error?: string;
   }> => {
     try {
@@ -83,9 +83,22 @@ export function createAgentJobs(agentId: Accessor<string | undefined>, gateway: 
     }
   });
   const current = () => loaded.latest?.key === identity() ? loaded.latest : undefined;
+  let latestListRefresh: Promise<unknown>;
+  async function refreshList() {
+    const key = identity();
+    if (!key) return;
+    let response: Promise<unknown> = Promise.resolve(refetchList(false));
+    latestListRefresh = response;
+    // Solid discards superseded resource responses. Wait for the read that supplies the visible list.
+    while (true) {
+      await response;
+      if (identity() !== key || response === latestListRefresh) return;
+      response = latestListRefresh;
+    }
+  }
   const [rows, setRows] = createStore<ScheduleJob[]>([]);
   createComputed(() => setRows(reconcile(current()?.jobs ?? [])));
-  const actions = createScheduleActions(identity, () => ({ agentId: agentId()!, gateway: gateway() }), requester, refetch);
+  const actions = createScheduleActions(identity, () => ({ agentId: agentId()!, gateway: gateway() }), requester, refreshList);
   const jobs = createMemo(() => visibleJobs(current() ? rows : [], requester().user?.id,
     !requester().isSuperadmin || showPrivateItems()));
   const seenEvents = new Set<string>();
@@ -101,7 +114,7 @@ export function createAgentJobs(agentId: Accessor<string | undefined>, gateway: 
     const job = jobs().find((candidate) => run.startsWith(`job:${candidate.id}:`));
     if (job) setJobEvent(job.id, run);
     // A feed event can arrive while a list read is in flight. Start a fresh read.
-    void refetch();
+    void refreshList();
   };
   const monitoring = () => requester().enableCronMonitoring;
   const histories = createMemo(mapArray(() => monitoring() ? jobs() : [], (job) => {
@@ -123,7 +136,11 @@ export function createAgentJobs(agentId: Accessor<string | undefined>, gateway: 
         }
       },
     );
-    const read = () => result.latest?.key === identity() ? result.latest : undefined;
+    const read = () => {
+      // The first history read for a new job must not suspend the panel as focus moves to its name.
+      if (result.state === "unresolved" || result.state === "pending") return;
+      return result.latest?.key === identity() ? result.latest : undefined;
+    };
     const [outcomes, setOutcome] = createStore<Record<string, string>>({});
     const attempted = new Set<string>();
     let generation = 0;
@@ -157,7 +174,7 @@ export function createAgentJobs(agentId: Accessor<string | undefined>, gateway: 
       },
     };
   }));
-  const refresh = () => { if (!loaded.loading) void refetch(); };
+  const refresh = () => { if (!loaded.loading) void refreshList(); };
   createEffect(() => {
     const listRunning = jobs().some((job) => job.state?.runningForMs !== undefined);
     const ledgerRunning = histories().some((entry) => entry.read()?.latest[0]?.status === "running");
@@ -171,6 +188,66 @@ export function createAgentJobs(agentId: Accessor<string | undefined>, gateway: 
   const historyByJob = createMemo(() => new Map(histories().map((entry) => [entry.id, entry])));
   const history = (id: string) => historyByJob().get(id)?.read();
   const runs = (id: string) => history(id)?.latest;
+  const [starting, setStarting] = createStore<Record<string, boolean>>({});
+  const [runNotice, setRunNotice] = createSignal<string>();
+  const [creating, setCreating] = createSignal(false);
+  const [dirty, setDirty] = createSignal(false);
+  let actionGeneration = 0;
+  createComputed(() => {
+    void identity();
+    actionGeneration++;
+    setStarting(reconcile({}));
+    setRunNotice(undefined);
+    setCreating(false);
+    setDirty(false);
+  });
+  onCleanup(() => { actionGeneration++; });
+  const canCreate = () => !!target();
+  const canRun = (job: ScheduleJob) => canCreate() &&
+    (isSingleUser(requester()) || !job.ownerUserId || job.ownerUserId === requester().user?.id);
+  const isRunning = (job: ScheduleJob) => job.state?.runningForMs !== undefined || runs(job.id)?.[0]?.status === "running";
+  async function runNow(job: ScheduleJob) {
+    const scope = target();
+    if (!scope || !canRun(job) || starting[job.id] || isRunning(job)) return;
+    const generation = actionGeneration;
+    const live = () => generation === actionGeneration && identity() === scope.key;
+    setStarting(job.id, true);
+    actions.setError(null);
+    setRunNotice(undefined);
+    try {
+      await runScheduleNow(scope.agentId, job.id, scope.gateway);
+      if (live() && !monitoring()) setRunNotice(`Started ${job.name}.`);
+      if (live()) await refreshList();
+    } catch (error) {
+      if (!live()) return;
+      const conflict = error instanceof ScheduleAlreadyRunningError;
+      actions.setError(conflict ? `${job.name} is already running.` : error instanceof Error ? error.message : "Failed to start the job.");
+      if (conflict || (error instanceof Error && "status" in error && error.status === 403)) await refreshList();
+    } finally {
+      if (live()) setStarting(job.id, false);
+    }
+  }
+  async function create(input: NewSchedule): Promise<{ job: ScheduleJob } | { error: string } | undefined> {
+    const scope = target();
+    if (!scope || creating()) return;
+    const generation = actionGeneration;
+    const live = () => generation === actionGeneration && identity() === scope.key;
+    setCreating(true);
+    actions.setError(null);
+    try {
+      let result: { job: ScheduleJob } | { error: string };
+      try {
+        result = { job: await createSchedule(scope.agentId, input, scope.gateway) };
+      } catch (error) {
+        result = { error: error instanceof Error ? error.message : "Failed to create scheduled job." };
+      }
+      if (!live()) return;
+      await refreshList();
+      if (live()) return result;
+    } finally {
+      if (live()) setCreating(false);
+    }
+  }
   const outcome = (jobId: string, runId: string) => historyByJob().get(jobId)?.outcome(runId);
   const attention = () => {
     const failed = jobs().filter((job) => (job.state?.lastStatus ?? history(job.id)?.lastFinished?.status) === "error");
@@ -186,5 +263,6 @@ export function createAgentJobs(agentId: Accessor<string | undefined>, gateway: 
     if (next) return `Next: ${next.name}, ${formatNextRun(next.at)}`;
   };
   return { jobs, runs, outcome, monitoring, agentId, actions, attention, nextHint, refresh, noteJobEvent,
+    canCreate, canRun, isRunning, runNow, starting, runNotice, create, creating, identity, dirty, setDirty,
     loading: () => !!agentId() && (!identity() || (loaded.loading && !current())), error: () => current()?.error };
 }

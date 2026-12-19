@@ -1,0 +1,35 @@
+.ui-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ui-field__label {
+  color: var(--ink-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.ui-field__input {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--line-control);
+  border-radius: var(--r-md);
+  background: var(--raised);
+  color: var(--ink);
+  padding: 8px 10px;
+  font-size: 13px;
+  font-family: inherit;
+}
+.ui-field__textarea {
+  resize: vertical;
+}
+.ui-field__input:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.ui-field__input--error {
+  border-color: var(--danger);
+}
+.ui-field__error {
+  color: var(--danger);
+  font-size: 12px;
+}
