@@ -955,42 +955,145 @@
           }
         }
 
-        .device-approval {
-          width: min(100%, var(--transcript-width));
-          box-sizing: border-box;
-          margin: 12px auto;
-          padding: 14px 16px;
-          display: flex;
-          flex-direction: column;
-          gap: 8px;
-          background: var(--surface-1);
-          color: var(--ink);
-          border: 1px solid var(--primary);
-          border-radius: 12px;
+        .device-approvals {
+          flex: none;
+          min-width: 0;
+          -webkit-font-smoothing: antialiased;
         }
 
-        .device-approval-agent,
-        .device-approval-label {
-          font-size: 12px;
+        @media (max-width: 760px) {
+          .messages:has(.device-approval) {
+            scrollbar-width: none;
+          }
+        }
+
+        .device-approval-waiting {
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          min-height: 34px;
+          padding: 0 0 6px 2px;
+          color: var(--ink-muted);
+          font: 400 var(--type-md)/22px var(--font);
+        }
+
+        .device-approval {
+          max-width: 560px;
+          box-sizing: border-box;
+          margin: 6px 0 24px;
+          padding: 14px 16px 16px;
+          background: var(--raised);
+          color: var(--ink);
+          border-radius: var(--r-lg);
+          box-shadow: inset 0 0 0 1px var(--line-control), var(--elev-1);
+        }
+
+        .device-approval-title {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          margin-bottom: 10px;
+          overflow-wrap: anywhere;
+          font: 500 var(--type-md)/var(--leading-md) var(--font);
+        }
+
+        .device-approval-title svg {
+          flex: none;
+          width: 16px;
+          height: 16px;
+          color: var(--ink-muted);
+        }
+
+        .device-approval-block + .device-approval-block {
+          margin-top: 8px;
+        }
+
+        .device-approval-label,
+        .device-approval-cwd {
           color: var(--ink-faint);
+          font: 400 var(--type-xs)/var(--leading-xs) var(--font);
+        }
+
+        .device-approval-label {
+          margin-bottom: 4px;
+        }
+
+        .device-approval-text,
+        .device-approval-cwd code {
+          font-family: ui-monospace, "SF Mono", Menlo, monospace;
+          font-weight: 400;
+          white-space: pre-wrap;
+          overflow-wrap: anywhere;
+          font-variant-ligatures: none;
+          font-feature-settings: "calt" 0, "liga" 0, "dlig" 0;
         }
 
         .device-approval-text {
-          margin: 4px 0 0;
-          padding: 8px 10px;
-          white-space: pre-wrap;
-          word-break: break-all;
-          background: var(--surface);
-          border: 1px solid var(--line-control);
-          border-radius: 8px;
-          font-size: 12px;
-          line-height: 1.5;
+          margin: 0;
+          padding: 10px 12px;
+          background: var(--field);
+          border-radius: var(--r-md);
+          font-size: var(--type-sm);
+          line-height: var(--leading-md);
         }
 
-        .device-approval p,
+        .device-approval-cwd {
+          margin: 6px 0 14px;
+        }
+
+        .device-approval-cwd code {
+          color: var(--ink-muted);
+        }
+
+        .device-approval-warning,
         .device-approval-timeout {
-          margin: 0;
-          font-size: 12px;
+          margin: 8px 0 0;
+          font: 400 var(--type-xs)/var(--leading-xs) var(--font);
+        }
+
+        .device-approval-timeout {
+          color: var(--ink-muted);
+        }
+
+        .device-approval-actions {
+          align-items: center;
+          margin-top: 14px;
+        }
+
+        .device-approval-actions .ui-button {
+          height: 28px;
+          padding: 0 10px;
+          border: 0;
+          border-radius: var(--r-md);
+          font: 500 var(--type-xs)/var(--leading-sm) var(--font);
+          white-space: nowrap;
+        }
+
+        .device-approval-actions .ui-button--secondary:not([data-device-approval-action]) {
+          box-shadow: inset 0 0 0 1px var(--line-control);
+        }
+
+        .device-approval-actions .ui-button--secondary:not([data-device-approval-action]):hover:not(:disabled) {
+          background: var(--hover);
+        }
+
+        .device-approval-actions [data-device-approval-action="allow"] {
+          background: var(--ink);
+          color: var(--on-ink);
+        }
+
+        [data-device-approval-action="allow"]:hover:not(:disabled) {
+          opacity: .88;
+        }
+
+        .device-approval-actions [data-device-approval-action="access"] {
+          margin-left: auto;
+          padding-inline: 0;
+          font-weight: 400;
+          line-height: var(--leading-xs);
+          text-decoration: underline;
+          text-decoration-color: var(--line-control);
+          text-underline-offset: 3px;
         }
 
         .feed-messages { overflow-anchor: none; }

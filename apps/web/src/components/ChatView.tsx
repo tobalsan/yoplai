@@ -269,6 +269,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
   const navigate = useNavigate();
   const location = useLocation<{ mainAgentHome?: boolean; draftMessage?: string; feedSearch?: number }>();
   const modeEnabled = useDurableMode();
+  const [deviceAccessRequest, setDeviceAccessRequest] = createSignal(0);
   const [settingsOpen, setSettingsOpen] = createSignal(false);
   const [settingsDirty, setSettingsDirty] = createSignal(false);
   const [settingsSaving, setSettingsSaving] = createSignal(false);
@@ -1431,8 +1432,8 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
         </div>
         <Show when={agent()?.gateway}>
           {(gateway) => (
-            <ChatToolbarOverflow>
-              <DeviceSettingsControl agentId={params.agentId} gateway={gateway()} chat={session.deviceChatName()} refreshKey={session.deviceApprovals().length} />
+            <ChatToolbarOverflow openRequest={deviceAccessRequest()}>
+              <DeviceSettingsControl agentId={params.agentId} gateway={gateway()} chat={session.deviceChatName()} refreshKey={session.deviceApprovals().length} openRequest={deviceAccessRequest()} />
             </ChatToolbarOverflow>
           )}
         </Show>
@@ -1563,6 +1564,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
               items={session.deviceApprovals().filter(session.isDeviceApprovalShown)}
               connectionLost={session.deviceConnectionLost()}
               onAnswer={session.answerDeviceApproval}
+              onChangeAccess={() => setDeviceAccessRequest((count) => count + 1)}
             />
           </Show>
         </div>

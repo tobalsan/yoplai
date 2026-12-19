@@ -114,6 +114,7 @@ export class DeviceExecutor {
         page: turn.page,
         toolCallId: call.toolCallId,
         tool: definition.name,
+        cwd,
         arguments: args,
         signal,
         timeoutMs,

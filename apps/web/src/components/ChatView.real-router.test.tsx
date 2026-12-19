@@ -156,14 +156,14 @@ describe("ChatView remote reset with the installed router", () => {
     const pending = {
       type: "device_approval_request" as const,
       approvalId: "reset-pending", gateway: "ams", agentId, chat: `key:${freshKey}`,
-      toolCallId: "call-1", tool: "device_bash", arguments: { command: "ls -la" },
+      toolCallId: "call-1", tool: "device_bash", cwd: "/Users/demo", arguments: { command: "ls -la" },
     };
     const messageAnswer = vi.fn().mockReturnValue(true);
     const callbacks = sent[6] as StreamCallbacks;
     callbacks.onSessionReset?.("remote-reset-session");
     assertRoute();
     callbacks.onDeviceApprovalRequest?.(pending, messageAnswer);
-    await waitFor(() => expect(queryByRole(first.container, "button", { name: "Approve" })).not.toBeNull());
+    await waitFor(() => expect(queryByRole(first.container, "button", { name: "Allow" })).not.toBeNull());
     expect(api.fetchAgent).toHaveBeenCalledOnce();
     first.dispose();
 
@@ -176,16 +176,16 @@ describe("ChatView remote reset with the installed router", () => {
     expect(settingsRequests.at(-1)?.searchParams.get("agentId")).toBe(agentId);
     expect(settingsRequests.at(-1)?.searchParams.get("chat")).toBe(`key:${freshKey}`);
     subscription.onDeviceApprovalRequest?.(pending);
-    await waitFor(() => expect(queryByRole(second.container, "button", { name: "Approve" })).not.toBeNull());
+    await waitFor(() => expect(queryByRole(second.container, "button", { name: "Allow" })).not.toBeNull());
     expect(second.container.textContent).toContain("ls -la");
-    fireEvent.click(getByRole(second.container, "button", { name: "Approve" }));
+    fireEvent.click(getByRole(second.container, "button", { name: "Allow" }));
     expect(answer).toHaveBeenCalledWith({ type: "device_approval_answer", approvalId: "reset-pending", approve: true });
     expect(messageAnswer).not.toHaveBeenCalled();
     subscription.onDeviceApprovalResolved?.({
       type: "device_approval_resolved", approvalId: "reset-pending", agentId,
       chat: `key:${freshKey}`, outcome: "approved",
     });
-    await waitFor(() => expect(queryByRole(second.container, "button", { name: "Approve" })).toBeNull());
+    await waitFor(() => expect(queryByRole(second.container, "button", { name: "Allow" })).toBeNull());
     second.dispose();
   });
 });

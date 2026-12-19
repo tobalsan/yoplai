@@ -23,6 +23,7 @@ export function DeviceSettingsControl(props: {
   gateway: string;
   chat: string;
   refreshKey: number;
+  openRequest?: number;
 }) {
   const [open, setOpen] = createSignal(false);
   const [settings, setSettings] = createSignal<DeviceSettings>();
@@ -35,6 +36,7 @@ export function DeviceSettingsControl(props: {
     (agentId) => fetchFullBackground(agentId).catch(() => undefined)
   );
   let root: HTMLDivElement | undefined;
+  let trigger: HTMLButtonElement | undefined;
   // One counter for reads and writes. A response applies only if no newer request started after it.
   let requestCount = 0;
 
@@ -147,18 +149,27 @@ export function DeviceSettingsControl(props: {
     }
   };
 
+  const openPanel = () => {
+    void refetchLinks();
+    read();
+    setOpen(true);
+  };
+  createEffect(on(() => props.openRequest, () => {
+    openPanel();
+    // The compact toolbar reveals the trigger in response to the same request.
+    queueMicrotask(() => { if (open()) trigger?.focus(); });
+  }, { defer: true }));
+
   const toggle = () => {
-    if (!open()) {
-      void refetchLinks();
-      read();
-    }
-    setOpen(!open());
+    if (open()) setOpen(false);
+    else openPanel();
   };
 
   return (
     <div class="device-control" ref={root}>
       <button
         type="button"
+        ref={trigger}
         class="device-control-button"
         classList={{ warning: settings()?.mode === "full" && !offline() }}
         aria-expanded={open()}

@@ -122,7 +122,7 @@ describe("device approval: protocol", () => {
     await waitFor(() => ofType(page, "device_approval_request").length === 1);
     const request = ofType(page, "device_approval_request")[0];
     expect(request).toMatchObject({
-      gateway: "ams", agentId: "pom@ams", chat: "session:s1", toolCallId: "tc-1", tool: "device_write",
+      gateway: "ams", agentId: "pom@ams", chat: "session:s1", toolCallId: "tc-1", tool: "device_write", cwd: os.homedir(),
     });
     expect(typeof request.approvalId).toBe("string");
     const args = request.arguments as { path: string; content: string };
@@ -262,6 +262,7 @@ describe("device approval: protocol", () => {
       const reconnected = await openPage();
       subscribeThread(reconnected);
       await waitFor(() => ofType(reconnected, "device_approval_request").length === 1 && remoteMessages.length === 3);
+      expect(request.cwd).toBe(folder);
       expect(ofType(reconnected, "device_approval_request")[0]).toEqual(request);
       expect(remoteMessages).toEqual([upstream, upstream, upstream]);
       reconnected.socket.send(JSON.stringify({ type: "device_approval_answer", approvalId: request.approvalId, approve: true }));

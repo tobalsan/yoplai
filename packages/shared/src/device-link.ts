@@ -103,6 +103,8 @@ export type WsDeviceApprovalRequest = {
   chat: string;
   toolCallId: string;
   tool: string;
+  /** Absolute working folder for this call, shared only with the local page. */
+  cwd: string;
   /** Long text values are cut to 2,000 characters. */
   arguments: unknown;
 };

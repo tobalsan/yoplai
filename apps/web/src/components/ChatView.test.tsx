@@ -1210,8 +1210,8 @@ describe("ChatView abort handling", () => {
       await tick(); await tick();
       return view;
     }
-    const request = (approvalId: string, chat: string, tool = "device_bash", args: unknown = { command: "ls -la" }, toolCallId = "call-1") => ({
-      type: "device_approval_request" as const, approvalId, gateway: "ams", agentId: "pom@ams", chat, toolCallId, tool, arguments: args,
+    const request = (approvalId: string, chat: string, tool = "device_bash", args: unknown = { command: "ls -la" }, toolCallId = "call-1", cwd = "/Users/demo/platform") => ({
+      type: "device_approval_request" as const, approvalId, gateway: "ams", agentId: "pom@ams", chat, toolCallId, tool, cwd, arguments: args,
     });
 
     beforeEach(() => { send.mockReset(); send.mockReturnValue(true); stubRelay(); });
@@ -1273,7 +1273,7 @@ describe("ChatView abort handling", () => {
       const pending = request("reset-pending", "key:fresh-key");
       sent[6].onDeviceApprovalRequest(pending, messageAnswer);
       sent[3]("The command waits for approval.");
-      await waitFor(() => expect(queryByRole(first.container, "button", { name: "Approve" })).not.toBeNull());
+      await waitFor(() => expect(queryByRole(first.container, "button", { name: "Allow" })).not.toBeNull());
       expect(first.container.textContent).toContain("The command waits for approval.");
       first.dispose();
 
@@ -1289,13 +1289,13 @@ describe("ChatView abort handling", () => {
       expect(routeState.project).toBe("project-1");
       expect(routeState.view).toBe("full");
       subscription.onDeviceApprovalRequest?.(pending);
-      await waitFor(() => expect(queryByRole(second.container, "button", { name: "Approve" })).not.toBeNull());
+      await waitFor(() => expect(queryByRole(second.container, "button", { name: "Allow" })).not.toBeNull());
       expect(queryByText(second.container, "ls -la")).not.toBeNull();
-      queryByRole(second.container, "button", { name: approve ? "Approve" : "Refuse" })!.click();
+      queryByRole(second.container, "button", { name: approve ? "Allow" : "Refuse" })!.click();
       expect(send).toHaveBeenCalledWith({ type: "device_approval_answer", approvalId: "reset-pending", approve });
       expect(messageAnswer).not.toHaveBeenCalled();
       subscription.onDeviceApprovalResolved?.({ type: "device_approval_resolved", approvalId: "reset-pending", agentId: "pom@ams", chat: "key:fresh-key", outcome: approve ? "approved" : "refused" });
-      await waitFor(() => expect(queryByRole(second.container, "button", { name: "Approve" })).toBeNull());
+      await waitFor(() => expect(queryByRole(second.container, "button", { name: "Allow" })).toBeNull());
       second.dispose();
     });
 
@@ -1329,7 +1329,7 @@ describe("ChatView abort handling", () => {
       const first = await sendReset(view.container, "/reset first command");
       const oldAnswer = vi.fn().mockReturnValue(true);
       first[6].onDeviceApprovalRequest(request("first", "key:reset-1"), oldAnswer);
-      await waitFor(() => expect(queryByRole(view.container, "button", { name: "Approve" })).not.toBeNull());
+      await waitFor(() => expect(queryByRole(view.container, "button", { name: "Allow" })).not.toBeNull());
       const second = await sendReset(view.container, "/reset second command", 2);
       expect(first[2]).toBe("reset-1");
       expect(second[2]).toBe("reset-2");
@@ -1338,7 +1338,7 @@ describe("ChatView abort handling", () => {
       first[3]("Text from the old reset.");
       first[6].onDeviceApprovalRequest(request("stale", "key:reset-1"), oldAnswer);
       subscription.onDeviceApprovalRequest?.(request("second", "key:reset-2", "device_bash", { command: "echo second" }));
-      await waitFor(() => expect(queryAllByRole(view.container, "button", { name: "Approve" })).toHaveLength(1));
+      await waitFor(() => expect(queryAllByRole(view.container, "button", { name: "Allow" })).toHaveLength(1));
       expect(queryByText(view.container, "ls -la")).toBeNull();
       expect(view.container.textContent).not.toContain("Text from the old reset.");
       expect(queryByText(view.container, "echo second")).not.toBeNull();
@@ -1353,7 +1353,7 @@ describe("ChatView abort handling", () => {
       const view = await renderRemote();
       const sent = await sendReset(view.container, "/reset first command");
       sent[6].onDeviceApprovalRequest(request("reset", "key:fresh-key"), () => true);
-      await waitFor(() => expect(queryByRole(view.container, "button", { name: "Approve" })).not.toBeNull());
+      await waitFor(() => expect(queryByRole(view.container, "button", { name: "Allow" })).not.toBeNull());
       routeState.session = "another-history";
       setRouteVersion(value => value + 1);
       await waitFor(() => expect(subscribeToSessionMock.mock.calls.at(-1)?.[3]).toBe("another-history"));
@@ -1361,12 +1361,12 @@ describe("ChatView abort handling", () => {
       sent[6].onSessionReset("stale-reset-event");
       subscription.onDeviceApprovalRequest?.(request("stale", "key:fresh-key"));
       subscription.onDeviceApprovalRequest?.(request("history", "session:another-history", "device_bash", { command: "echo history" }));
-      await waitFor(() => expect(queryAllByRole(view.container, "button", { name: "Approve" })).toHaveLength(1));
+      await waitFor(() => expect(queryAllByRole(view.container, "button", { name: "Allow" })).toHaveLength(1));
       expect(queryByText(view.container, "ls -la")).toBeNull();
       expect(view.container.textContent).not.toContain("Text from the old reset.");
       expect(queryByText(view.container, "echo history")).not.toBeNull();
       expect(routeState.session).toBe("another-history");
-      queryByRole(view.container, "button", { name: "Approve" })!.click();
+      queryByRole(view.container, "button", { name: "Allow" })!.click();
       expect(send).toHaveBeenCalledWith({ type: "device_approval_answer", approvalId: "history", approve: true });
       view.dispose();
     });
@@ -1377,8 +1377,20 @@ describe("ChatView abort handling", () => {
       await tick();
       expect(queryByText(container, "ls -la")).toBeNull();
       subscription.onDeviceApprovalRequest?.(request("a2", "key:main"));
-      await waitFor(() => expect(queryByText(container, "A remote agent wants to run a command on this device")).not.toBeNull());
-      expect(queryByText(container, "ls -la")).not.toBeNull();
+      await waitFor(() => expect(queryByRole(container, "group", { name: "Pom (remote) wants to run a command on this Mac" })).not.toBeNull());
+      const card = getByRole(container, "group", { name: "Pom (remote) wants to run a command on this Mac" });
+      expect(queryByText(card, "ls -la")).not.toBeNull();
+      expect(card.textContent).toContain("in /Users/demo/platform");
+      dispose();
+    });
+
+    it("opens Device access from an approval card", async () => {
+      const { container, dispose } = await renderRemote();
+      subscription.onDeviceApprovalRequest?.(request("a1", "key:main"));
+      await waitFor(() => expect(queryByRole(container, "button", { name: "Allow" })).not.toBeNull());
+      expect(queryByRole(container, "group", { name: "Device access" })).toBeNull();
+      getByRole(container, "button", { name: "Change access" }).click();
+      await waitFor(() => expect(queryByRole(container, "group", { name: "Device access" })).not.toBeNull());
       dispose();
     });
 
@@ -1423,17 +1435,28 @@ describe("ChatView abort handling", () => {
       subscription.onConnected?.();
       expect(queryByText(container, "pwd")).toBeNull();
       subscription.onDeviceApprovalRequest?.(approval);
-      getByRole(container, "button", { name: "Approve" }).click();
+      getByRole(container, "button", { name: "Allow" }).click();
       expect(send).toHaveBeenCalledWith({ type: "device_approval_answer", approvalId: "main-approval", approve: true });
     });
 
     it("shows the path and the content of a file write as text", async () => {
       const { container, dispose } = await renderRemote();
       subscription.onDeviceApprovalRequest?.(request("a1", "key:main", "device_write", { path: "/tmp/a.txt", content: "<img src=x onerror=alert(1)>" }));
-      await waitFor(() => expect(queryByText(container, "A remote agent wants to write a file on this device")).not.toBeNull());
+      await waitFor(() => expect(queryByText(container, "Pom (remote) wants to write a file on this Mac")).not.toBeNull());
       expect(queryByText(container, "/tmp/a.txt")).not.toBeNull();
       expect(queryByText(container, "<img src=x onerror=alert(1)>")).not.toBeNull();
-      expect(queryByRole(getByRole(container, "region", { name: "A remote agent wants to write a file on this device" }), "img")).toBeNull();
+      expect(queryByRole(getByRole(container, "group", { name: "Pom (remote) wants to write a file on this Mac" }), "img")).toBeNull();
+      dispose();
+    });
+
+    it("shows the escaped path and no working folder for a read approval", async () => {
+      const { container, dispose } = await renderRemote();
+      subscription.onDeviceApprovalRequest?.(request("a1", "key:main", "device_read", { path: "/tmp/\u202Eread.txt" }));
+      const title = "Pom (remote) wants to read a file on this Mac";
+      await waitFor(() => expect(queryByRole(container, "group", { name: title })).not.toBeNull());
+      const card = getByRole(container, "group", { name: title });
+      expect(queryByText(card, "/tmp/\\u202Eread.txt")).not.toBeNull();
+      expect(card.textContent).not.toContain("/Users/demo/platform");
       dispose();
     });
 
@@ -1442,21 +1465,21 @@ describe("ChatView abort handling", () => {
         setDetailLevel(mode === "full" ? "full" : "simple");
         const { container, dispose } = await renderRemote();
         subscription.onDeviceApprovalRequest?.(request("a1", "key:main"));
-        await waitFor(() => expect(queryByRole(container, "button", { name: "Approve" })).not.toBeNull());
+        await waitFor(() => expect(queryByRole(container, "button", { name: "Allow" })).not.toBeNull());
         dispose();
       }
     });
 
-    it("sends Approve and Refuse on the subscription socket and disables the buttons", async () => {
+    it("sends Allow and Refuse on the subscription socket and disables the buttons", async () => {
       const { container, dispose } = await renderRemote();
       subscription.onDeviceApprovalRequest?.(request("a1", "key:main"));
       subscription.onDeviceApprovalRequest?.(request("a2", "key:main", "device_read", { path: "/tmp/b" }));
-      await waitFor(() => expect(queryAllByRole(container, "button", { name: "Approve" })).toHaveLength(2));
-      queryAllByRole(container, "button", { name: "Approve" })[0].click();
+      await waitFor(() => expect(queryAllByRole(container, "button", { name: "Allow" })).toHaveLength(2));
+      queryAllByRole(container, "button", { name: "Allow" })[0].click();
       queryAllByRole(container, "button", { name: "Refuse" })[1].click();
       expect(send).toHaveBeenNthCalledWith(1, { type: "device_approval_answer", approvalId: "a1", approve: true });
       expect(send).toHaveBeenNthCalledWith(2, { type: "device_approval_answer", approvalId: "a2", approve: false });
-      await waitFor(() => expect((queryAllByRole(container, "button", { name: "Approve" })[0] as HTMLButtonElement).disabled).toBe(true));
+      await waitFor(() => expect((queryAllByRole(container, "button", { name: "Allow" })[0] as HTMLButtonElement).disabled).toBe(true));
       dispose();
     });
 
@@ -1488,12 +1511,12 @@ describe("ChatView abort handling", () => {
       it("shows the card of the first message after New chat and answers on the socket of the message", async () => {
         const { container, dispose, callbacks, messageSocketSend } = await sendFirstMessageOfNewChat();
         callbacks().onDeviceApprovalRequest?.(request("a1", "key:fresh-key"), messageSocketSend);
-        await waitFor(() => expect(queryByRole(container, "button", { name: "Approve" })).not.toBeNull());
+        await waitFor(() => expect(queryByRole(container, "button", { name: "Allow" })).not.toBeNull());
         expect(queryByText(container, "ls -la")).not.toBeNull();
-        queryByRole(container, "button", { name: "Approve" })!.click();
+        queryByRole(container, "button", { name: "Allow" })!.click();
         expect(messageSocketSend).toHaveBeenCalledWith("a1", true);
         expect(send).not.toHaveBeenCalled();
-        await waitFor(() => expect((queryByRole(container, "button", { name: "Approve" }) as HTMLButtonElement).disabled).toBe(true));
+        await waitFor(() => expect((queryByRole(container, "button", { name: "Allow" }) as HTMLButtonElement).disabled).toBe(true));
         dispose();
       });
 
@@ -1501,8 +1524,8 @@ describe("ChatView abort handling", () => {
         const { container, dispose, callbacks, messageSocketSend } = await sendFirstMessageOfNewChat();
         callbacks().onDeviceApprovalRequest?.(request("a1", "key:fresh-key"), messageSocketSend);
         callbacks().onDeviceApprovalClosed?.();
-        await waitFor(() => expect(queryByRole(container, "button", { name: "Approve" })).not.toBeNull());
-        queryByRole(container, "button", { name: "Approve" })!.click();
+        await waitFor(() => expect(queryByRole(container, "button", { name: "Allow" })).not.toBeNull());
+        queryByRole(container, "button", { name: "Allow" })!.click();
         expect(messageSocketSend).not.toHaveBeenCalled();
         expect(send).toHaveBeenCalledWith({ type: "device_approval_answer", approvalId: "a1", approve: true });
         dispose();
@@ -1514,8 +1537,8 @@ describe("ChatView abort handling", () => {
         queryByTitle(container, "New chat")!.click();
         await tick();
         subscription.onDeviceApprovalRequest?.(request("a1", "key:fresh-key"));
-        await waitFor(() => expect(queryByRole(container, "button", { name: "Approve" })).not.toBeNull());
-        queryByRole(container, "button", { name: "Approve" })!.click();
+        await waitFor(() => expect(queryByRole(container, "button", { name: "Allow" })).not.toBeNull());
+        queryByRole(container, "button", { name: "Allow" })!.click();
         expect(messageSocketSend).not.toHaveBeenCalled();
         expect(send).toHaveBeenCalledWith({ type: "device_approval_answer", approvalId: "a1", approve: true });
         dispose();
@@ -1531,7 +1554,7 @@ describe("ChatView abort handling", () => {
         const { container, dispose, callbacks, messageSocketSend } = await sendFirstMessageOfNewChat();
         callbacks().onDeviceApprovalRequest?.(request("a1", "key:main"), messageSocketSend);
         await tick();
-        expect(queryByRole(container, "button", { name: "Approve" })).toBeNull();
+        expect(queryByRole(container, "button", { name: "Allow" })).toBeNull();
         dispose();
       });
 
@@ -1539,22 +1562,29 @@ describe("ChatView abort handling", () => {
         const { container, dispose, callbacks, messageSocketSend } = await sendFirstMessageOfNewChat();
         callbacks().onDeviceApprovalRequest?.(request("a1", "key:fresh-key"), messageSocketSend);
         subscription.onDeviceApprovalRequest?.(request("a1", "key:fresh-key"));
-        await waitFor(() => expect(queryAllByRole(container, "button", { name: "Approve" })).toHaveLength(1));
+        await waitFor(() => expect(queryAllByRole(container, "button", { name: "Allow" })).toHaveLength(1));
         dispose();
       });
     });
 
-    it("removes the card on a resolved message and shows a line for a timeout", async () => {
+    it("shows one waiting status until all approval cards resolve, including a timeout", async () => {
       const { container, dispose } = await renderRemote();
       subscription.onDeviceApprovalRequest?.(request("a1", "key:main"));
       subscription.onDeviceApprovalRequest?.(request("a2", "key:main"));
-      await waitFor(() => expect(queryAllByRole(container, "button", { name: "Approve" })).toHaveLength(2));
+      await waitFor(() => expect(queryAllByRole(container, "button", { name: "Allow" })).toHaveLength(2));
+      const waiting = () => queryAllByRole(container, "status").filter((status) => status.textContent === "Waiting for your OK…");
+      expect(waiting()).toHaveLength(1);
       subscription.onDeviceApprovalResolved?.({ type: "device_approval_resolved", approvalId: "a1", agentId: "pom@ams", chat: "key:main", outcome: "approved" });
-      await waitFor(() => expect(queryAllByRole(container, "button", { name: "Approve" })).toHaveLength(1));
+      await waitFor(() => expect(queryAllByRole(container, "button", { name: "Allow" })).toHaveLength(1));
+      const remaining = getByRole(container, "button", { name: "Allow" }) as HTMLButtonElement;
+      remaining.click();
+      await waitFor(() => expect((getByRole(container, "button", { name: "Allow" }) as HTMLButtonElement).disabled).toBe(true));
+      expect(waiting()).toHaveLength(1);
       expect(queryByText(container, "A device call got no answer in time.")).toBeNull();
       subscription.onDeviceApprovalResolved?.({ type: "device_approval_resolved", approvalId: "a2", agentId: "pom@ams", chat: "key:main", outcome: "timeout" });
       await waitFor(() => expect(queryByText(container, "A device call got no answer in time.")).not.toBeNull());
-      expect(queryAllByRole(container, "button", { name: "Approve" })).toHaveLength(0);
+      expect(queryAllByRole(container, "button", { name: "Allow" })).toHaveLength(0);
+      expect(waiting()).toHaveLength(0);
       dispose();
     });
 
@@ -1565,13 +1595,14 @@ describe("ChatView abort handling", () => {
       dispose();
     });
 
-    it("shows each hidden character of the command and of the agent name as an escape", async () => {
+    it("shows each hidden character of the command, working folder and agent name as an escape", async () => {
       const { container, dispose } = await renderRemote("Pom\u202E(remote)");
-      subscription.onDeviceApprovalRequest?.(request("a1", "key:main", "device_bash", { command: "echo ok\u202Eevil\u200B\u0007\rend" }));
+      subscription.onDeviceApprovalRequest?.(request("a1", "key:main", "device_bash", { command: "echo ok\u202Eevil\u200B\u0007\rend" }, "call-1", "/Users/demo/\u200B\\platform"));
       await waitFor(() => expect(queryByText(container, "echo ok\\u202Eevil\\u200B\\u0007\\u000Dend")).not.toBeNull());
-      expect(queryByText(container, "Pom\\u202E(remote)")).not.toBeNull();
-      expect(queryByRole(container, "region", { name: "A remote agent wants to run a command on this device" })!.textContent).not.toMatch(/[\u202E\u200B\r]/);
-      expect(queryByRole(container, "region", { name: "A remote agent wants to run a command on this device" })!.textContent?.includes(String.fromCharCode(7))).toBe(false);
+      const card = getByRole(container, "group", { name: "Pom\\u202E(remote) wants to run a command on this Mac" });
+      expect(queryByText(card, "/Users/demo/\\u200B\\\\platform")).not.toBeNull();
+      expect(card.textContent).not.toMatch(/[\u202E\u200B\r]/);
+      expect(card.textContent?.includes(String.fromCharCode(7))).toBe(false);
       dispose();
     });
 
@@ -1601,7 +1632,7 @@ describe("ChatView abort handling", () => {
       expect(queryByText(container, "This text is long. Scroll the box to read all of it before you approve.")).toBeNull();
       expect(queryByText(container, "This card does not show all of the text. The call uses the full text.")).toBeNull();
       subscription.onDeviceApprovalRequest?.(request("a2", "key:main", "device_edit", { path: "/tmp/b", edits: [{ oldText: "foo", newText: "bar… (cut)" }] }));
-      await waitFor(() => expect(queryByText(container, "A remote agent wants to edit a file on this device")).not.toBeNull());
+      await waitFor(() => expect(queryByText(container, "Pom (remote) wants to edit a file on this Mac")).not.toBeNull());
       expect(container.textContent).toContain('"oldText": "foo"');
       expect(container.textContent).toContain('"newText": "bar… (cut)"');
       expect(queryByText(container, "This card does not show all of the text. The call uses the full text.")).not.toBeNull();
@@ -1612,14 +1643,14 @@ describe("ChatView abort handling", () => {
       const { container, dispose } = await renderRemote();
       subscription.onDeviceApprovalRequest?.(request("a1", "key:main"));
       subscription.onDeviceApprovalRequest?.(request("a2", "key:main", "device_read", { path: "/tmp/b" }));
-      await waitFor(() => expect(queryAllByRole(container, "button", { name: "Approve" })).toHaveLength(2));
+      await waitFor(() => expect(queryAllByRole(container, "button", { name: "Allow" })).toHaveLength(2));
       subscription.onDisconnected?.();
       await waitFor(() => expect(queryAllByText(container, "The connection is lost. You cannot answer until it returns.")).toHaveLength(2));
-      for (const button of queryAllByRole(container, "button", { name: "Approve" })) expect((button as HTMLButtonElement).disabled).toBe(true);
+      for (const button of queryAllByRole(container, "button", { name: "Allow" })) expect((button as HTMLButtonElement).disabled).toBe(true);
       subscription.onConnected?.();
       subscription.onDeviceApprovalRequest?.(request("a1", "key:main"));
-      await waitFor(() => expect(queryAllByRole(container, "button", { name: "Approve" })).toHaveLength(1));
-      expect((queryByRole(container, "button", { name: "Approve" }) as HTMLButtonElement).disabled).toBe(false);
+      await waitFor(() => expect(queryAllByRole(container, "button", { name: "Allow" })).toHaveLength(1));
+      expect((queryByRole(container, "button", { name: "Allow" }) as HTMLButtonElement).disabled).toBe(false);
       expect(queryByText(container, "The connection is lost. You cannot answer until it returns.")).toBeNull();
       dispose();
     });
