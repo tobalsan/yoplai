@@ -217,7 +217,7 @@ export function RoomComposer(props: {
       <ComposerSurface files={attachments}
         attachDisabled={sending()} onAttach={() => fileInput.click()}
         tools={<Show when={props.showMentionButton && props.agents.length > 0}>
-          <Button variant="ghost" class="pill-btn" aria-label="Mention an agent" disabled={sending()} onClick={openMentionPicker}>
+          <Button variant="ghost" classList={{ "pill-btn": true }} aria-label="Mention an agent" disabled={sending()} onClick={openMentionPicker}>
             <Icon name="at-sign" aria-hidden="true" />
           </Button>
         </Show>}
