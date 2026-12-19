@@ -128,7 +128,7 @@ it.each([
   const history = createMemoryHistory();
   history.set({ value: `/chat/sage?run=job%3Anightly%3A1${runSession}` });
   const calls: string[] = [];
-  vi.spyOn(window, "matchMedia").mockReturnValue({ matches: false } as MediaQueryList);
+  vi.spyOn(window, "matchMedia").mockImplementation(() => Object.assign(new EventTarget(), { matches: false }) as MediaQueryList);
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const path = String(input);
     if (init?.method === "PUT" && path.endsWith("/me/agent-read")) { calls.push(String(init.body)); return Response.json({}); }

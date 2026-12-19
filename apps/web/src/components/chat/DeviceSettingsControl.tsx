@@ -1,4 +1,5 @@
-import { createEffect, createResource, createSignal, on, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createResource, createSignal, on, onCleanup, onMount, Show, type Accessor } from "solid-js";
+import { Tooltip } from "../ui/Tooltip";
 import {
   fetchDeviceLinks,
   fetchDeviceSettings,
@@ -24,6 +25,7 @@ export function DeviceSettingsControl(props: {
   chat: string;
   refreshKey: number;
   openRequest?: number;
+  visible?: Accessor<boolean>;
 }) {
   const [open, setOpen] = createSignal(false);
   const [settings, setSettings] = createSignal<DeviceSettings>();
@@ -92,6 +94,9 @@ export function DeviceSettingsControl(props: {
     )
   );
   createEffect(on(() => props.refreshKey, read, { defer: true }));
+  createEffect(() => {
+    if (props.visible?.() === false) setOpen(false);
+  });
 
   onMount(() => {
     const onVisible = () => {
@@ -156,7 +161,7 @@ export function DeviceSettingsControl(props: {
   };
   createEffect(on(() => props.openRequest, () => {
     openPanel();
-    // The compact toolbar reveals the trigger in response to the same request.
+    // On a phone, More opens in response to the same request.
     queueMicrotask(() => { if (open()) trigger?.focus(); });
   }, { defer: true }));
 
@@ -167,17 +172,18 @@ export function DeviceSettingsControl(props: {
 
   return (
     <div class="device-control" ref={root}>
-      <button
-        type="button"
-        ref={trigger}
-        class="device-control-button"
-        classList={{ warning: settings()?.mode === "full" && !offline() }}
-        aria-expanded={open()}
-        title="Device access of this chat"
-        onClick={toggle}
-      >
-        {label()}
-      </button>
+      <Tooltip label="Device access of this chat" disabled={() => open() || props.visible?.() === false}>
+        <button
+          type="button"
+          ref={trigger}
+          class="device-control-button"
+          classList={{ warning: settings()?.mode === "full" && !offline() }}
+          aria-expanded={open()}
+          onClick={toggle}
+        >
+          {label()}
+        </button>
+      </Tooltip>
       <Show when={open()}>
         <div role="group" aria-label="Device access" class="device-panel">
           <strong>Device access</strong>

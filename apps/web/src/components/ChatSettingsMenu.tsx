@@ -1,6 +1,7 @@
+import { Tooltip } from "./ui/Tooltip";
 import { Icon } from "./ui/Icon";
 import { A, useLocation } from "@solidjs/router";
-import { Show, createEffect, createResource, createSignal, onCleanup } from "solid-js";
+import { Show, createEffect, createResource, createSignal, on, onCleanup, type Accessor, type JSX } from "solid-js";
 import { Portal } from "solid-js/web";
 import { fetchMainAgentOptions, fetchMainAgentPreference } from "../api/main-agent";
 import { chatShare } from "../api/chat-shares";
@@ -15,6 +16,12 @@ export function ChatSettingsMenu(props: {
   settingsAgentId?: string | null;
   sessionId?: string | null;
   projectId?: string;
+  projectName?: string;
+  onNewChat?: () => void;
+  phoneTools?: (close: () => void) => JSX.Element;
+  phoneDevice?: (open: Accessor<boolean>) => JSX.Element;
+  deviceOpenRequest?: number;
+  triggerRef?: (element: HTMLButtonElement) => void;
   beforePick?: (proceed: () => void) => void;
   onPick: (agentId: string) => void;
 }) {
@@ -63,6 +70,12 @@ export function ChatSettingsMenu(props: {
     }
   };
   const close = () => { setOpen(false); button?.focus(); };
+  const enabledItems = () => [...(menu?.querySelectorAll<HTMLElement>(
+    '[role^="menuitem"]:not(:disabled), .device-control-button:not(:disabled)'
+  ) ?? [])];
+  createEffect(on(() => props.deviceOpenRequest, () => {
+    if (props.phoneTools) setOpen(true);
+  }, { defer: true }));
   const openPicker = async () => {
     if (loading()) return;
     setLoading(true);
@@ -81,17 +94,21 @@ export function ChatSettingsMenu(props: {
     const outside = (event: MouseEvent) => { if (!root?.contains(event.target as Node)) setOpen(false); };
     const keydown = (event: KeyboardEvent) => {
       if (event.key === "Escape") { event.preventDefault(); event.stopImmediatePropagation(); close(); }
-      if (event.key === "Tab") setOpen(false);
+      if (event.key === "Tab" && !menu?.querySelector(".device-control")) setOpen(false);
     };
+    const focusOutside = (event: FocusEvent) => { if (!root?.contains(event.target as Node)) setOpen(false); };
+    document.addEventListener("focusin", focusOutside);
     document.addEventListener("mousedown", outside);
     document.addEventListener("keydown", keydown, true);
     onCleanup(() => {
+      document.removeEventListener("focusin", focusOutside);
       document.removeEventListener("mousedown", outside);
       document.removeEventListener("keydown", keydown, true);
     });
   });
   const menuKeydown = (event: KeyboardEvent) => {
-    const items = [...(menu?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not(:disabled)') ?? [])];
+    if (event.target instanceof Element && event.target.closest(".device-panel")) return;
+    const items = enabledItems();
     const index = items.indexOf(document.activeElement as HTMLElement);
     if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
       event.preventDefault();
@@ -99,26 +116,56 @@ export function ChatSettingsMenu(props: {
     }
   };
   return <>
-    <Show when={!props.projectId || props.settingsAgentId || canShare()}>
-      <div ref={root} class="chat-settings">
-        <button ref={button} type="button" class="agent-settings-btn" aria-label="Chat settings" title="Chat settings" aria-haspopup="menu" aria-expanded={open()} onClick={() => setOpen(!open())} onKeyDown={(event) => {
-          if (event.key === "ArrowDown") { event.preventDefault(); setOpen(true); menu?.querySelector<HTMLElement>('[role^="menuitem"]')?.focus(); }
-        }}><Icon name="settings" aria-hidden="true" /></button>
-        <Show when={open()}>
-          <div ref={menu} class="chat-settings-menu" role="menu" onKeyDown={menuKeydown}>
-            <Show when={props.settingsAgentId}>{(id) => <A role="menuitem" href={`/agents/${encodeURIComponent(id())}/edit`} state={{ backTo: `${location.pathname}${location.search}` }} onClick={() => setOpen(false)}><Icon name="settings" aria-hidden="true" />Extensions and schedules</A>}</Show>
-            <Show when={!props.projectId && !isMain()}>
-              <button type="button" role="menuitem" disabled={loading()} onClick={() => void openPicker()}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z" /></svg>Set as default agent</button>
-            </Show>
-            <Show when={canShare()}>
-              <button type="button" role="menuitem" disabled={sharing() || share.loading || !currentShare()} onClick={() => void shareAction(false)}><Icon name="link" aria-hidden="true" />{currentShare()?.shared ? "Copy link" : "Share link"}</button>
-              <Show when={currentShare()?.shared}><button type="button" role="menuitem" disabled={sharing() || share.loading} onClick={() => void shareAction(true)}><Icon name="link-broken" aria-hidden="true" />Revoke link</button></Show>
-            </Show>
-            <button type="button" role="menuitemcheckbox" aria-checked={notificationSoundEnabled()} title="A sound plays when an agent finishes a reply." onClick={toggleNotificationSound}><Icon name={notificationSoundEnabled() ? "bell" : "bell-off"} aria-hidden="true" />Reply sound<Show when={notificationSoundEnabled()}><Icon name="check" class="chat-settings-check" aria-hidden="true" /></Show></button>
-          </div>
+    <div ref={root} class="chat-settings">
+      <Tooltip label="More" disabled={open}>
+        <button ref={(element) => { button = element; props.triggerRef?.(element); }} type="button" class="chat-toolbar-button" aria-label="More" aria-haspopup="menu" aria-expanded={open()} onClick={() => setOpen(!open())} onKeyDown={(event) => {
+          if (event.key === "ArrowDown" || (!open() && (event.key === "Enter" || event.key === " "))) {
+            event.preventDefault();
+            setOpen(true);
+            enabledItems()[0]?.focus();
+          }
+        }}><Icon name="ellipsis" /></button>
+      </Tooltip>
+      <div ref={menu} class="chat-settings-menu" role="menu" hidden={!open()} onKeyDown={menuKeydown}>
+        <Show when={props.phoneTools}>
+          {(tools) => <>
+            {tools()(close)}
+            <hr role="separator" />
+            {props.phoneDevice?.(open)}
+          </>}
         </Show>
+        <Show when={props.onNewChat}>
+          {(start) => <>
+            <button type="button" role="menuitem" onClick={() => { close(); start()(); }}>
+              <Icon name="plus" />New chat
+            </button>
+            <hr role="separator" />
+          </>}
+        </Show>
+        <Show when={!props.projectId && !isMain()}>
+          <button type="button" role="menuitem" disabled={loading()} onClick={() => void openPicker()}><Icon name="star" />Set as default agent</button>
+        </Show>
+        <Show when={canShare()}>
+          <button type="button" role="menuitem" disabled={sharing() || share.loading || !currentShare()} onClick={() => void shareAction(false)}><Icon name="link" aria-hidden="true" />{currentShare()?.shared ? "Copy link" : "Share link"}</button>
+          <Show when={currentShare()?.shared}><button type="button" role="menuitem" disabled={sharing() || share.loading} onClick={() => void shareAction(true)}><Icon name="link-broken" aria-hidden="true" />Revoke link</button></Show>
+        </Show>
+        <Tooltip label="Reply sound" detail="A sound plays when an agent finishes a reply." disabled={() => !open()}>
+          <button type="button" role="menuitemcheckbox" aria-checked={notificationSoundEnabled()} onClick={toggleNotificationSound}>
+            <Icon name={notificationSoundEnabled() ? "bell" : "bell-off"} />Reply sound
+            <Show when={notificationSoundEnabled()}><Icon name="check" class="chat-settings-check" /></Show>
+          </button>
+        </Tooltip>
+        <Show when={props.projectName || props.settingsAgentId}>
+          <hr role="separator" />
+        </Show>
+        <Show when={props.projectId && props.projectName}>{(name) =>
+          <A role="menuitem" href={`/p/${props.projectId}`} onClick={() => setOpen(false)}>
+            <Icon name="folder" /><span class="chat-settings-project">{name()}</span>
+          </A>
+        }</Show>
+        <Show when={props.settingsAgentId}>{(id) => <A role="menuitem" href={`/agents/${encodeURIComponent(id())}/edit`} state={{ backTo: `${location.pathname}${location.search}` }} onClick={() => setOpen(false)}><Icon name="settings" aria-hidden="true" />Extensions and schedules</A>}</Show>
       </div>
-    </Show>
+    </div>
     <Show when={agents()}>{(choices) => <Portal>
       <MainAgentPicker beforePick={props.beforePick} agents={choices()} initialAgentId={props.agentId} recordDismissal={false} onClose={() => { setAgents(null); button?.focus(); }} onPick={(agent) => {
         setPreference({ mainAgentId: agent.id, accessible: true, pickerDismissedAt: null });
@@ -128,13 +175,54 @@ export function ChatSettingsMenu(props: {
     </Portal>}</Show>
     <style>{`
       .chat-settings { position: relative; }
-      .chat-settings-menu { position: absolute; top: calc(100% + 8px); right: 0; z-index: 30; min-width: 208px; padding: 4px; border: 1px solid var(--line-control); border-radius: 8px; background: var(--surface); box-shadow: 0 4px 12px color-mix(in srgb, var(--scrim) 50%, transparent); }
-      .chat-settings-menu > button, .chat-settings-menu > a { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; border: none; background: transparent; color: var(--ink-muted); font: inherit; font-size: 12px; text-decoration: none; text-align: left; cursor: pointer; }
-      .chat-settings-menu > :hover { background: var(--hover); color: var(--ink); }
-      .chat-settings-menu > :focus-visible { outline: 2px solid var(--ink-muted); outline-offset: -2px; }
-      .chat-settings-menu svg { flex: 0 0 16px; width: 16px; text-align: center; }
+      .chat-settings-menu {
+        position: absolute;
+        inset-inline-end: 0;
+        top: calc(100% + 5px);
+        z-index: 30;
+        min-width: 232px;
+        max-width: calc(100vw - 16px);
+        max-height: calc(100dvh - 56px);
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        padding: 5px;
+        border-radius: var(--r-lg);
+        background: var(--raised);
+        box-shadow: inset 0 0 0 1px var(--line), var(--elev-3);
+        -webkit-app-region: no-drag;
+      }
+      .chat-settings-menu > :is(button, a) {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        width: 100%;
+        height: 34px;
+        padding: 0 10px;
+        border: 0;
+        border-radius: var(--r-md);
+        background: transparent;
+        color: var(--ink);
+        font: 400 14px/20px var(--font);
+        text-decoration: none;
+        text-align: left;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+      .chat-settings-menu > :is(button, a):hover { background: var(--hover); }
+      .chat-settings-menu > :is(button, a):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+      .chat-settings-menu hr { border: 0; height: 1px; background: var(--line); margin: 5px 4px; }
+      .chat-settings-menu .device-panel {
+        position: static;
+        width: 100%;
+        margin-block: 4px;
+        box-shadow: none;
+      }
+      .chat-settings-menu > .device-control { padding-inline: 5px; }
+      .chat-settings-menu > .device-control > button { width: 100%; text-align: start; }
+      .chat-settings-menu svg { flex: 0 0 16px; width: 16px; color: var(--ink-muted); }
       .chat-settings-menu > :disabled { opacity: .5; cursor: wait; }
-      .chat-settings-menu .chat-settings-check { margin-left: auto; }
+      .chat-settings-menu .chat-settings-check { margin-inline-start: auto; }
+      .chat-settings-project { overflow: hidden; text-overflow: ellipsis; }
     `}</style>
   </>;
 }

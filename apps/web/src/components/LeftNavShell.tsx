@@ -5,6 +5,7 @@ import { PageToolbarSlot } from "./PageToolbar";
 import { Dynamic } from "solid-js/web";
 import { NavRail } from "./NavRail";
 import { Icon } from "./ui/Icon";
+import { Tooltip } from "./ui/Tooltip";
 import { sectionSidebars, type SectionSidebarProps } from "./SectionSidebars";
 import { SidebarCurrentSection } from "./SidebarLayout";
 import { sectionForPath, sectionHome, type SectionId } from "../lib/sections";
@@ -265,17 +266,18 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
     <div class="left-nav-shell">
       <header class="shell-toolbar">
         <Show when={!zenMode()}>
-          <button
-            class="sidebar-toggle"
-            type="button"
-            onClick={toggleSidebarCollapsed}
-            disabled={!sidebarToggleable()}
-            aria-label="Toggle sidebar"
-            aria-expanded={!sidebarCollapsed()}
-            title={sidebarCollapsed() ? "Expand sidebar" : "Collapse sidebar"}
-          >
-            <Icon name="panel-left" aria-hidden="true" />
-          </button>
+          <Tooltip label="Toggle sidebar" shortcut="⌘B" placement="bottom" disabled={() => !sidebarToggleable()}>
+            <button
+              class="sidebar-toggle"
+              type="button"
+              onClick={toggleSidebarCollapsed}
+              disabled={!sidebarToggleable()}
+              aria-label="Toggle sidebar"
+              aria-expanded={!sidebarCollapsed()}
+            >
+              <Icon name="panel-left" aria-hidden="true" />
+            </button>
+          </Tooltip>
         </Show>
         <div class="shell-toolbar-content">
           {/* The drawer hides the sidebar title on mobile, so a page without a toolbar names its section. */}
@@ -353,25 +355,27 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
           z-index: 45;
           display: flex;
           align-items: center;
-          gap: 8px;
-          min-height: 48px;
+          gap: 4px;
+          height: 48px;
           flex: none;
-          padding: 0 10px 0 5px;
+          padding: 0 12px 0 10px;
           background: var(--canvas);
-          box-shadow: inset 0 -1px var(--line-control);
+          box-shadow: inset 0 -1px var(--line);
+          -webkit-font-smoothing: antialiased;
         }
         .desktop-window .shell-toolbar {
           padding-inline-start: var(--desktop-buttons-width);
           -webkit-app-region: drag;
         }
         .sidebar-toggle {
-          width: 40px;
-          height: 40px;
+          width: 30px;
+          height: 30px;
+          padding: 0;
           flex: none;
           display: grid;
           place-items: center;
           border: 0;
-          border-radius: 8px;
+          border-radius: var(--r-md);
           background: transparent;
           color: var(--ink-muted);
           cursor: pointer;
@@ -382,7 +386,7 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
           color: var(--ink);
         }
         .sidebar-toggle:focus-visible {
-          outline: 2px solid var(--ink-muted);
+          outline: 2px solid var(--focus-ring);
           outline-offset: -2px;
         }
         .sidebar-toggle:disabled {
@@ -397,16 +401,16 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
         .shell-toolbar-content {
           flex: 1;
           min-width: 0;
-          container: shell-toolbar / inline-size;
         }
         .shell-dev-badge {
           flex: none;
           padding: 2px 5px;
-          border-radius: 4px;
+          border-radius: var(--r-xs);
           background: var(--warning-wash);
-          color: var(--ink);
-          font-size: 10px;
-          font-weight: 700;
+          color: var(--warning);
+          font: 700 10px/14px var(--font);
+          margin-inline-start: 8px;
+          letter-spacing: .02em;
         }
         .left-nav-content {
           --nav-rail-width: 56px;
@@ -502,7 +506,8 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
           background: var(--scrim);
         }
         @media (max-width: 768px) {
-          .shell-toolbar { gap: 4px; }
+          .shell-toolbar { padding-inline: 6px; }
+          .shell-dev-badge { display: none; }
           .left-nav-content { --agent-sidebar-width: min(280px, calc(100vw - 56px - 40px)); }
           .left-nav-drawer {
             position: absolute;

@@ -18,6 +18,7 @@ Breaking changes are marked **⚠ BREAKING**.
 ### Changed
 
 - Redesigned room messages, mentions, thread links, and empty rooms. Shared files and files produced by agents appear as cards in the feed.
+- Redesigned the agent conversation toolbar with a Memory ring and one More menu for desktop and phone.
 
 - Redesigned the Chats sidebar with an updated pinned shelf, foldable Agents section, and clearer unread and working states across desktop and phone.
 - Refreshed New room, Share and Archived rooms, including mobile dialog sheets and role menus.

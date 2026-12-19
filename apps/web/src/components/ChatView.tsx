@@ -13,7 +13,8 @@ import type { FileAttachment, McpAppViewReference, SubagentRun } from "@mage/sha
 import { decodeRouteParam } from "../lib/path";
 import { createChatSession } from "./chat/createChatSession";
 import { RemoteAgentMark } from "./RemoteAgentMark";
-import { ChatToolbarOverflow } from "./chat/ChatToolbarOverflow";
+import { useIsPhone } from "../lib/viewport";
+import { Tooltip } from "./ui/Tooltip";
 import { ContextUsageRing } from "./chat/ContextUsageRing";
 import { durableModeVersion, getDurableMode, useDurableMode } from "../api/durable-mode";
 import { saveAgentFocus } from "../api/agent-focus";
@@ -269,11 +270,14 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
   const navigate = useNavigate();
   const location = useLocation<{ mainAgentHome?: boolean; draftMessage?: string; feedSearch?: number }>();
   const modeEnabled = useDurableMode();
+  const isPhone = useIsPhone();
   const [deviceAccessRequest, setDeviceAccessRequest] = createSignal(0);
   const [settingsOpen, setSettingsOpen] = createSignal(false);
   const [settingsDirty, setSettingsDirty] = createSignal(false);
   const [settingsSaving, setSettingsSaving] = createSignal(false);
   let settingsButton: HTMLButtonElement | undefined;
+  let moreButton: HTMLButtonElement | undefined;
+  const focusSettingsTrigger = () => (isPhone() ? moreButton : settingsButton)?.focus();
   const closeSettings = () => {
     setSettingsDirty(false);
     setSettingsOpen(false);
@@ -286,7 +290,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
       action();
     });
   };
-  const requestSettingsClose = () => afterSettings(() => settingsButton?.focus());
+  const requestSettingsClose = () => afterSettings(focusSettingsTrigger);
   useBeforeLeave((event) => {
     if (!settingsOpen()) return;
     if (settingsSaving()) { event.preventDefault(); return; }
@@ -1384,18 +1388,35 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
   };
   const agentWorking = () => modeEnabled() ? !!agentActivity(params.agentId)?.running : isStreaming();
   const agentSubtitle = () => agent()?.role?.trim() || agent()?.description;
+  const toggleSettings = () => settingsOpen() ? requestSettingsClose() : setSettingsOpen(true);
+  const memoryPressed = () => memoryShown() && memoryActive();
+  const memoryUse = () => memoryFraction(memory()?.data?.gauge);
+  const toggleMemory = () => {
+    if (memoryPressed()) { setMemoryOpen(false); return; }
+    setMemoryOpen(true);
+    setMemoryActive(true);
+    void refreshMemory();
+  };
+  const memoryRing = () => <span class="memory-ring" aria-hidden="true"
+    classList={{ "memory-full": memoryUse() >= 0.7 }}
+    style={{ "--memory-fill": `${memoryUse() * 100}%` }} />;
+  const deviceControl = (visible?: () => boolean) => (
+    <Show when={agent()?.gateway}>
+      {(gateway) => <DeviceSettingsControl agentId={params.agentId} gateway={gateway()}
+        chat={session.deviceChatName()} refreshKey={session.deviceApprovals().length} openRequest={deviceAccessRequest()} visible={visible} />}
+    </Show>
+  );
+  const backLabel = () => projectId() ? "Back to project" : "Go back";
   let toolbarRef!: HTMLDivElement;
   const toolbar = () => (
-      <div class="chat-toolbar" ref={toolbarRef}>
-        <A
-          href={projectId() ? `/p/${projectId()}` : "/agents"}
-          class="back-btn"
-          aria-label={projectId() ? "Back to project" : "Go back"}
-        >
+    <div class="chat-toolbar" ref={toolbarRef}>
+      <Tooltip label={backLabel()} placement="bottom">
+        <A href={projectId() ? `/p/${projectId()}` : "/agents"} class="chat-toolbar-button" aria-label={backLabel()}>
           <Icon name="arrow-left" />
         </A>
-        <div class="agent-info">
-          <div class="agent-avatar-wrap">
+      </Tooltip>
+      <div class="agent-info">
+        <div class="agent-avatar-wrap">
           <div class="agent-avatar">
             <AgentAvatarFill avatar={agent()?.avatar} agentId={params.agentId} class="avatar-img" emojiClass="avatar-emoji"
               label={agent()?.avatar ? agent()?.name : undefined} state={agentWorking() ? "working" : "idle"} />
@@ -1405,82 +1426,64 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
               <canvas ref={(canvas) => onCleanup(registerNova(canvas, toolbarRef))} />
             </span>
           </Show>
-          <Show when={agentWorking()}>
-            <span class="agent-working-sr">{agent()?.name ?? "Agent"} is working</span>
-          </Show>
-          </div>
-          <div class="agent-info-text">
-            <div class="agent-identity" role="group"
-              aria-label={agent()?.gateway ? `${agent()?.name} @${agent()?.gateway}` : agent()?.name}>
-              <span class="agent-identity-line">
-                <span class="agent-name" title={agentSubtitle() || undefined}>{agent()?.name ?? "Loading..."}</span>
-                <RemoteAgentMark gateway={agent()?.gateway} />
-              </span>
-            </div>
-            <Show when={agentSubtitle()}>
-              {(subtitle) => <span class="agent-description-inline" title={subtitle()}>{subtitle()}</span>}
-            </Show>
-            <Show when={project()}>
-              {(proj) => (
-                <A href={`/p/${projectId()}`} class="chat-project-chip">
-                  <Icon name="folder" />
-                  <span>{proj().name}</span>
-                </A>
-              )}
-            </Show>
-          </div>
+          <span class="agent-working-sr" role="status">
+            {agentWorking() ? `${agent()?.name ?? "Agent"} is working` : ""}
+          </span>
         </div>
-        <Show when={agent()?.gateway}>
-          {(gateway) => (
-            <ChatToolbarOverflow openRequest={deviceAccessRequest()}>
-              <DeviceSettingsControl agentId={params.agentId} gateway={gateway()} chat={session.deviceChatName()} refreshKey={session.deviceApprovals().length} openRequest={deviceAccessRequest()} />
-            </ChatToolbarOverflow>
-          )}
-        </Show>
-        <Show when={shell()}>
-          <button type="button" class="new-chat-btn memory-toolbar-button" aria-label="Memory"
-            title={`What ${agent()?.name ?? "the agent"} remembers`} aria-pressed={memoryShown() && memoryActive()}
-            onClick={() => {
-              if (memoryShown() && memoryActive()) { setMemoryOpen(false); return; }
-              setMemoryOpen(true);
-              setMemoryActive(true);
-              void refreshMemory();
-            }}>
-            <span class="memory-ring" aria-hidden="true"
-              classList={{ "memory-full": memoryFraction(memory()?.data?.gauge) >= 0.7 }}
-              style={{ "--memory-fill": `${memoryFraction(memory()?.data?.gauge) * 100}%` }} />
-            <span class="memory-toolbar-label">Memory</span>
-          </button>
-        </Show>
-        <Show when={!shell()}>
-        <button
-          class="new-chat-btn"
-          aria-label="Start a new chat"
-          title="New chat"
-          onClick={() => afterSettings(() => startFreshChat(params.agentId))}
-        >
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <path d="M12 5v14M5 12h14" />
-          </svg>
-          <span class="new-chat-label">New chat</span>
-        </button>
-        </Show>
-        <button type="button" class="agent-settings-btn" classList={{ "agent-settings-active": settingsOpen() }}
-          aria-label="Agent settings" title="Agent settings" aria-expanded={settingsOpen()} ref={settingsButton}
-          onClick={() => settingsOpen() ? requestSettingsClose() : setSettingsOpen(true)}>
-          <Icon name="sliders-horizontal" aria-hidden="true" />
-        </button>
-        <ChatSettingsMenu beforePick={afterSettings} agentId={params.agentId} settingsAgentId={params.agentId} sessionId={session.appSessionId()} projectId={projectId()} onPick={startFreshChat} />
+        <div class="agent-info-text">
+          <div class="agent-identity" role="group"
+            aria-label={agent()?.gateway ? `${agent()?.name} @${agent()?.gateway}` : agent()?.name}>
+            <span class="agent-name" title={agentSubtitle() || undefined}>{agent()?.name ?? "Loading..."}</span>
+            <RemoteAgentMark gateway={agent()?.gateway} />
+          </div>
+          <Show when={!agent()?.gateway && agentSubtitle()}>
+            {(subtitle) => <span class="agent-description-inline">{subtitle()}</span>}
+          </Show>
+        </div>
       </div>
+      <Show when={!isPhone()}>
+        <div class="chat-toolbar-tools">
+          {deviceControl()}
+          <Tooltip label="Settings" placement="bottom">
+            <button type="button" class="chat-toolbar-button" aria-label="Agent settings"
+              aria-expanded={settingsOpen()} ref={settingsButton} onClick={toggleSettings}>
+              <Icon name="sliders-horizontal" />
+            </button>
+          </Tooltip>
+          <Show when={shell()}>
+            <Tooltip label="Memory" detail={memoryUse() >= 0.7 ? "Getting full" : undefined} placement="bottom">
+              <button type="button" class="chat-toolbar-button" aria-label="Memory"
+                aria-pressed={memoryPressed()} onClick={toggleMemory}>
+                {memoryRing()}
+              </button>
+            </Tooltip>
+          </Show>
+        </div>
+      </Show>
+      <ChatSettingsMenu
+        agentId={params.agentId}
+        settingsAgentId={params.agentId}
+        sessionId={session.appSessionId()}
+        projectId={projectId()}
+        projectName={project()?.name}
+        beforePick={afterSettings}
+        onPick={startFreshChat}
+        onNewChat={shell() ? undefined : () => afterSettings(() => startFreshChat(params.agentId))}
+        triggerRef={(element) => { moreButton = element; }}
+        deviceOpenRequest={deviceAccessRequest()}
+        phoneDevice={isPhone() ? deviceControl : undefined}
+        phoneTools={isPhone() ? (close) => <>
+          <Show when={shell()}>
+            <button type="button" role="menuitemcheckbox" aria-checked={memoryPressed()} onClick={() => { close(); toggleMemory(); }}>
+              {memoryRing()}Memory
+            </button>
+          </Show>
+          <button type="button" role="menuitem" onClick={() => { close(); toggleSettings(); }}>
+            <Icon name="sliders-horizontal" />Agent settings
+          </button>
+        </> : undefined}
+      />
+    </div>
   );
 
   const body = () => (
@@ -1765,7 +1768,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
         <Show when={settingsOpen() && !agent.error && agent.latest}>
           {(current) => <AgentSettingsSidebar agent={current()} onClose={requestSettingsClose} onDirty={setSettingsDirty}
             onSaving={setSettingsSaving}
-            onAgentChanged={refreshAgentSettingsIdentity} onSaved={() => { closeSettings(); settingsButton?.focus(); }} />}
+            onAgentChanged={refreshAgentSettingsIdentity} onSaved={() => { closeSettings(); focusSettingsTrigger(); }} />}
         </Show>
       </div>
       <discardSettings.Dialog />
