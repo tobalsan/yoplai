@@ -519,10 +519,11 @@ it("shows the agents' status of the visible thread in the Room panel", async () 
   });
   dispose = render(() => <App />, root);
   const page = within(root);
+  expect(await page.findByRole("heading", { name: /^Orchard\s*Crate sizes$/, level: 1 })).toBeTruthy();
   await waitFor(() => expect(watch("th_3")).toBeTruthy());
   watch("th_3")!.frame({ ...feed, type: "feed_snapshot", roomId: "orchard", threadId: "th_3", seq: 1, items: [],
     roomRuns: [{ agentId: "pilot", messageId: "t_1", runId: "run-2", startedBy: { id: "local", name: "Morgan" } }] });
-  fireEvent.click(await page.findByRole("button", { name: "Room" }));
+  fireEvent.click(await page.findByRole("button", { name: "Room: agents and files" }));
   const panel = within(await page.findByRole("complementary", { name: "Room" }));
   expect(await panel.findByText("Status in this thread.")).toBeTruthy();
   expect(panel.getByText("Working")).toBeTruthy();

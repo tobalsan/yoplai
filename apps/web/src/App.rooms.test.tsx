@@ -94,11 +94,22 @@ it("waits for the Durable preference before redirecting an opted-out deep link",
 });
 
 it("opens the empty Durable room and starts a mention from its agent chip", async () => {
-  routes();
+  routes((url) => {
+    if (url === path + "/files") return Response.json({ items: [] });
+    if (url === path + "/instructions" || url === path + "/notes") return Response.json({ text: "" });
+  });
   dispose = render(() => <App />, root);
   const page = within(root);
   await page.findByRole("heading", { name: /Orchard/, level: 1 });
   expect(page.queryByRole("button", { name: "Share" })).toBeNull();
+  const roomButton = page.getByRole("button", { name: "Room: agents and files" });
+  expect(within(roomButton).queryByText("Y")).toBeNull();
+  fireEvent.click(roomButton);
+  expect(await page.findByRole("complementary", { name: "Room" })).toBeTruthy();
+  expect(roomButton.getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(roomButton);
+  expect(page.queryByRole("complementary", { name: "Room" })).toBeNull();
+  expect(document.activeElement).toBe(roomButton);
   expect(await page.findByRole("button", { name: "Write instructions" })).toBeTruthy();
   expect(page.getByRole("button", { name: "Add files" })).toBeTruthy();
   fireEvent.click(page.getByRole("button", { name: "@Pilot" }));
@@ -106,6 +117,56 @@ it("opens the empty Durable room and starts a mention from its agent chip", asyn
   expect(composer.value).toBe("@pilot ");
   fireEvent.input(composer, { target: { value: "@" } });
   await waitFor(() => expect(page.getByRole("option", { name: /Pilot/ })).toBeTruthy());
+});
+
+it("switches from room details to instructions in read view and returns focus", async () => {
+  routes((url) => {
+    if (url === path + "/files") return Response.json({ items: [] });
+    if (url === path + "/instructions") return Response.json({ text: "Read the orchard logs." });
+    if (url === path + "/notes") return Response.json({ text: "" });
+  });
+  dispose = render(() => <App />, root);
+  const page = within(root);
+  await page.findByRole("heading", { name: /Orchard/, level: 1 });
+  const faces = page.getByRole("button", { name: "Room: agents and files" });
+  fireEvent.click(faces);
+  const panel = within(await page.findByRole("complementary", { name: "Room" }));
+  const instructions = page.getByRole("button", { name: "Instructions and notes" });
+  const section = within(panel.getByRole("region", { name: "Instructions" }));
+  const edit = await section.findByRole("button", { name: "Edit instructions" });
+  fireEvent.click(edit);
+  const draft = section.getByRole<HTMLTextAreaElement>("textbox", { name: "Instructions" });
+  fireEvent.input(draft, { target: { value: "Count the pear trees." } });
+  fireEvent.click(instructions);
+  expect(await section.findByText("Read the orchard logs.")).toBeTruthy();
+  expect(section.queryByRole("textbox", { name: "Instructions" })).toBeNull();
+  expect(instructions.getAttribute("aria-pressed")).toBe("true");
+  expect(faces.getAttribute("aria-pressed")).toBe("false");
+  fireEvent.click(section.getByRole("button", { name: "Edit instructions" }));
+  expect(section.getByRole<HTMLTextAreaElement>("textbox", { name: "Instructions" }).value).toBe("Count the pear trees.");
+  fireEvent.click(instructions);
+  expect(page.queryByRole("complementary", { name: "Room" })).toBeNull();
+  expect(document.activeElement).toBe(instructions);
+});
+
+it("keeps the room toolbar interactive while its instructions are loading", async () => {
+  const request = Promise.withResolvers<Response>();
+  routes((url) => {
+    if (url === path + "/files") return Response.json({ items: [] });
+    if (url === path + "/instructions") return request.promise;
+    if (url === path + "/notes") return Response.json({ text: "" });
+  });
+  dispose = render(() => <App />, root);
+  const page = within(root);
+  await page.findByRole("heading", { name: "Orchard", level: 1 });
+  fireEvent.click(page.getByRole("button", { name: "Instructions and notes" }));
+  const panel = within(await page.findByRole("complementary", { name: "Room" }));
+  expect(panel.getByText(/Loading instructions/)).toBeTruthy();
+  const faces = page.getByRole("button", { name: "Room: agents and files" });
+  fireEvent.click(faces);
+  expect(faces.getAttribute("aria-pressed")).toBe("true");
+  request.resolve(Response.json({ text: "Read the orchard logs." }));
+  expect(await panel.findByText("Read the orchard logs.")).toBeTruthy();
 });
 
 it.each(["owner", "read"] as const)("shows independent next steps to a room %s", async (role) => {
@@ -124,6 +185,7 @@ it.each(["owner", "read"] as const)("shows independent next steps to a room %s",
     dispose = render(() => <App />, root);
     const page = within(root);
     const empty = await page.findByRole("heading", { name: "Orchard", level: 2 });
+    const bar = within(page.getByRole("banner"));
     expect(empty).toBeTruthy();
     const roomFeed = within(page.getByLabelText("Room feed"));
     const add = roomFeed.getByRole("button", { name: "Add files", description: "Every person and agent in the room can read and change these." });
@@ -131,10 +193,15 @@ it.each(["owner", "read"] as const)("shows independent next steps to a room %s",
     expect(page.getByRole("combobox", { name: "Message" })).toBeTruthy();
     if (role === "owner") {
       expect(roomFeed.getByRole("button", { name: "Write instructions", description: "Every agent in this room follows these." })).toBeTruthy();
-      fireEvent.click(roomFeed.getByRole("button", { name: "Share", description: "Only people added by you can open this room" }));
-      const dialog = within(await within(document.body).findByRole("dialog"));
-      expect(dialog.getByText("People with access")).toBeTruthy();
-      fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+      for (const share of [
+        bar.getByRole("button", { name: "Share" }),
+        roomFeed.getByRole("button", { name: "Share", description: "Only people added by you can open this room" }),
+      ]) {
+        fireEvent.click(share);
+        const dialog = within(await within(document.body).findByRole("dialog"));
+        expect(dialog.getByText("People with access")).toBeTruthy();
+        fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+      }
     } else {
       expect(page.queryByRole("button", { name: "Write instructions" })).toBeNull();
       expect(page.queryByRole("button", { name: "Share" })).toBeNull();
@@ -450,8 +517,8 @@ it("reopens a linked room feed after a downgrade and returns to the sidebar when
   history.replaceState({}, "", "/rooms/Mac%20Studio/orchard");
   dispose = render(() => <App />, root);
   const page = within(root);
-  await page.findByRole("heading", { name: /Orchard/, level: 1 });
-  fireEvent.click(page.getByRole("button", { name: "Room" }));
+  expect(await page.findByRole("heading", { name: /^Orchard\s*@Mac Studio$/, level: 1 })).toBeTruthy();
+  fireEvent.click(page.getByRole("button", { name: "Room: people, agents and files" }));
   const panel = within(await page.findByRole("complementary", { name: "Room" }));
   expect(await panel.findByText("Can edit")).toBeTruthy();
   expect(panel.queryByRole("button", { name: "Share" })).toBeNull();
@@ -676,7 +743,7 @@ it("appends and removes the room's layout slot from the room panel menu", async 
   dispose = render(() => <App />, root);
   const page = within(root);
   await page.findByRole("heading", { name: /Orchard/, level: 1 });
-  fireEvent.click(page.getByRole("button", { name: "Room" }));
+  fireEvent.click(page.getByRole("button", { name: "Room: agents and files" }));
   const panel = within(await page.findByRole("complementary", { name: "Room" }));
   const menu = panel.getByRole("button", { name: "More room actions" });
   menu.click();
@@ -726,7 +793,7 @@ it("unpins from a direct mobile room visit using the current gateway layout", as
   try {
     await page.findByRole("heading", { name: /Mobile Research/, level: 1 });
     expect(page.queryByRole("region", { name: "Your agents" })).toBeNull();
-    fireEvent.click(page.getByRole("button", { name: "Room" }));
+    fireEvent.click(page.getByRole("button", { name: "Room: agents and files" }));
     const panel = within(await page.findByRole("complementary", { name: "Room" }));
     panel.getByRole("button", { name: "More room actions" }).click();
     (await panel.findByRole("menuitem", { name: "Unpin room" })).click();
@@ -766,7 +833,7 @@ it("announces a room pin without unlocking layout edits when the layout cannot l
   const sidebar = within(await page.findByRole("region", { name: "Your agents" }));
   await sidebar.findByText("Agent order could not be loaded.");
   await page.findByRole("heading", { name: /Garden/, level: 1 });
-  fireEvent.click(page.getByRole("button", { name: "Room" }));
+  fireEvent.click(page.getByRole("button", { name: "Room: agents and files" }));
   const panel = within(await page.findByRole("complementary", { name: "Room" }));
   panel.getByRole("button", { name: "More room actions" }).click();
   (await panel.findByRole("menuitem", { name: "Pin room" })).click();
@@ -825,7 +892,7 @@ it("offers borrowed agents in both pickers and uses the raw mention in a room", 
   expect(await page.findByRole("button", { name: "@iris, Received" })).toBeTruthy();
   expect(page.getByText("check the draft", { exact: false })).toBeTruthy();
 
-  page.getByRole("button", { name: /^Room$/ }).click();
+  page.getByRole("button", { name: "Room: agents and files" }).click();
   (await page.findByRole("button", { name: /^Add$/ })).click();
   const picker = await page.findByRole("dialog", { name: "Add an agent" });
   (await within(picker).findByRole("button", { name: /Scout.*ridge/ })).click();
@@ -926,7 +993,7 @@ it("shows attached and agent-created files as cards and opens Room files", async
   listed = [attached, first, second];
   socket()!.frame({ ...feed, type: "feed_delta", roomId: "orchard", seq: 2, upsert: [reply2] });
   const output = await page.findByRole("button", { name: "summary.md, in room files" });
-  fireEvent.click(page.getByRole("button", { name: "Room" }));
+  fireEvent.click(page.getByRole("button", { name: "Room: agents and files" }));
   const panel = within(await page.findByRole("complementary", { name: "Room" }));
   expect(await panel.findByRole("button", { name: "summary.md" })).toBeTruthy();
   const filesHeading = panel.getByRole("heading", { name: "Files" });
@@ -960,7 +1027,7 @@ it("previews a file from the room panel's Files list and returns to the panel on
   dispose = render(() => <App />, root);
   const page = within(root);
   await page.findByRole("heading", { name: /Orchard/, level: 1 });
-  fireEvent.click(page.getByRole("button", { name: "Room" }));
+  fireEvent.click(page.getByRole("button", { name: "Room: agents and files" }));
   const panel = within(await page.findByRole("complementary", { name: "Room" }));
   const screen = within(document.body);
 
