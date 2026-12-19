@@ -82,6 +82,15 @@ const mutations: Array<[string, string, unknown?]> = [
 ];
 
 describe("configuration transport", () => {
+  it("only forwards GET on the exact artifact list path", async () => {
+    const path = prefix() + "/api/artifacts";
+    expect((await app.request(path + "?limit=2&q=notes")).status).toBe(200);
+    expect(records[0]?.url.href).toBe("https://east.test/api/artifacts?limit=2&q=notes");
+    expect((await app.request(path, { method: "POST" })).status).toBe(405);
+    expect((await app.request(path + "/extra")).status).toBe(405);
+    expect(records).toHaveLength(1);
+  });
+
   it.each(mutations)("forwards %s %s without a local mutation", async (method, path, body) => {
     const response = await app.request(path, { ...json(body ?? {}), method });
     expect(response.status).toBe(200);

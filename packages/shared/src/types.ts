@@ -3505,3 +3505,19 @@ export type HeartbeatEventPayload = {
   durationMs?: number;
   reason?: string; // Why it skipped/failed
 };
+
+type ArtifactBase = { id: string; title: string; createdAt: number; gateway?: string };
+type CapturedArtifact = ArtifactBase & {
+  recordId: string;
+  agentId: string;
+  sessionId: string;
+  threadTitle?: string;
+  toolCallId: string;
+  entryId?: string;
+};
+type ArtifactFileFields = Pick<McpAppFile, "fileId" | "filename" | "mimeType" | "size">;
+
+export type ArtifactItem =
+  | (CapturedArtifact & ArtifactFileFields & { kind: "file" })
+  | (CapturedArtifact & McpAppView & { kind: "app" })
+  | (ArtifactBase & ArtifactFileFields & { kind: "room-file"; roomId: string; roomName: string });

@@ -120,6 +120,7 @@ import { ingressFence } from "../durable-mode/fence.js";
 import { logError } from "../logging.js";
 import { durableAgentEligible, durableModeEnabledFor, durableModeFor } from "../durable-mode/resolve.js";
 import { feedWindowQuery } from "./feed-query.js";
+import { createArtifactRoutes } from "../artifacts/routes.js";
 import { createRoomRoutes } from "../rooms/routes.js";
 import type { RoomStore } from "../rooms/store.js";
 import { createChatProjectRoutes } from "../chat-projects/routes.js";
@@ -717,6 +718,17 @@ api.route("/", createAgentActivityRoutes({
   getVisibleAgentIds: async (c) => (await getVisibleAgents(c)).map((agent) => agent.id),
 }));
 api.route("/", createConnectionRoutes({ canAccessAgent: callerHasAgentAccess, getUserId: getRequestUserId, isMultiUser: () => isExtensionLoaded("multiUser") }));
+api.route("/", createArtifactRoutes({
+  getUserId: getRequestUserId,
+  isMultiUser: () => isExtensionLoaded("multiUser"),
+  canAccessAgent: async (c, agentId) => !!getAgent(agentId) && await callerHasAgentAccess(c, agentId),
+  getThreadTitles: async (c, agentId, principal) => {
+    const agent = getAgent(agentId);
+    const durableWeb = (c.env as { durableWeb?: DurableWeb } | undefined)?.durableWeb;
+    const host = agent && durableWeb ? await durableWeb.existingHost(agent) : undefined;
+    return host ? host.threadTitles(principal) : new Map();
+  },
+}));
 api.route("/", createRoomRoutes({
   getUserId: getRequestUserId,
   getRooms: (c) => (c.env as { rooms: RoomStore }).rooms,

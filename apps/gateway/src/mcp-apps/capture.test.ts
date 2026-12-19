@@ -142,3 +142,38 @@ it("silently skips only the exact built-in dashboard and still warns once for ot
     expect(await capture.readMcpAppRecord({ agentId: "artist", sessionId: "drawing" }, "other")).toBeUndefined();
   } finally { warn.mockRestore(); }
 });
+
+// Pom approved the production artifact list with real captures and deletes in ALG-1059.
+it("indexes reusable file and app summaries and refreshes after capture and deletion", async () => {
+  const capture = await import("./capture.js");
+  const scope = { agentId: "artist", sessionId: "thread:drawing", ownerUserId: "alice" };
+  const ctx = { ...scope, sessionOwnerId: "alice" };
+  await capture.captureSendFile({ ...ctx, toolCallId: "file" }, {}, {
+    fileId: "asset", filename: "draft.txt", mimeType: "text/plain", size: 12, title: "First draft",
+  });
+  for (const [toolCallId, view] of [
+    ["dashboard", capture.mageDashboardView],
+    ["frame", capture.mageExtensionFrameView],
+  ] as const) {
+    await capture.captureMageView({ ...ctx, toolCallId }, view, {}, { content: [] });
+  }
+  vi.resetModules();
+  const index = await import("./capture.js");
+  const items = await index.listCapturedArtifacts("alice");
+  expect(items).toMatchObject([{
+    kind: "file", title: "First draft", sessionId: "thread:drawing", toolCallId: "file",
+    fileId: "asset", filename: "draft.txt", mimeType: "text/plain", size: 12,
+  }]);
+  const dir = path.join(home, "sessions", "users", "alice", "history", "mcp-apps");
+  await fs.chmod(dir, 0o111);
+  try {
+    expect(await index.listCapturedArtifacts("alice")).toEqual(items);
+  } finally { await fs.chmod(dir, 0o700); }
+
+  await index.captureMageView({ ...ctx, toolCallId: "app" }, {
+    server: "canvas", tool: "draw", resourceUri: "ui://canvas/view",
+  }, {}, { content: [] });
+  expect((await index.listCapturedArtifacts("alice")).map((item) => item.toolCallId).sort()).toEqual(["app", "file"]);
+  await index.deleteMcpAppRecords(scope);
+  expect(await index.listCapturedArtifacts("alice")).toEqual([]);
+});
