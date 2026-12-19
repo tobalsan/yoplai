@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { BACKGROUND_CONTEXT, withAbortSignal, type Context } from "@earendil-works/chord/context";
-import { AgentDoc, defineExtension, hook, ToolTask, type ConversationId, type HookApi, type Registry, type TaskId, type ToolNamespace } from "@earendil-works/pi-durable";
+import { AgentDoc, defineExtension, hook, NestedCallDoc, ToolTask, type ConversationId, type HookApi, type Registry, type TaskId, type ToolNamespace } from "@earendil-works/pi-durable";
 import { renderToolSignature } from "@earendil-works/pi-codemode";
 import { createToolDeferralCatalog } from "@mage/shared/tool-deferral";
 import { DURABLE_MAIN_SESSION_ID, type ExtensionAgentTool, type ExtensionAgentToolContext, type McpAppViewReference } from "@mage/shared";
@@ -311,9 +311,11 @@ export function createDurableTools(
     return Array.isArray(selected) ? selected.flatMap((name) => registered.get(name) ?? []) : [];
   }
 
-  // Durable keeps nested results out of the transcript. Hold view references
-  // for the top-level call until its result can carry them into the transcript.
-  const nestedViews = new Map<TaskId, Map<string, { id: string; name: string; view: McpAppViewReference }>>();
+  // Durable keeps nested results out of the transcript. The parent records their public trace.
+  type NestedCall = {
+    task: TaskId; id: string; name: string; startedAt?: number; endedAt: number; view?: McpAppViewReference; preview?: string;
+  };
+  const nestedCalls = new Map<TaskId, { starts: Map<string, number>; calls: Map<string, NestedCall> }>();
   const gate = defineExtension({
     name: "mage-tool-permission",
     hooks: [hook(ToolTask, {
@@ -325,9 +327,15 @@ export function createDurableTools(
         if ((call.name === "codemode" && !agent.codemode) || (call.name === "tool_search" && agent.toolDeferral?.enabled === false)) {
           return { block: "Tool is no longer available." };
         }
-        if (call.name === "codemode" && !call.parent && !nestedViews.has(api.taskId)) nestedViews.set(api.taskId, new Map());
+        if (call.parent) {
+          const starts = nestedCalls.get(call.parent.taskId)?.starts;
+          if (starts && !starts.has(call.id)) starts.set(call.id, api.now());
+        } else if (call.name === "codemode" && !nestedCalls.has(api.taskId)) {
+          nestedCalls.set(api.taskId, { starts: new Map(), calls: new Map() });
+        }
       },
       async afterTool(call, result, api, context) {
+        const endedAt = api.now();
         if (!call.parent && result.diagnostics?.some(({ code }) => code === "interrupted")) onInterrupted();
         const unloaded = result.diagnostics?.some(({ code }) => code === "tool_unavailable");
         const descriptors = await selectedDescriptors(api, context);
@@ -336,19 +344,36 @@ export function createDurableTools(
         const userId = owner === "local" ? undefined : owner;
         const view = descriptor && !result.isError && owner !== undefined && getMcpAppView({ agentId, sessionId: sessionRef(api.conversationId), userId }, call.id);
         const hidden = descriptor?.extensionId === "taskLifecycle";
-        if (call.parent && !hidden && view) {
-          nestedViews.get(call.parent.taskId)?.set(call.id, { id: call.id, name: call.name, view });
+        const parent = call.parent && nestedCalls.get(call.parent.taskId);
+        if (parent && !hidden) {
+          const startedAt = parent.starts.get(call.id);
+          const details = result.details;
+          const content = details && typeof details === "object" && "content" in details && Array.isArray(details.content)
+            ? details.content : result.output ?? [];
+          const text = content.flatMap((block) => block && typeof block === "object" && "type" in block &&
+            block.type === "text" && "text" in block && typeof block.text === "string" ? [block.text] : []).join("\n");
+          const preview = text.length > 2_000 ? text.slice(0, 2_000) + "…" : text;
+          parent.calls.set(call.id, { task: api.taskId, id: call.id, name: call.name, endedAt,
+            ...(startedAt !== undefined ? { startedAt } : {}), ...(preview ? { preview } : {}), ...(view ? { view } : {}),
+          });
         }
-        const nested = nestedViews.get(api.taskId);
-        nestedViews.delete(api.taskId);
-        let projected = !call.parent && (descriptor || nested?.size) ? {
+        const nested = nestedCalls.get(api.taskId);
+        nestedCalls.delete(api.taskId);
+        const settledNested = await Promise.all([...(nested?.calls.values() ?? [])].sort((a, b) => a.task - b.task).map(async ({ task, view, preview, ...row }) => {
+          // The nested hook runs before Durable validates structured output.
+          const key = row.id.slice(call.id.length + 1);
+          const settled = (await api.snapshot(NestedCallDoc, api.taskId, key, context))?.result;
+          const isError = settled?.taskId !== task || settled.isError;
+          return { ...row, isError, ...(!isError && view ? { view } : {}), ...(!isError && preview ? { preview } : {}) };
+        }));
+        let projected = !call.parent && (descriptor || settledNested.length) ? {
           ...result,
           // Durable stores persist these identifiers across upgrades.
           details: {
             kind: "yoplai.tool", result: result.details ?? null,
             ...(hidden ? { hidden } : {}),
             ...(view ? { view } : {}),
-            ...(nested?.size ? { nested: [...nested.values()] } : {}),
+            ...(settledNested.length ? { nested: settledNested } : {}),
           },
         } : result;
         if (!call.parent && call.name !== TURN_PLAN && sessionRef(api.conversationId) === DURABLE_MAIN_SESSION_ID) {

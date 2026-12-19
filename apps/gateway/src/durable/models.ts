@@ -32,7 +32,23 @@ async function* safeModelEvents(
   mapError: (error: AssistantMessage) => string | undefined,
   key?: string,
 ) {
+  const thoughtTimes = new Map<number, { startedAt?: number; endedAt?: number }>();
+  const stamp = (message: AssistantMessage, index: number) => {
+    const block = message.content[index];
+    const times = thoughtTimes.get(index);
+    if (block?.type === "thinking" && times) Object.assign(block, times);
+  };
   for await (const event of events) {
+    if (event.type === "thinking_start" || event.type === "thinking_end") {
+      const times = thoughtTimes.get(event.contentIndex) ?? {};
+      if (event.type === "thinking_start") times.startedAt ??= Date.now();
+      else times.endedAt ??= Date.now();
+      thoughtTimes.set(event.contentIndex, times);
+      stamp(event.partial, event.contentIndex);
+    } else if (event.type === "done" || event.type === "error") {
+      const message = event.type === "done" ? event.message : event.error;
+      for (const index of thoughtTimes.keys()) stamp(message, index);
+    }
     if (event.type !== "error") {
       yield event;
       continue;

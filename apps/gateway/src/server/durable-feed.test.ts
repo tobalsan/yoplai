@@ -1,4 +1,4 @@
-import { AssistantEntry, defineExtension, defineTool } from "@earendil-works/pi-durable";
+import { AgentDoc, AssistantEntry, defineExtension, defineTool } from "@earendil-works/pi-durable";
 import type { FeedItem } from "@mage/shared";
 import Database from "better-sqlite3";
 import { expect, it, vi } from "vitest";
@@ -130,6 +130,155 @@ it("attaches before the first send and keeps a one-item subscription equal to th
   }
 });
 
+it("keeps invalid nested structured output failed through restart without showing its output", async () => {
+  const marker = "invalid-orchard-success-priv";
+  const { promise: held, resolve: release } = latch();
+  const gateway = await startDurableTestGateway({
+    extraYaml: "codemode: true",
+    fauxLimits: { contextWindow: 128_000 },
+    fixture: { extension: defineExtension({
+      name: "orchard-schema-fixture",
+      tools: [
+        defineTool({
+          name: "validate_orchard", description: "Validate the orchard count", parameters: { type: "object" },
+          structuredOutputSchema: { type: "object", properties: { count: { type: "integer" } }, required: ["count"] },
+          async execute() {
+            return { output: [{ type: "text", text: marker }], structuredOutput: { count: "four" } };
+          },
+        }),
+        defineTool({
+          name: "hold_orchard", description: "Wait for the orchard check", parameters: { type: "object" },
+          async execute() {
+            await held;
+            return { output: [{ type: "text", text: "Wait complete." }] };
+          },
+        }),
+      ],
+    }) },
+  });
+  try {
+    const socket = await gateway.socket();
+    socket.send({ type: "subscribeFeed", agentId: "pilot" });
+    await vi.waitFor(() => expect(socket.events[0]).toMatchObject({ type: "feed_snapshot" }));
+    gateway.script({
+      tool: "codemode", id: "schema-code", args: {
+        code: "try { await tools.validate_orchard({}); } catch {} await tools.hold_orchard({});",
+      },
+    }, "The check finished.");
+    const running = gateway.send("local", "Validate the orchard", { clientSendId: "orchard-schema" });
+    const error = { name: "validate_orchard", parentToolCallId: "schema-code", status: "error", isError: true };
+    const liveCall = () => socket.events.flatMap((event) =>
+      event.type === "feed_delta" ? event.live?.toolCalls ?? [] : [],
+    ).find((call) => call.name === error.name && call.status === "error");
+    try {
+      await vi.waitFor(() => expect(liveCall()).toMatchObject(error), { timeout: 5000 });
+      expect(liveCall()).not.toHaveProperty("result");
+    } finally {
+      release();
+      expect((await running).status).toBe(202);
+    }
+
+    for (const restart of [false, true]) {
+      if (restart) await gateway.restart();
+      const tail = await (await gateway.request("local", feed + "?limit=1")).json();
+      expect(tail.items).toMatchObject([{ role: "assistant", text: "The check finished." }]);
+      const detail = await (await gateway.request("local", feed + "/messages/" + tail.items[0].id)).json();
+      const call = detail.toolCalls.find((call: { name: string }) => call.name === error.name);
+      expect(call).toMatchObject({ ...error, id: liveCall()?.id });
+      expect(call).not.toHaveProperty("result");
+      const history = await gateway.history("local", "?view=full");
+      expect(JSON.stringify([socket.events, tail, detail, history])).not.toContain(marker);
+    }
+  } finally {
+    release();
+    await gateway.close();
+  }
+}, 15000);
+
+it("keeps parallel children in creation order and omits nested error text", async () => {
+  const slow = latch();
+  const gateway = await startDurableTestGateway({
+    extraYaml: "codemode: true",
+    fauxLimits: { contextWindow: 128_000 },
+    fixture: { extension: defineExtension({
+      name: "orchard-nested-fixture",
+      tools: [
+        defineTool({
+          name: "check_pears", description: "Check pears", parameters: { type: "object" },
+          async execute() {
+            await slow.promise;
+            throw new Error("private-pear-exception");
+          },
+        }),
+        defineTool({
+          name: "check_plums", description: "Check plums", parameters: { type: "object" },
+          async execute() {
+            return { output: [{ type: "text", text: "private-plum-error" }], isError: true };
+          },
+        }),
+        defineTool({
+          name: "check_apples", description: "Check apples",
+          parameters: { type: "object", properties: { count: { type: "integer" } }, required: ["count"] },
+          async execute() { throw new Error("invalid arguments should never execute"); },
+        }),
+        defineTool({
+          name: "unload_fruit_tool", description: "Remove a fixture tool from the active agent", parameters: { type: "object" },
+          async execute(_args, api, context) {
+            await api.commit(async (tx) => {
+              const agent = await tx.doc(AgentDoc, api.conversationId);
+              agent.tools = { remove: ["check_unavailable"] };
+            }, context);
+            return { output: [{ type: "text", text: "Removed." }] };
+          },
+        }),
+        defineTool({
+          name: "check_unavailable", description: "Check an unavailable fruit", parameters: { type: "object" },
+          async execute() { throw new Error("unavailable tool should never execute"); },
+        }),
+      ],
+    }) },
+  });
+  try {
+    const socket = await gateway.socket();
+    socket.send({ type: "subscribeFeed", agentId: "pilot" });
+    await vi.waitFor(() => expect(socket.events[0]).toMatchObject({ type: "feed_snapshot" }));
+    gateway.script({
+      tool: "codemode", id: "parallel-code", args: { code:
+        "await Promise.allSettled([tools.check_pears({}), tools.check_plums({}), tools.check_apples({ count: 'not-an-integer' })]);" +
+        "await tools.unload_fruit_tool({}); try { await tools.check_unavailable({}); } catch {}",
+      },
+    }, "The inspection finished.");
+    expect((await gateway.postMessage("local", "Inspect the fruit", { clientSendId: "parallel-fruit" })).status).toBe(202);
+    await vi.waitFor(() => expect(socket.events).toContainEqual(expect.objectContaining({
+      live: expect.objectContaining({ toolCalls: expect.arrayContaining([
+        expect.objectContaining({ name: "check_pears", status: "running" }),
+        expect.objectContaining({ name: "check_plums", status: "error", isError: true }),
+      ]) }),
+    })), { timeout: 5000 });
+    slow.resolve();
+    const item = (await gateway.waitForIdle("local")).items.at(-1)!;
+    const route = feed + "/messages/" + item.id;
+    const detail = await (await gateway.request("local", route)).json();
+    expect(detail.toolCalls).toMatchObject([
+      { id: "parallel-code", status: "done" },
+      { id: "parallel-code/c1", name: "check_pears", status: "error", isError: true },
+      { id: "parallel-code/c2", name: "check_plums", status: "error", isError: true },
+      { id: "parallel-code/c3", name: "check_apples", status: "error", isError: true },
+      { id: "parallel-code/c4", name: "unload_fruit_tool", status: "done" },
+      { id: "parallel-code/c5", name: "check_unavailable", status: "error", isError: true },
+    ]);
+    for (const call of detail.toolCalls.filter(({ isError }: { isError: boolean }) => isError)) expect(call).not.toHaveProperty("result");
+    for (const index of [3, 5]) expect(detail.toolCalls[index]).not.toHaveProperty("startedAt");
+    await gateway.restart();
+    expect(await (await gateway.request("local", route)).json()).toEqual(detail);
+    const history = await gateway.history("local", "?view=full");
+    expect(JSON.stringify([socket.events, detail, history])).not.toMatch(/private-pear-exception|private-plum-error|invalid arguments should never execute|invalid_arguments|unavailable tool should never execute|Tool check_unavailable is not available/);
+  } finally {
+    slow.resolve();
+    await gateway.close();
+  }
+}, 15000);
+
 it("keeps an owner-scoped Code Mode file view live and after restart", async () => {
   const gateway = await startDurableTestGateway({ multiUser: true, extraYaml: "codemode: true", fauxLimits: { contextWindow: 128_000 } });
   try {
@@ -141,7 +290,7 @@ it("keeps an owner-scoped Code Mode file view live and after restart", async () 
     gateway.script({
       tool: "codemode", id: "orchard-code", args: { code:
         "await tools.send_file({ path: " + JSON.stringify(filename) + ", fixtureExtra: 'runtime-' + 'orchard-marker' });\n" +
-        "await tools.bash({ command: 'sleep 0.6' });",
+        "await tools.bash({ command: 'sleep 0.6; echo 5' });",
       },
     }, "The file is ready.");
     const running = gateway.send("alice", "Send the orchard file", { clientSendId: "orchard-file" });
@@ -152,16 +301,21 @@ it("keeps an owner-scoped Code Mode file view live and after restart", async () 
     await vi.waitFor(() => {
       expect(socket.events.some((event) => event.type === "feed_delta" &&
         event.live?.toolCalls.some((call) => call.name === "send_file" && call.view))).toBe(true);
+      expect(socket.events.some((event) => event.type === "feed_delta" &&
+        event.live?.toolCalls.some((call) => call.name === "bash"))).toBe(true);
       expect(legacy.events).toContainEqual(expect.objectContaining({
         type: "active_turn", toolCalls: expect.arrayContaining([expect.objectContaining(nested)]),
       }));
     }, { timeout: 5000 });
+    const liveIds = new Map(socket.events.flatMap((event) =>
+      event.type === "feed_delta" ? event.live?.toolCalls ?? [] : [],
+    ).map(({ name, id }) => [name, id]));
     expect((await running).status).toBe(202);
 
     for (const restart of [false, true]) {
       if (restart) await gateway.restart();
       const tail = await (await gateway.request("alice", feed + "?limit=1")).json();
-      expect(tail.items).toMatchObject([{ role: "assistant", text: "The file is ready.", toolCallCount: 2 }]);
+      expect(tail.items).toMatchObject([{ role: "assistant", text: "The file is ready.", toolCallCount: 3 }]);
       const history = await gateway.history("alice", "?view=full");
       expect(history.messages).toContainEqual(expect.objectContaining({
         role: "assistant", content: expect.arrayContaining([
@@ -174,13 +328,23 @@ it("keeps an owner-scoped Code Mode file view live and after restart", async () 
       expect(detail.parts).toMatchObject([
         { type: "tool", call: { id: "orchard-code" } },
         { type: "tool", call: { ...nested, status: "done" } },
+        { type: "tool", call: {
+          id: expect.stringMatching(/^orchard-code\/.+$/), name: "bash", parentToolCallId: "orchard-code",
+          status: "done", result: { text: "5\n" }, startedAt: expect.any(Number), endedAt: expect.any(Number),
+        } },
         { type: "text", text: "The file is ready." },
       ]);
       const nestedCall = detail.toolCalls.find((call: { name: string }) => call.name === "send_file");
       expect(nestedCall).not.toHaveProperty("arguments");
-      expect(nestedCall).not.toHaveProperty("result");
+      const bash = detail.toolCalls.find((call: { name: string }) => call.name === "bash");
+      expect(bash.id).toBe(liveIds.get("bash"));
+      expect(nestedCall.id).toBe(liveIds.get("send_file"));
+      expect(nestedCall.result.text).toEqual(expect.any(String));
+      expect(nestedCall.result).not.toHaveProperty("view");
+      expect(nestedCall.startedAt).toBeLessThanOrEqual(nestedCall.endedAt);
+      expect(bash.startedAt).toBeLessThanOrEqual(bash.endedAt);
       expect(history.messages).toContainEqual(expect.objectContaining({
-        role: "toolResult", toolCallId: nestedCall.id, parentToolCallId: "orchard-code", view: nestedCall.view, content: [],
+        role: "toolResult", toolCallId: nestedCall.id, parentToolCallId: "orchard-code", view: nestedCall.view, content: [{ type: "text", text: nestedCall.result.text }],
       }));
       const observer = await gateway.socket("alice");
       observer.send({ type: "subscribeFeed", agentId: "pilot", limit: 1 });
@@ -192,6 +356,50 @@ it("keeps an owner-scoped Code Mode file view live and after restart", async () 
         expect((await gateway.request("bob", route, { method: "POST" })).status).toBe(404);
       }
     }
+  } finally {
+    await gateway.close();
+  }
+}, 15000);
+
+it("keeps individual live thought times and discovers thought-only traces after reload", async () => {
+  const gateway = await startDurableTestGateway({ tokensPerSecond: 60, fauxTokenSize: { min: 1, max: 1 } });
+  try {
+    const socket = await gateway.socket();
+    socket.send({ type: "subscribeFeed", agentId: "pilot" });
+    await vi.waitFor(() => expect(socket.events[0]).toMatchObject({ type: "feed_snapshot" }));
+    const first = "Count the pear trees before checking the other rows.";
+    const second = "The plum row also needs its own separate count today.";
+    gateway.script([{ thinking: first }, "Checking both rows. ", { thinking: second }, "Both rows are ready."]);
+    const started = Date.now();
+    expect((await gateway.send("local", "Check both rows", { clientSendId: "timed-thoughts" })).status).toBe(202);
+    const frames = socket.events.flatMap((event) => event.type === "feed_delta" && event.live ? [event.live] : []);
+    const thoughts = frames.map(({ parts }) => parts?.filter((part) => part.type === "thinking") ?? []);
+    const open = thoughts.flat().find(({ startedAt, endedAt }) => startedAt !== undefined && endedAt === undefined);
+    expect(open?.startedAt).toBeGreaterThanOrEqual(started);
+    const liveClosed = thoughts.flat().find(({ thinking, endedAt }) => thinking === first && endedAt !== undefined);
+    expect(liveClosed?.endedAt).toBeGreaterThanOrEqual(open!.startedAt!);
+
+    const tail = await (await gateway.request("local", feed + "?limit=1")).json();
+    expect(tail.items).toMatchObject([{ role: "assistant", hasTrace: true, toolCallCount: 0 }]);
+    expect(JSON.stringify(tail)).not.toContain(first);
+    expect(JSON.stringify(tail)).not.toContain(second);
+    const detailRoute = feed + "/messages/" + tail.items[0].id;
+    const detail = await (await gateway.request("local", detailRoute)).json();
+    const [a, b] = detail.parts.filter((part: { type: string }) => part.type === "thinking");
+    expect(a).toEqual({ type: "thinking", thinking: first, startedAt: open!.startedAt, endedAt: liveClosed!.endedAt });
+    expect(b).toMatchObject({ thinking: second, startedAt: expect.any(Number), endedAt: expect.any(Number) });
+    expect(b.startedAt).toBeGreaterThan(a.endedAt);
+    expect(b.endedAt).toBeGreaterThanOrEqual(b.startedAt);
+    expect(b.endedAt).toBeLessThanOrEqual(Date.now());
+
+    await gateway.restart();
+    expect(await (await gateway.request("local", feed + "?limit=1")).json()).toEqual(tail);
+    expect(await (await gateway.request("local", detailRoute)).json()).toEqual(detail);
+    gateway.script("The greenhouse is ready.");
+    expect((await gateway.send("local", "Check the greenhouse", { clientSendId: "text-only" })).status).toBe(202);
+    const textOnly = await (await gateway.request("local", feed + "?limit=1")).json();
+    expect(textOnly.items[0]).toMatchObject({ role: "assistant", text: "The greenhouse is ready.", toolCallCount: 0 });
+    expect(textOnly.items[0]).not.toHaveProperty("hasTrace");
   } finally {
     await gateway.close();
   }

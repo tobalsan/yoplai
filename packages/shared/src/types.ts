@@ -2834,7 +2834,7 @@ export type TurnPlan = {
 
 export type FeedItem = FeedMessage & (
   | { role: "user"; sender: string; inTurn?: StoredInTurnMode; attachments?: { filename: string; mimeType: string; fileId?: string }[]; surface?: "web" | ChannelSurface | "job" | "webhook"; run?: string; senderId?: string; mentions?: RoomMention[] }
-  | { role: "assistant"; toolCallCount: number; reply?: string; stopped?: true; sender?: string; deliveries?: FeedDelivery[]; plan?: TurnPlan; replyTo?: string[] }
+  | { role: "assistant"; toolCallCount: number; hasTrace?: true; reply?: string; stopped?: true; sender?: string; deliveries?: FeedDelivery[]; plan?: TurnPlan; replyTo?: string[] }
   | { role: "failure"; kind: RunFailureKind }
   | { role: "seam"; reason: "manual" | "threshold" | "overflow"; carried: { firstKept: string; indexed: number } }
   // In Main, `text` contains only the outcome. `threadId` means the caller can reopen the thread.
@@ -2870,12 +2870,13 @@ export type FeedToolCall = {
   parentToolCallId?: string;
   status: "running" | "done" | "error";
   isError: boolean;
+  stopped?: true;
   view?: McpAppViewReference;
   result?: { text: string; diff?: string; view?: McpAppViewReference };
 };
 
 export type FeedPart =
-  | { type: "thinking"; thinking: string }
+  | { type: "thinking"; thinking: string; startedAt?: number; endedAt?: number }
   | { type: "text"; text: string; timestamp: number }
   | { type: "tool"; call: FeedToolCall };
 
