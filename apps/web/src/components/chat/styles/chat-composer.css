@@ -434,14 +434,10 @@
           }
 
           .attach-btn,
-          .send-btn,
-          .stop-btn {
+          .send-btn {
             width: 38px;
             height: 38px;
           }
-
-          .stop-btn { padding: 0; }
-          .stop-btn-label { display: none; }
         }
 
         @media (prefers-reduced-motion: reduce) {
