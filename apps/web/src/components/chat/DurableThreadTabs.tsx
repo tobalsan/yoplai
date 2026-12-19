@@ -72,7 +72,7 @@ export function createDurableThreads(
   };
   const working = (threadId?: string) => {
     if (api.workingSource === "room") {
-      return threadId !== undefined && Boolean(openTabs().find(({ id }) => id === threadId)?.working);
+      return threadId !== undefined && Boolean(items().find(({ id }) => id === threadId)?.working);
     }
     const entry = activity();
     if (threadId !== undefined) return entry?.working?.threads.includes(threadId) ?? false;
