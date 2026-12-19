@@ -190,7 +190,9 @@ if (args.includes("Check the marker.")) {
         status: "done", output: "The marker is present.", target: "main",
       }));
       const { events } = await getSubagentLogs(options, run.id, 0);
-      expect(events).toContainEqual({ type: "user", text: "Check the marker." });
+      expect(events).toContainEqual(expect.objectContaining({
+        type: "user", text: "Check the marker.", ts: expect.any(String),
+      }));
       expect(events).toContainEqual(expect.objectContaining({
         type: "tool_output", text: expect.stringContaining("sample-marker"),
         tool: expect.objectContaining({ name: tool }),
@@ -1362,6 +1364,42 @@ exec sleep 4
     const logs = await getSubagentLogs(runtimeOptions(), "run-1", 0);
 
     expect(logs.events).toEqual([]);
+  });
+
+  it("reads timestamped Pi tool calls and outputs", async () => {
+    await writeRun("run-1", [
+      JSON.stringify({
+        type: "tool_execution_start",
+        ts: "2026-12-01T20:01:04.000Z",
+        toolName: "read",
+        toolCallId: "read-1",
+        args: { path: "cron/bank-sync.log" },
+      }),
+      JSON.stringify({
+        type: "tool_execution_end",
+        toolName: "read",
+        toolCallId: "read-1",
+        isError: true,
+        result: { content: [{ type: "text", text: "File missing." }] },
+      }),
+      JSON.stringify({ type: "tool_execution_end" }),
+    ]);
+
+    const logs = await getSubagentLogs(runtimeOptions(), "run-1", 0);
+
+    expect(logs.events).toEqual([
+      {
+        type: "tool_call",
+        ts: "2026-12-01T20:01:04.000Z",
+        text: '{\n  "path": "cron/bank-sync.log"\n}',
+        tool: { name: "read", id: "read-1" },
+      },
+      {
+        type: "tool_output",
+        text: "File missing.",
+        tool: { name: "read", id: "read-1" },
+      },
+    ]);
   });
 
   it("extracts assistant text from a Pi turn_end message, excluding thinking blocks", async () => {

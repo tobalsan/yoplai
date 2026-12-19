@@ -4,9 +4,11 @@ import { fetchChatSubagents, interruptChatSubagent } from "../../api/subagents";
 
 export const subagentIsRunning = (run: SubagentRun) => run.status === "starting" || run.status === "running";
 
-export function subagentElapsed(started: number, ended: number) {
+export function subagentElapsed(started: number, ended: number, format: "duration" | "timer" = "duration") {
   const seconds = Math.max(0, Math.floor((ended - started) / 1000));
-  return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`;
+  const minutes = Math.floor(seconds / 60);
+  const remainder = String(seconds % 60).padStart(2, "0");
+  return format === "timer" ? `${minutes}:${remainder}` : `${minutes}m ${remainder}s`;
 }
 
 export function createChatSubagents(agentId: string, conversation: string, showReport: (run: SubagentRun) => void, beforeOpen?: (open: () => void) => void) {

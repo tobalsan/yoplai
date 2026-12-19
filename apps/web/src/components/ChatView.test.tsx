@@ -4599,9 +4599,13 @@ describe("ChatView abort handling", () => {
       await vi.advanceTimersByTimeAsync(5000);
       await waitFor(() => expect(queryByRole(container, "button", { name: /Subagent Survey working.*Comparing plots/ })).not.toBeNull());
       const show = getByRole(container, "button", { name: "Show" });
+      expect(getByRole(container, "button", { name: /Subagent Survey working.*0:4[2-9]$/ })).toBeTruthy();
       fireEvent.click(show);
-      expect(container.querySelector(".subagent-dispatch-flash")?.getAttribute("data-subagent-call")).toBe(run.toolCallId);
-      fireEvent.click(getByRole(container, "button", { name: /Subagent Survey working/ }));
+      const expanded = getByRole(container, "button", { name: /Subagent Survey working/, expanded: true });
+      fireEvent.click(expanded);
+      expect(queryByText(container, "Compare the seedlings.")).toBeNull();
+      fireEvent.click(show);
+      expect(getByRole(container, "button", { name: /Subagent Survey working/, expanded: true })).toBeTruthy();
       expect(getByText(container, "Researcher · Codex · fixture-model · Runs in the background, reports back here")).toBeTruthy();
       expect(getByText(container, "Compare the seedlings.")).toBeTruthy();
       expect(getByText(container, "Comparing plots…")).toBeTruthy();
@@ -4612,6 +4616,7 @@ describe("ChatView abort handling", () => {
       expect(getByRole(container, "region", { name: "Memory" })).toBeTruthy();
       fireEvent.click(getByRole(container, "button", { name: "View log" }));
       expect(queryByRole(container, "region", { name: "Memory" })).toBeNull();
+      expect(getByRole(getByRole(container, "complementary", { name: "Subagent log" }), "heading", { name: "Survey · Log" })).toBeTruthy();
       expect(memory.getAttribute("aria-pressed")).toBe("false");
       await waitFor(() => expect(queryByText(container, "Loading log…")).not.toBeNull());
       emit();
@@ -4623,6 +4628,7 @@ describe("ChatView abort handling", () => {
       expect(getByText(container, firstLog)).toBeTruthy();
       expect(requestedCursors).toEqual(["0", "15"]);
       fireEvent.click(getByRole(container, "button", { name: "Close log" }));
+      expect(queryByRole(container, "complementary", { name: "Subagent log" })).toBeNull();
       fireEvent.click(getByRole(container, "button", { name: "Stop subagent" }));
       await waitFor(() => expect(queryByRole(container, "button", { name: /Subagent Survey stopped after/ })).not.toBeNull());
       expect(queryByRole(container, "button", { name: "Show" })).toBeNull();
@@ -4636,9 +4642,10 @@ describe("ChatView abort handling", () => {
 
   it("jumps to latest when only an older subagent report is present, then flashes the matching attempt", async () => {
     fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Orchard", durable: true });
-    const attempt = "2026-12-01T10:00:00.000Z";
+    const attempt = new Date(2026, 11, 1, 20, 1).toISOString();
     const run = { id: "run-survey", label: "Survey", status: "done", mode: "async", toolCallId: "resume-survey",
-      startedAt: attempt, finishedAt: "2026-12-01T10:00:42.000Z", prompt: "Check trees." };
+      startedAt: attempt, finishedAt: new Date(2026, 11, 1, 20, 2, 12).toISOString(),
+      prompt: "Check trees.", output: "The map is ready. The notes are filed." };
     const call = { id: run.toolCallId, name: "subagent", status: "done", isError: false,
       arguments: { action: "resume", runId: run.id, prompt: "Check the trees again." } } as const;
     const answer = { id: "m_answer", role: "assistant", text: "Survey resumed.", timestamp: 2, toolCallCount: 1 } as const;
@@ -4663,6 +4670,10 @@ describe("ChatView abort handling", () => {
     await waitFor(() => expect(socket()).toBeDefined());
     socket().frame({ type: "feed_snapshot", agentId: "agent-1", seq: 1, hasBefore: false, items, live: null });
     await waitFor(() => expect(queryByRole(container, "button", { name: "See report" })).not.toBeNull());
+    const finished = getByRole(container, "button", { name: /Subagent Survey finished in 1m 12s.*The map is ready.*8:02\s*pm/i });
+    fireEvent.click(finished);
+    expect(getByRole(container, "button", { name: /Subagent Survey finished.*The map is ready/, expanded: true })).toBeTruthy();
+    expect(getByText(container, "The map is ready. The notes are filed.")).toBeTruthy();
     getByRole(container, "button", { name: "See report" }).click();
     await waitFor(() => expect(queryByText(container, "Orchard request 4")).not.toBeNull());
     expect(container.querySelector('[data-feed-message="m_older"]')?.classList.contains("feed-flash")).toBe(false);

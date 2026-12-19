@@ -3,72 +3,64 @@ import type { SubagentLogEvent } from "../api/types";
 import { renderMarkdown } from "../lib/markdown";
 import "./SubagentLogEntries.css";
 
-type MonitorHistoryItem = {
-  tone: "user" | "assistant" | "tool" | "system" | "error";
-  title?: string;
+type LogEntry = {
+  title: string;
   body: string;
-  meta?: string;
-  bodyFormat?: "markdown" | "mono";
+  error?: boolean;
+  markdown?: boolean;
 };
+
+const clock = new Intl.DateTimeFormat(undefined, {
+  hour: "numeric", minute: "2-digit", second: "2-digit",
+});
+
+function getRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
 
 function parseJsonRecord(raw: string): Record<string, unknown> | null {
   try {
-    const parsed = JSON.parse(raw) as unknown;
-    return parsed && typeof parsed === "object"
-      ? (parsed as Record<string, unknown>)
-      : null;
+    return getRecord(JSON.parse(raw));
   } catch {
     return null;
   }
 }
 
-function getRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === "object"
-    ? (value as Record<string, unknown>)
-    : null;
+function toolCallText(name: string | undefined, text: string) {
+  if (!name || name === text) return text;
+  const args = parseJsonRecord(text);
+  for (const key of ["path", "file_path", "command", "pattern", "query", "url"]) {
+    if (typeof args?.[key] === "string") return `${name} ${args[key]}`;
+  }
+  return text ? `${name}\n${text}` : name;
 }
 
 function titleFromType(type: string) {
   return type.replace(/[._-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-function toMonitorHistoryItem(
-  event: SubagentLogEvent
-): MonitorHistoryItem | null {
-  const text = (
-    event.text ??
-    event.diff?.summary ??
-    event.tool?.name ??
-    ""
-  ).trim();
+function toLogEntry(event: SubagentLogEvent): LogEntry | null {
+  const text = (event.text ?? event.diff?.summary ?? event.tool?.name ?? "").trim();
+  if (event.type === "tool_call") {
+    return { title: "Tool call", body: toolCallText(event.tool?.name, text) };
+  }
+  if (event.type === "tool_output") return { title: "Tool output", body: text };
   if (!text) return null;
-
   if (event.type === "stderr" || event.type === "error") {
-    return { tone: "error", title: "Error", body: text, bodyFormat: "mono" };
+    return { title: "Error", body: text, error: true };
   }
-
-  if (event.type === "tool_call" || event.type === "tool_output") {
-    return {
-      tone: "tool",
-      title: event.type === "tool_call" ? "Tool call" : "Tool output",
-      meta: [event.tool?.name, event.tool?.id].filter(Boolean).join(" · "),
-      body: text,
-      bodyFormat: "mono",
-    };
-  }
+  if (event.type === "user") return { title: "Task", body: text };
+  if (event.type === "assistant") return { title: "Message", body: text, markdown: true };
 
   const parsed = parseJsonRecord(text);
-  if (!parsed) {
-    return {
-      tone: event.type === "user" ? "user" : "assistant",
-      body: text,
-    };
-  }
+  if (!parsed) return { title: titleFromType(event.type), body: text };
 
   const payload = getRecord(parsed.payload);
   if (parsed.type === "event_msg" && payload?.type === "user_message") {
     const message = typeof payload.message === "string" ? payload.message : "";
-    return message ? { tone: "user", body: message } : null;
+    return message ? { title: "Task", body: message } : null;
   }
 
   const item = getRecord(parsed.item);
@@ -83,15 +75,10 @@ function toMonitorHistoryItem(
       typeof item.exit_code === "number" ? item.exit_code : undefined;
     const exitCode = exitNumber !== undefined ? `exit ${exitNumber}` : status;
     return {
-      tone:
-        status === "completed" && exitNumber !== undefined && exitNumber !== 0
-          ? "error"
-          : "tool",
+      error: status === "completed" && exitNumber !== undefined && exitNumber !== 0,
       title: status === "in_progress" ? "Running command" : "Command finished",
-      meta: [command, exitCode].filter(Boolean).join(" · "),
-      body:
-        output || command || titleFromType(String(parsed.type ?? event.type)),
-      bodyFormat: "mono",
+      body: [[command, exitCode].filter(Boolean).join(" · "), output].filter(Boolean).join("\n")
+        || titleFromType(String(parsed.type ?? event.type)),
     };
   }
 
@@ -99,7 +86,6 @@ function toMonitorHistoryItem(
     const threadId =
       typeof parsed.thread_id === "string" ? parsed.thread_id : "";
     return {
-      tone: "system",
       title: "Thread started",
       body: threadId || "Subagent session initialized.",
     };
@@ -107,7 +93,6 @@ function toMonitorHistoryItem(
 
   if (parsed.type === "turn.started") {
     return {
-      tone: "system",
       title: "Turn started",
       body: "Processing prompt.",
     };
@@ -115,7 +100,6 @@ function toMonitorHistoryItem(
 
   if (parsed.type === "turn.completed") {
     return {
-      tone: "system",
       title: "Turn completed",
       body: "Subagent turn finished.",
     };
@@ -124,36 +108,27 @@ function toMonitorHistoryItem(
   const parsedType =
     typeof parsed.type === "string" ? parsed.type : String(event.type);
   return {
-    tone: "system",
     title: titleFromType(parsedType),
     body: "Runtime event received.",
   };
 }
 
-function toMonitorHistory(events: SubagentLogEvent[]) {
-  return events
-    .map(toMonitorHistoryItem)
-    .filter((item): item is MonitorHistoryItem => item !== null);
-}
-
-function MonitorHistoryBody(props: { item: MonitorHistoryItem }) {
-  if (props.item.bodyFormat === "mono") {
-    return <pre class="canvas-monitor-history-mono">{props.item.body}</pre>;
-  }
-  return (
-    <div
-      class="canvas-monitor-history-markdown"
-      innerHTML={renderMarkdown(props.item.body, { breaks: true })}
-    />
-  );
-}
-
 export function SubagentLogEntries(props: { events: SubagentLogEvent[] }) {
-  return <For each={toMonitorHistory(props.events)}>{(item) =>
-    <div class={`canvas-monitor-history-entry ${item.tone}`}>
-      <Show when={item.title}>{(title) => <div class="canvas-monitor-history-title">{title()}</div>}</Show>
-      <Show when={item.meta}>{(meta) => <div class="canvas-monitor-history-meta">{meta()}</div>}</Show>
-      <MonitorHistoryBody item={item} />
-    </div>
-  }</For>;
+  return <For each={props.events}>{(event) => {
+    const entry = toLogEntry(event);
+    if (!entry) return null;
+    const timestamp = Date.parse(event.ts ?? "");
+    const time = Number.isFinite(timestamp)
+      ? clock.formatToParts(timestamp).filter(({ type }) => type !== "dayPeriod").map(({ value }) => value).join("").trim()
+      : "";
+    return <div class="subagent-log-entry" classList={{ "subagent-log-error": entry.error }}>
+      <Show when={time}><time datetime={event.ts}>{time}</time></Show>
+      <b class="subagent-log-kind">{entry.title}</b>
+      <Show when={entry.body}>
+        <Show when={entry.markdown} fallback={<pre class="subagent-log-content">{entry.body}</pre>}>
+          <div class="subagent-log-message" innerHTML={renderMarkdown(entry.body, { breaks: true })} />
+        </Show>
+      </Show>
+    </div>;
+  }}</For>;
 }

@@ -598,7 +598,6 @@ function shouldHideParsedLog(parsed: Record<string, unknown>): boolean {
     type === "toolcall_start" ||
     type === "toolcall_delta" ||
     type === "toolcall_end" ||
-    type === "tool_execution_start" ||
     type === "tool_execution_update"
   ) {
     return true;
@@ -693,6 +692,15 @@ function normalizeParsedLog(
 ): SubagentLogEvent | null {
   if (shouldHideParsedLog(parsed)) return null;
   const type = typeof parsed.type === "string" ? parsed.type : "message";
+  if (type === "tool_execution_start" || type === "tool_execution_end") {
+    const name = parsed.toolName;
+    if (typeof name !== "string" || !name) return null;
+    const id = typeof parsed.toolCallId === "string" ? parsed.toolCallId : undefined;
+    const tool = { name, id };
+    return type === "tool_execution_start"
+      ? { type: "tool_call", text: formatToolDetails(parsed.args) || name, tool }
+      : { type: "tool_output", text: extractTextFromContentBlocks(getRecord(parsed.result)?.content), tool };
+  }
   if (typeof parsed.event === "string") return normalizeAntigravityLog(parsed);
   if (type === "text") {
     const part = getRecord(parsed.part);
@@ -777,7 +785,8 @@ function normalizeLogLine(line: string): SubagentLogEvent | null {
   if (!trimmed) return null;
   try {
     const parsed = JSON.parse(trimmed) as Record<string, unknown>;
-    return normalizeParsedLog(parsed, trimmed);
+    const event = normalizeParsedLog(parsed, trimmed);
+    return event && typeof parsed.ts === "string" ? { ...event, ts: parsed.ts } : event;
   } catch {
     return { type: "stdout", text: trimmed };
   }
@@ -1129,8 +1138,9 @@ async function launchPiAttempt(
       outcome = await executePi({
         cwd: config.cwd, sessionFile: paths.piSession, prompt, signal: controller.signal,
         onEvent(event) {
+          const ts = new Date().toISOString();
           writing = writing.then(async () => {
-            const line = JSON.stringify(event);
+            const line = JSON.stringify({ ...event, ts });
             await fs.appendFile(paths.logs, `${line}\n`);
             await writeProgress(paths, runId, [line], [event]);
             await progress.changed();
@@ -1254,6 +1264,7 @@ async function beginAttempt(
   });
   await appendJsonl(paths.logs, {
     type: "event_msg",
+    ts: startedAt,
     payload: { type: "user_message", message: prompt },
   });
   const logsOffset = config.reportBack || captureAnswer ? (await fs.stat(paths.logs)).size : undefined;

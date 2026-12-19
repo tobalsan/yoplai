@@ -24,7 +24,7 @@ const cliNames = {
   grok: "Grok",
 };
 const pastTense: Record<string, string> = { Reading: "Read", Searching: "Searched", Fetching: "Fetched", Running: "Ran", Using: "Used" };
-const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", hour12: true });
 
 export function subagentDispatchArgs(call: Pick<FeedToolCall, "name" | "arguments">) {
   if (call.name !== "subagent" || !call.arguments || typeof call.arguments !== "object") return;
@@ -39,7 +39,9 @@ export function subagentDispatchArgs(call: Pick<FeedToolCall, "name" | "argument
 }
 
 function ProgressTime(props: { at: string }) {
-  return <time datetime={props.at}>{clock.format(Date.parse(props.at))}</time>;
+  const text = () => clock.formatToParts(Date.parse(props.at))
+    .filter(({ type }) => type !== "dayPeriod").map(({ value }) => value).join("").trim();
+  return <time datetime={props.at}>{text()}</time>;
 }
 
 export function SubagentDispatchRow(props: {
@@ -52,6 +54,10 @@ export function SubagentDispatchRow(props: {
   const [expanded, setExpanded] = createSignal(false);
   const [stopping, setStopping] = createSignal(false);
   const [stopError, setStopError] = createSignal(false);
+  const flashing = () => props.flashing === props.call.id;
+  createEffect(() => {
+    if (flashing()) setExpanded(true);
+  });
   const args = createMemo(() => subagentDispatchArgs(props.call));
   const run = () => props.chat.byCall().get(props.call.id);
   const callRunning = () => props.call.status === "running";
@@ -68,10 +74,10 @@ export function SubagentDispatchRow(props: {
   const startedAt = () => run()?.startedAt ?? new Date(seen).toISOString();
   const finishedAt = () => run()?.finishedAt;
   const elapsed = () => subagentElapsed(Date.parse(startedAt()), running()
-    ? props.chat.now() : Date.parse(finishedAt() ?? startedAt()));
+    ? props.chat.now() : Date.parse(finishedAt() ?? startedAt()), running() ? "timer" : "duration");
   const updates = () => run()?.updates ?? [];
-  const syncDone = () => mode() === "sync" && run()?.status === "done";
-  const gist = () => running() ? updates().at(-1)?.text : syncDone() || run()?.status === "error"
+  const done = () => run()?.status === "done";
+  const gist = () => running() ? updates().at(-1)?.text : done() || run()?.status === "error"
     ? subagentGist({ error: run()?.lastError, status: run()?.status === "error" ? "error" : "done", text: run()?.output ?? "" }) : undefined;
   const meta = () => {
     const current = run();
@@ -79,7 +85,9 @@ export function SubagentDispatchRow(props: {
     const model = current?.runtime === "pi-sdk" ? props.modelName?.(current) ?? current.model : current?.model;
     return [
       current?.profile, runtime, model,
-      mode() === "async" ? "Runs in the background, reports back here" : `${props.agentName ?? "The agent"} waits for the result`,
+      mode() === "async"
+        ? running() ? "Runs in the background, reports back here" : "Ran in the background, reported back here"
+        : `${props.agentName ?? "The agent"} ${running() ? "waits" : "waited"} for the result`,
     ].filter(Boolean).join(" · ");
   };
   const { feedback, copy } = createCopyFeedback(async () => {
@@ -102,7 +110,7 @@ export function SubagentDispatchRow(props: {
 
   return <Show when={args() && !props.chat.disabled() && (run() || callRunning())}>
     <div class="feed-subagent subagent-dispatch" data-status={run()?.status ?? "running"}
-      data-subagent-call={props.call.id} classList={{ "subagent-dispatch-flash": props.flashing === props.call.id }}>
+      data-subagent-call={props.call.id} classList={{ "subagent-dispatch-flash": flashing() }}>
       <div class="subagent-dispatch-header">
         <button type="button" class="feed-subagent-toggle" aria-expanded={expanded()} onClick={() => setExpanded(!expanded())}>
           <Icon name="chevron-right" class="feed-subagent-chevron" aria-hidden="true" />
@@ -112,13 +120,15 @@ export function SubagentDispatchRow(props: {
           <span class="feed-subagent-summary">
             Subagent <b>{label()}</b> {status().verb}
             <Show when={!running()}>{run()?.status === "done" ? " in " : " after "}{elapsed()}</Show>
-            <Show when={!expanded() && gist()}><span class="feed-subagent-gist"> · {gist()}</span></Show>
+            <Show when={gist()}><span class="feed-subagent-gist"> · {gist()}</span></Show>
           </span>
           <Show when={running()}><span class="subagent-elapsed">{elapsed()}</span></Show>
-          <Show when={!running() && mode() !== "async" && finishedAt()}>{(at) => <ProgressTime at={at()} />}</Show>
+          <Show when={!running() && finishedAt()}>{(at) =>
+            <time datetime={at()}>{clock.format(Date.parse(at()))}</time>
+          }</Show>
         </button>
         <Show when={!running() && mode() === "async" && run()}>{(current) =>
-          <button type="button" class="feed-event-link subagent-report-link" onClick={() => props.chat.showReport(current())}>See report</button>
+          <button type="button" class="subagent-link subagent-report-link" onClick={() => props.chat.showReport(current())}>See report</button>
         }</Show>
       </div>
       <Show when={expanded()}>
@@ -138,15 +148,15 @@ export function SubagentDispatchRow(props: {
               <li><ProgressTime at={at()} /><span>{run()?.status === "done" ? "Finished" : status().label}</span></li>
             }</Show>
           </ol>
-          <Show when={syncDone() && subagentSummary(run()?.output ?? "")}>{(text) => <p class="subagent-result">{text()}</p>}</Show>
+          <Show when={done() && subagentSummary(run()?.output ?? "")}>{(text) => <p class="subagent-result">{text()}</p>}</Show>
           <Show when={run()}>{(current) =>
             <div class="subagent-actions">
               <Show when={running()}>
-                <button type="button" class="feed-event-link subagent-stop" disabled={stopping()}
+                <button type="button" class="subagent-link" disabled={stopping()}
                   onClick={() => void stop(current().id)}>Stop subagent</button>
               </Show>
-              <button type="button" class="feed-event-link" onClick={() => props.chat.openLog(current())}>View log</button>
-              <button type="button" class="feed-event-link" aria-label="Copy run ID" title={current().id}
+              <button type="button" class="subagent-link" onClick={() => props.chat.openLog(current())}>View log</button>
+              <button type="button" class="subagent-link" aria-label="Copy run ID" title={current().id}
                 data-feedback={feedback() || undefined} onClick={copy}><span role="status">{feedback() || "Copy run ID"}</span></button>
             </div>
           }</Show>
