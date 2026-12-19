@@ -1,0 +1,28 @@
+.tooltip {
+  position: fixed;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line), var(--elev-2);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  -webkit-font-smoothing: antialiased;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.tooltip-right { transform: translateY(-50%); }
+.tooltip-detail, .tooltip kbd { color: var(--ink-faint); }
+.tooltip-warning { color: var(--warning); }
+.tooltip-detail, .tooltip-warning { font-weight: 400; }
+.tooltip kbd { font: inherit; font-size: 11px; }
+
+@media (max-width: 768px) {
+  .tooltip { display: none; }
+}

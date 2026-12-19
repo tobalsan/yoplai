@@ -77,8 +77,8 @@ function Usage(props: { rows: QuotaRow[]; note: string | null; alert: QuotaAlert
     <For each={props.rows}>{(row) => (
       <div class="quota-card-win">
         <div class="quota-card-line">
-          <span class="quota-card-label">{row.label}</span>
-          <span class="quota-card-pct" classList={{ [`quota-tone-${row.tone}`]: true }}>{row.valueText}</span>
+          <span>{row.label}</span>
+          <span class="quota-card-pct">{row.valueText}</span>
         </div>
         <div class="quota-card-bar">
           <i classList={{ [`quota-fill-${row.tone}`]: true }} style={{ width: `${Math.min(row.percent, 100)}%` }} />
@@ -87,14 +87,16 @@ function Usage(props: { rows: QuotaRow[]; note: string | null; alert: QuotaAlert
       </div>
     )}</For>
     <Show when={props.note}>{(note) => <p class="quota-card-note">{note()}</p>}</Show>
-    <Show when={props.alert}>{(alert) => <p class="quota-card-alert" classList={{ [`quota-card-alert--${alert().tone}`]: true, "quota-card-alert--lead": !!alert().lead }}><Show when={alert().lead} fallback={alert().text}><strong>{alert().lead}</strong>{alert().text.slice(alert().lead!.length)}</Show></p>}</Show>
+    <Show when={props.alert}>{(alert) => <p class="quota-card-alert" classList={{ [`quota-card-alert--${alert().tone}`]: true }}><Show when={alert().lead} fallback={alert().text}><strong>{alert().lead}</strong>{alert().text.slice(alert().lead!.length)}</Show></p>}</Show>
   </>;
 }
 
 function Card(props: { ring: QuotaRingModel; pinned: boolean; top: number; onPointerEnter: () => void; onPointerLeave: () => void; ref: (el: HTMLDivElement) => void; linkRef: (el: HTMLAnchorElement) => void }) {
   return (
     <div ref={props.ref} class="quota-card" role="dialog" aria-label={`${props.ring.providerName} usage`} onPointerEnter={props.onPointerEnter} onPointerLeave={props.onPointerLeave} style={{ top: `${props.top}px` }}>
-      <div class="quota-card-head"><h2>{props.ring.title}</h2></div>
+      <h2 class="quota-card-head">
+        {props.ring.providerName}<Show when={props.ring.plan}><span> · {props.ring.plan}</span></Show>
+      </h2>
       <Show when={props.ring.sections} fallback={<Usage rows={props.ring.rows} note={props.ring.note} alert={props.ring.alert} />}>{(sections) => (
         <For each={sections()}>{(section) => (
           <section class="quota-card-section" aria-label={section.title}>
@@ -105,7 +107,7 @@ function Card(props: { ring: QuotaRingModel; pinned: boolean; top: number; onPoi
       )}</Show>
       <div class="quota-card-foot">
         <span>{props.ring.updated}</span>
-        <Show when={props.pinned}><a ref={props.linkRef} href={withBase("/settings/quota")}>Quota page <Icon name="arrow-right" aria-hidden="true" /></a></Show>
+        <Show when={props.pinned}><a ref={props.linkRef} href={withBase("/settings/quota")}>Quota page <Icon name="arrow-right" size={14} aria-hidden="true" /></a></Show>
       </div>
     </div>
   );
@@ -173,17 +175,18 @@ export function QuotaRings() {
   const show = (key: string, pinned: boolean) => setOpen({ key, pinned });
   onCleanup(() => clearTimeout(hoverTimer));
 
-  // Keep the card inside the rail, near its ring (the rail is the positioned ancestor).
+  // Align the card with the ring's bottom unless the card would extend past the rail.
   createEffect(() => {
     const current = open();
     if (!current || !card) return;
     const button = buttons.get(current.key);
     const rail = button?.closest(".nav-rail");
     if (!button || !rail) return;
-    const b = button.getBoundingClientRect();
-    const r = rail.getBoundingClientRect();
+    const buttonBounds = button.getBoundingClientRect();
+    const railBounds = rail.getBoundingClientRect();
     const height = card.offsetHeight;
-    setTop(Math.max(8, Math.min(r.height - height - 8, b.top + b.height / 2 - r.top - height + 28)));
+    const alignedTop = buttonBounds.bottom - railBounds.top - height;
+    setTop(Math.max(8, Math.min(railBounds.height - height - 8, alignedTop)));
   });
   createEffect(() => { if (open()?.pinned) queueMicrotask(() => link?.focus({ preventScroll: true })); });
 
@@ -192,8 +195,8 @@ export function QuotaRings() {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       const key = open()?.key;
-      close();
       if (key) buttons.get(key)?.focus();
+      close();
     };
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target;

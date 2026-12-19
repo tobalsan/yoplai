@@ -212,6 +212,36 @@ describe("QuotaRings", () => {
   });
 
   describe("card", () => {
+    it("aligns with the active ring's bottom and stays within the rail at either edge", async () => {
+      respond(ok([claude, chatgpt]));
+      const rail = document.createElement("nav");
+      rail.className = "nav-rail";
+      document.body.append(rail);
+      vi.spyOn(rail, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 48, 56, 400));
+      vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(120);
+      dispose = render(() => <QuotaRings />, rail);
+      await flush();
+      const claudeRing = getByRole(rail, "button", { name: /^Claude:/ });
+      const chatgptRing = getByRole(rail, "button", { name: /^ChatGPT Plus:/ });
+      const claudeBounds = vi.spyOn(claudeRing, "getBoundingClientRect").mockReturnValue(new DOMRect(9, 250, 38, 38));
+      vi.spyOn(chatgptRing, "getBoundingClientRect").mockReturnValue(new DOMRect(6, 300, 44, 44));
+      const cardTop = (name: string) => getByRole(rail, "dialog", { name }).style.top;
+
+      fireEvent.click(claudeRing);
+      expect(cardTop("Claude usage")).toBe("120px");
+      fireEvent.click(chatgptRing);
+      expect(cardTop("ChatGPT usage")).toBe("176px");
+
+      claudeBounds.mockReturnValue(new DOMRect(9, 52, 38, 38));
+      fireEvent.click(claudeRing);
+      expect(cardTop("Claude usage")).toBe("8px");
+
+      claudeBounds.mockReturnValue(new DOMRect(9, 410, 38, 38));
+      fireEvent.click(claudeRing);
+      fireEvent.click(claudeRing);
+      expect(cardTop("Claude usage")).toBe("272px");
+    });
+
     it("opens after a 300 ms hover and closes on leave", async () => {
       vi.useFakeTimers();
       respond(ok([claude]));

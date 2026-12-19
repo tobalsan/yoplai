@@ -62,7 +62,7 @@
   color: var(--ink);
   font-size: 13.5px;
 }
-.subagents-warning .lucide { margin-top: 3px; color: var(--warning, var(--quota-warn)); }
+.subagents-warning .lucide { margin-top: 3px; color: var(--warning); }
 
 .subagents-switch { display: flex; align-items: center; gap: 6px; flex: none; margin-top: -10px; }
 .subagents-switch .account-settings-switch[aria-disabled="true"] { cursor: progress; }

@@ -1,4 +1,5 @@
 import { Icon } from "./ui/Icon";
+import { Tooltip } from "./ui/Tooltip";
 import { A, useLocation } from "@solidjs/router";
 import { For, Show, createEffect, createSignal, on, onCleanup, type JSX } from "solid-js";
 import { setThemeChoice, themeChoice, type ThemeChoice } from "../theme";
@@ -107,26 +108,27 @@ export function SidebarAccountMenu(props: {
 
   return (
     <div class="sidebar-account-menu">
-      <button
-        ref={trigger}
-        class="nav-rail-button sidebar-account-toggle"
-        type="button"
-        aria-label="Settings"
-        data-rail-tip="Settings"
-        aria-current={inSettings() ? "page" : undefined}
-        aria-haspopup="menu"
-        aria-expanded={open()}
-        onClick={() => setOpen(!open())}
-        onKeyDown={(event) => {
-          if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-          event.preventDefault();
-          setOpen(true);
-          const choices = items();
-          (event.key === "ArrowDown" ? choices[0] : choices.at(-1))?.focus();
-        }}
-      >
-        <Icon name="settings" aria-hidden="true" />
-      </button>
+      <Tooltip label="Settings" placement="right" disabled={open}>
+        <button
+          ref={trigger}
+          class="nav-rail-button sidebar-account-toggle"
+          type="button"
+          aria-label="Settings"
+          aria-current={inSettings() ? "page" : undefined}
+          aria-haspopup="menu"
+          aria-expanded={open()}
+          onClick={() => setOpen(!open())}
+          onKeyDown={(event) => {
+            if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+            event.preventDefault();
+            setOpen(true);
+            const choices = items();
+            (event.key === "ArrowDown" ? choices[0] : choices.at(-1))?.focus();
+          }}
+        >
+          <Icon name="settings" size={18} aria-hidden="true" />
+        </button>
+      </Tooltip>
       <Show when={open()}>
         <div ref={menu} class="account-menu" role="menu" onKeyDown={moveFocus} onClick={(event) => {
           if (event.target instanceof Element && event.target.closest('[role="menuitem"]')) setOpen(false);

@@ -358,7 +358,7 @@ const SKILLS_STYLES = `
       .skill-dialog-start, .skill-dialog-choices { display: flex; flex-wrap: wrap; gap: 8px; }
       .skill-dialog-token { display: grid; gap: 14px; padding: 14px; border: 1px solid var(--line-control); border-radius: 10px; background: var(--canvas); }
       .skill-dialog-notice { display: flex; gap: 8px; align-items: baseline; margin: 0; font-size: 13px; color: var(--ink); }
-      .skill-dialog-notice .lucide { color: var(--warning, var(--quota-warn)); }
+      .skill-dialog-notice .lucide { color: var(--warning); }
       .skill-dialog-field { display: grid; gap: 6px; }
       .skill-dialog-field-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; font-size: 13px; font-weight: 500; color: var(--ink-muted); }
       .skill-dialog-inline { display: flex; gap: 8px; }
