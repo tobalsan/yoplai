@@ -12,6 +12,7 @@ import { defineDoc, InboxDoc, LiveDoc, type Conversation, type ConversationId, t
 import { getUserFacingErrorMessage, UserFacingError, type AgentConfig, type RuntimeImage, type RuntimeSteerImage, type StreamEvent } from "@mage/shared";
 import { resolveWorkspaceDir } from "../config/index.js";
 import { getExtensionRuntime } from "../extensions/registry.js";
+import { oneLine } from "../history/condense.js";
 import { logWarn } from "../logging.js";
 import { openRuntimeTools } from "../runtime-tools/server.js";
 import { validateAgentRuntime } from "../sdk/runtime-features.js";
@@ -38,6 +39,12 @@ export const RuntimeDoc = defineDoc<{ dispatched?: EntryId; dispatchedTask?: Tas
   checkpointWhen: (_state, _ops, { deltasSinceBase }) => deltasSinceBase >= 100,
 });
 
+export type RuntimeLiveTools = {
+  task?: TaskId;
+  calls: ReadonlyMap<string, RuntimeToolView>;
+  progress: ReadonlyMap<string, string>;
+};
+
 export type RuntimeConversation = (sessionId: string | undefined) => Promise<
   Pick<Awaited<ReturnType<ReturnType<typeof createDurableTools>["authority"]>>, "agent" | "config" | "principal"> & {
     conversation: Conversation;
@@ -52,6 +59,7 @@ export type RuntimeConversation = (sessionId: string | undefined) => Promise<
     captureToolViews: boolean;
     env: Record<string, string | undefined>;
     tools: ReturnType<typeof createDurableTools>;
+    registerLiveTools: (state: RuntimeLiveTools) => { refresh(): void; close(): void };
   }
 >;
 
@@ -312,8 +320,9 @@ export function streamRuntime(
       message.content = message.content.filter((block) => block.type !== "toolCall");
     }
     try {
-      const { agent, principal, config, conversation, harness, forkedAt, renewable, seam, handoff, captureToolViews, tools, env } = await resolveConversation(options?.sessionId);
+      const { agent, principal, config, conversation, harness, forkedAt, renewable, seam, handoff, captureToolViews, tools, env, registerLiveTools } = await resolveConversation(options?.sessionId);
       const calls = new Map<string, RuntimeToolView>();
+      const progress = new Map<string, string>();
       function countEvent(event: StreamEvent) {
         switch (event.type) {
           case "text": streamedChars += event.data.length; break;
@@ -359,11 +368,13 @@ export function streamRuntime(
           case "tool_result": {
             const row = calls.get(event.id);
             calls.delete(event.id);
+            progress.delete(event.id);
             if (!row) break;
             row.isError = event.isError;
             row.endedAt = at;
             if (event.content) row.outputPreview = capStrings(event.content);
             if (captureToolViews && event.view && !event.isError && row.parentToolCallId === undefined) row.view = event.view;
+            liveTools.refresh();
             break;
           }
           case "progress":
@@ -454,9 +465,17 @@ export function streamRuntime(
         pendingEvents = drain();
         void pendingEvents.catch(() => { /* Event processing failures are handled after the runtime returns. */ });
       }
+      const liveTools = registerLiveTools({ task: consumed.task, calls, progress });
+      const stopLiveTools = addAbortListener(signal, liveTools.close);
       const bridge = openRuntimeTools(
         signal,
-        () => tools.runtimeTools(conversation.id, (event) => publish({ type: "progress", ...event })),
+        () => tools.runtimeTools(conversation.id, (id, { label }) => {
+          if (publishingClosed || signal.aborted || countedResults.has(id)) return;
+          const text = [...oneLine(label)].slice(0, 100).join("");
+          if (progress.get(id) === text) return;
+          progress.set(id, text);
+          if (calls.has(id)) liveTools.refresh();
+        }),
         (event) => {
           const { phase, id, name, view } = event;
           if (phase === "call") {
@@ -474,6 +493,8 @@ export function streamRuntime(
       cleanupRuntime = () => {
         publishingClosed = true;
         queued = undefined;
+        stopLiveTools[Symbol.dispose]();
+        liveTools.close();
         bridge.close();
         signal.removeEventListener("abort", abort);
       };

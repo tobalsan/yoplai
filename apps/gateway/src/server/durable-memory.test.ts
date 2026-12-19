@@ -504,6 +504,7 @@ it("asks for JSON only and retries a keeper reply that holds no JSON", async () 
     expect(system).toContain('Input JSON: "topics" and "plan" are stored memory; "messages" and "toolResults" are new excerpts, possibly clipped.');
     expect(system).toContain('Return only a JSON object with "topics" and "drift" arrays');
     expect(system).toContain("No prose or Markdown");
+    expect(system).not.toContain("## Activity labels");
   } finally {
     await gateway.close();
     warn.mockRestore();

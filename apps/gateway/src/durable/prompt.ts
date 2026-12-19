@@ -7,6 +7,9 @@ import type { ExtensionRuntime } from "../extensions/runtime.js";
 import { durableExtensionEnv } from "./env.js";
 import type { mainPrincipal } from "./principal.js";
 
+export const activityInstructions = "## Activity labels\n" +
+  "Before each tool call, or before a batch of parallel tool calls, write one plain-text line starting with `» ` describing what you are doing in 3 to 7 words using a present-participle phrase (e.g. `» Reading the chat styles`, `» Checking open pull requests`). Put it on its own line with no bold, list marker, code block, or trailing punctuation. Match the user's language. Never write a `» ` line before your final answer.";
+
 const turnPlanInstructions = [
   "## Turn plan",
   "Call `turn_plan` directly before the first action of a multi-step task (edits plus commands, or three or more steps). Use a top-level call outside Code Mode.",
@@ -50,5 +53,6 @@ export async function durableInstructions(
     deferralSummary,
     principal.sessionId === DURABLE_MAIN_SESSION_ID && turnPlanInstructions,
     "User messages carry a [from <name> via web] header.",
+    activityInstructions,
   ].filter(Boolean).join("\n\n");
 }

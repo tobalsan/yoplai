@@ -11,7 +11,7 @@ import { MaintenanceCompletion } from "./completion.js";
 
 const TOOL_LABEL_PROMPT = [
   "You write short UI labels for tool calls in a chat activity log.",
-  "Given a tool name and the argument names seen, reply with ONE past-tense, sentence-case label, max 60 characters, e.g. \"Listed Claap workspaces\" or \"Fetched recordings for {workspaceId}\".",
+  "Given a tool name and the argument names seen, reply with ONE present-participle, sentence-case label, max 60 characters, e.g. \"Listing Claap workspaces\" or \"Fetching recordings for {workspaceId}\".",
   "You may reference argument names as {argName} placeholders, only from the provided list, and only when the value is short and meaningful.",
   "No quotes, no trailing period, no explanation. Output only the label.",
 ].join(" ");

@@ -24,6 +24,7 @@ export function createDurableFaux(
   onRequest?: (request: TranscriptContext) => Promise<void>,
   limits?: Partial<{ contextWindow: number; maxTokens: number }>,
   api?: string,
+  tokenSize?: { min: number; max: number },
 ) {
   const requests: TranscriptContext[] = [];
   const cacheRetentions: SimpleStreamOptions["cacheRetention"][] = [];
@@ -35,7 +36,7 @@ export function createDurableFaux(
       { id: fixture?.model ?? "fixture", contextWindow: 8000, maxTokens: 1000, ...limits },
       { id: "fixture-alternate", contextWindow: 6000, maxTokens: 1000 },
     ],
-    tokensPerSecond,
+    tokensPerSecond, tokenSize,
   });
   const createModelsForAgent: DurableModelsFactory = (agent, requestPolicy, runtimeConversation) => {
     const models = createModels();

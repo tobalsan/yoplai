@@ -1,8 +1,11 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import Database from "better-sqlite3";
+import { ToolResultEntry } from "@earendil-works/pi-durable";
 import type { Extension, ExtensionAgentTool, ExtensionContext, ExtensionInput } from "@mage/shared";
 import { beforeAll, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { durableStorePath } from "../durable/store-path.js";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
 
 beforeAll(async () => {
@@ -50,6 +53,56 @@ it("runs extension tools and shows their results in Durable Main history", async
     await gateway.close();
   }
 });
+
+it.each([false, true])("shows extension progress only while the Pi call runs (throws: %s)", async (throws) => {
+  const release = latch();
+  const gateway = await startDurableTestGateway({
+    extraYaml: "toolDeferral: { enabled: false }",
+    fixtureExtensions: [fixtureExtension("orchard", {
+      name: "check_orchard", description: "Check the orchard.", parameters: { type: "object" },
+      async execute(_args, { emitProgress }) {
+        emitProgress?.({ label: "  Checking row\n  two  " });
+        await release.promise;
+        if (throws) throw new Error("Orchard sensor is offline");
+        return { count: 7 };
+      },
+    })],
+  });
+  const feedPath = "/api/agents/pilot/feed";
+  try {
+    gateway.script(["» Checking the orchard…\n", { tool: "check_orchard", id: "orchard" }], "Inspection finished.");
+    expect((await gateway.postMessage("local", "Inspect the orchard", { clientSendId: "orchard-check" })).status).toBe(202);
+    await vi.waitFor(async () => {
+      const feed = await (await gateway.request("local", feedPath)).json();
+      expect(feed.live).toMatchObject({
+        reasoning: [],
+        toolCalls: [{ id: "orchard", label: "Checking the orchard", progress: "Checking row two", status: "running" }],
+      });
+    }, { timeout: 4000 });
+    release.resolve();
+    const answer = (await gateway.waitForIdle("local")).items.at(-1)!;
+    expect(JSON.stringify(gateway.requests.at(-1)?.messages)).toContain("» Checking the orchard…");
+    await gateway.restart();
+    const detail = await (await gateway.request("local", feedPath + "/messages/" + answer.id)).json();
+    expect(detail.toolCalls).toMatchObject([{
+      id: "orchard", label: "Checking the orchard", status: throws ? "error" : "done", isError: throws,
+    }]);
+    expect(detail.toolCalls[0]).not.toHaveProperty("progress");
+    const db = new Database(durableStorePath(gateway.home, "pilot"), { readonly: true });
+    try {
+      const row = db.prepare("select record from entries where json_extract(record, '$.kind') = ?")
+        .get(ToolResultEntry.kind) as { record: string };
+      expect(row.record).not.toContain("Checking row");
+      expect(row.record).not.toContain('"progress"');
+      expect(row.record).toContain(throws ? "Orchard sensor is offline" : '"count":7');
+    } finally {
+      db.close();
+    }
+  } finally {
+    release.resolve();
+    await gateway.close();
+  }
+}, 12000);
 
 it("runs workspace tools without inheriting a legacy run's proxy settings", async () => {
   const gateway = await startDurableTestGateway();

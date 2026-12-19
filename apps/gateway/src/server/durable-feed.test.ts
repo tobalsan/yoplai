@@ -313,6 +313,26 @@ it("streams a later model round before its tool finishes and reloads the stored 
   }
 }, 12000);
 
+it("settles a streamed orphan activity line as prose exactly once", async () => {
+  // Twelve-character chunks split the glyph from the following space.
+  const gateway = await startDurableTestGateway({ tokensPerSecond: 15, fauxTokenSize: { min: 3, max: 3 } });
+  const beforeMarker = "The orchard is nearby.\n";
+  const answer = beforeMarker + "Checking the orchard.\nThe pears are ripe.";
+  try {
+    gateway.script(beforeMarker + "» Checking the orchard.\nThe pears are ripe.");
+    const sender = await gateway.send("local", "Check the pears", { clientSendId: "orphan-activity" }, "ws");
+    const text = () => sender.events.flatMap((event) => event.type === "text" ? [event.data] : []).join("");
+    await vi.waitFor(() => expect(text()).toBe(beforeMarker), { timeout: 4000 });
+    await vi.waitFor(() => expect(sender.events).toContainEqual(expect.objectContaining({ type: "done" })), { timeout: 6000 });
+    expect(sender.events.filter((event) => event.type === "error")).toEqual([]);
+    expect(text()).toBe(answer);
+    expect((await gateway.waitForIdle("local")).items.at(-1)).toMatchObject({ text: answer });
+    expect(gateway.prompt(0)).toContain("## Activity labels");
+  } finally {
+    await gateway.close();
+  }
+}, 12000);
+
 it("reports a changed reply when a provider retry replaces text already sent to the sender", async () => {
   const partial = "I am counting the fruit in the wrong row of trees.";
   const gateway = await startDurableTestGateway({

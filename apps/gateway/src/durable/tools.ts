@@ -10,6 +10,7 @@ import { durableAgentEligible, durableModeFor } from "../durable-mode/resolve.js
 import { requireActorExecution, type ExtensionRuntime } from "../extensions/runtime.js";
 import { createSubagentToolScope } from "../extensions/subagent-tool-scope.js";
 import { executeExtensionAgentTool, getExtensionAgentTools } from "../extensions/tools.js";
+import { oneLine } from "../history/condense.js";
 import { getMcpAppView, mageFileView } from "../mcp-apps/capture.js";
 import { withRoomFileSource } from "./room-file-source.js";
 import { roomFileTools, roomNotesTool } from "../rooms/file-tools.js";
@@ -217,7 +218,10 @@ export function createDurableTools(
     );
   }
 
-  async function runtimeTools(id: ConversationId, emitProgress: ExtensionAgentToolContext["emitProgress"]) {
+  async function runtimeTools(
+    id: ConversationId,
+    emitProgress: (id: string, event: Parameters<NonNullable<ExtensionAgentToolContext["emitProgress"]>>[0]) => void,
+  ) {
     const { principal } = await authority(id);
     const descriptors = await describe(id);
     const { tools: metadata } = createToolDeferralCatalog(descriptors.filter(({ kind }) => kind !== "room"));
@@ -237,7 +241,7 @@ export function createDurableTools(
             if (block) throw new Error(block);
             signal.throwIfAborted();
             const result = await execute(id, tool, args, {
-              callId, signal, emitProgress: (event) => { if (!signal.aborted) emitProgress?.(event); },
+              callId, signal, emitProgress: (event) => { if (!signal.aborted) emitProgress(callId, event); },
             });
             const { output, isError } = gatewayToolResult(result);
             return { content: output, isError };
@@ -271,10 +275,29 @@ export function createDurableTools(
       const extension = defineExtension({
         name,
         namespace,
-        tools: descriptors.map((tool) => defineGatewayTool(tool, (args, api, context) => execute(api.conversationId, tool, args, {
-          callId: api.callId, signal: context.abortSignal, emitProgress: ({ label }) => api.output(label + "\n"),
-          sandboxFileAccess: () => api.env instanceof ContainerExecutionEnv ? api.env.fileAccess(context) : undefined,
-        }))),
+        tools: descriptors.map((tool) => defineGatewayTool(tool, async (args, api, context) => {
+          let reportedProgress = false;
+          let acceptingProgress = true;
+          try {
+            return await execute(api.conversationId, tool, args, {
+              callId: api.callId, signal: context.abortSignal,
+              emitProgress: ({ label }) => {
+                if (!acceptingProgress) return;
+                reportedProgress = true;
+                const progress = [...oneLine(label)].slice(0, 100).join("");
+                void api.details({ progress }, context).catch(() => undefined);
+              },
+              sandboxFileAccess: () => api.env instanceof ContainerExecutionEnv ? api.env.fileAccess(context) : undefined,
+            });
+          } catch (error) {
+            acceptingProgress = false;
+            // A thrown tool has no result details to replace the running details.
+            if (reportedProgress) await api.details({}, context).catch(() => undefined);
+            throw error;
+          } finally {
+            acceptingProgress = false;
+          }
+        })),
       });
       registered.set(name, descriptors);
       registry.install(extension);

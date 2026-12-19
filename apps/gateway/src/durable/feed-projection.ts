@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
 import { AssistantEntry, CompactionEntry, ToolResultEntry, type EntryId, type EntryRecord, type LiveState } from "@earendil-works/pi-durable";
 import {
-  McpAppViewReferenceSchema, runFailureMessage, type ContentBlock, type FeedDelivery, type FeedDetail, type FeedHit, type FeedItem, type FeedLive, type FeedPart, type FeedToolCall, type FullHistoryMessage,
+  McpAppViewReferenceSchema, runFailureMessage, splitActivityText, type ContentBlock, type FeedDelivery, type FeedDetail, type FeedHit, type FeedItem, type FeedLive, type FeedPart, type FeedToolCall, type FullHistoryMessage,
   type McpAppViewReference, type ModelMeta, type RunFailureKind, type ToolCallBlock, type TurnPlan,
 } from "@mage/shared";
 import { storedModelAccessError } from "../desktop/model-auth.js";
+import type { RuntimeLiveTools } from "./runtime.js";
 import { draftDigest } from "./review.js";
 import { TURN_PLAN, turnPlanSchema } from "./turn-plan.js";
 import { oneLine } from "../history/condense.js";
@@ -13,7 +14,7 @@ import { ChildDigestEntry, ChildInputEntry, FailureNoteEntry, InputEntry, RoomIn
 type AssistantBlock =
   | { type: "text"; text: string }
   | { type: "thinking"; thinking: string; redacted?: boolean }
-  | { type: "toolCall"; id: string; name: string; arguments: unknown };
+  | { type: "toolCall"; id: string; name: string; arguments: unknown; parentToolCallId?: string; label?: string };
 type StoredAssistant = Extract<NonNullable<EntryRecord["model"]>[number], { role: "assistant" }>;
 type Usage = NonNullable<NonNullable<LiveState["generation"]>["message"]>["usage"];
 
@@ -29,7 +30,7 @@ type ToolDetails = {
   plan?: unknown;
 };
 type PublicResult = Extract<FullHistoryMessage, { role: "toolResult" }>;
-type PublicToolCall = ToolCallBlock & { view?: McpAppViewReference };
+type PublicToolCall = ToolCallBlock & { view?: McpAppViewReference; label?: string };
 type PublicBlock = Exclude<ContentBlock, ToolCallBlock> | PublicToolCall;
 type ToolResult = { message: PublicResult; startedAt?: number; nested: Array<{ call: PublicToolCall; message: PublicResult }> };
 type PublicAssistant = Omit<Extract<FullHistoryMessage, { role: "assistant" }>, "content"> & { content: PublicBlock[] };
@@ -200,23 +201,65 @@ function publicUsage(usage: Usage) {
   };
 }
 
+function bindActivity<T extends AssistantBlock>(
+  blocks: readonly T[],
+  streaming = false,
+  thinkingBoundary?: (index: number) => boolean,
+) {
+  let lastCall = blocks.length - 1;
+  for (; lastCall >= 0; lastCall--) {
+    const block = blocks[lastCall];
+    if (block.type === "toolCall" && !block.parentToolCallId) break;
+  }
+  let labels: string[] = [];
+  let inBatch = false;
+  let holding = false;
+  const bound = blocks.map((block, index) => {
+    if (block.type === "toolCall" && block.parentToolCallId) return block;
+    if (inBatch && (block.type !== "toolCall" || thinkingBoundary?.(index))) {
+      labels = [];
+      inBatch = false;
+    }
+    if (block.type === "toolCall") {
+      inBatch = true;
+      const label = labels.length > 1 ? labels.shift() : labels[0];
+      return label ? { ...block, label } : block;
+    }
+    if (block.type === "thinking") return holding ? undefined : block;
+    const toolFollows = index < lastCall;
+    const parts = splitActivityText(block.text, { toolFollows, streaming: streaming && !toolFollows });
+    const text = holding ? "" : parts.filter((part) => part.type === "text").map((part) => part.text).join("");
+    labels.push(...parts.filter((part) => part.type === "activity").map((part) => part.text));
+    if (streaming && !toolFollows && text !== block.text) holding = true;
+    return text ? { ...block, text } : undefined;
+  });
+  return { bound, activity: streaming && !inBatch ? labels.at(-1) : undefined };
+}
+
+export function settledActivityText(text: string) {
+  return splitActivityText(text, { toolFollows: false }).map((part) => part.text).join("");
+}
+
 function publicBlocks(
   blocks: readonly AssistantBlock[],
   showReply: boolean,
   projectCall: (call: PublicToolCall, index: number) => PublicToolCall | undefined,
   showTrace = showReply,
-): PublicBlock[] {
-  return blocks.flatMap<PublicBlock>((block, index) => {
-    switch (block.type) {
+  streaming = false,
+) {
+  const { bound, activity } = bindActivity(blocks, streaming);
+  const content = bound.flatMap<PublicBlock>((block, index) => {
+    switch (block?.type) {
       case "text": return showReply ? [{ type: "text", text: block.text }] : [];
       case "thinking": return showTrace && !block.redacted ? [{ type: "thinking", thinking: block.thinking }] : [];
       case "toolCall": {
-        const call = projectCall({ type: "toolCall", id: block.id, name: block.name, arguments: block.arguments }, index);
+        const call = projectCall({ type: "toolCall", id: block.id, name: block.name, arguments: block.arguments, ...(block.label ? { label: block.label } : {}) }, index);
         return call ? [call] : [];
       }
       default: return [];
     }
   });
+  return { content, activity };
 }
 
 function reviewerUnavailable(decision: ReviewDecision | undefined) {
@@ -234,9 +277,9 @@ function projectStoredAssistant(
   const showReply = decision?.state === "stream" ||
     (decision?.state === "approved" && decision.digest === draftDigest(message.content));
   const blocks = aborted ? message.content.filter((block) =>
-    (block.type === "text" && block.text.trim()) || (block.type === "thinking" && block.thinking.trim())) : message.content;
-  const content = publicBlocks(blocks, showReply, (call) =>
-    showReply || message.stopReason === "toolUse" ? projectCall(call) : undefined);
+    (block.type === "text" && block.text.trim()) || (block.type === "thinking" && block.thinking.trim()) || block.type === "toolCall") : message.content;
+  const { content } = publicBlocks(blocks, showReply, (call) =>
+    !aborted && (showReply || message.stopReason === "toolUse") ? projectCall(call) : undefined);
   return { showReply, content };
 }
 
@@ -252,7 +295,7 @@ export function projectReplyRounds(entries: readonly EntryRecord[], byTask: Read
   });
 }
 
-function runtimeBlock(row: RuntimeRow): PublicBlock {
+function runtimeBlock(row: RuntimeRow): Extract<PublicBlock, { type: "text" | "toolCall" }> {
   return isRuntimeText(row) ? { type: "text", text: row.text } : runtimeCall(row);
 }
 
@@ -288,14 +331,23 @@ export function projectRecords(
       }, { includeAborted: true });
       if (!projected) continue;
       const runtimeTools = projected.showReply && message.stopReason !== "aborted" && message.api === RUNTIME_API
-        ? pending.runtimeTools?.filter((row) => isRuntimeText(row) || !invisible.has(row.name)) ?? []
+        ? pending.runtimeTools ?? []
         : [];
       const content: PublicBlock[] = [];
-      const placed = runtimeTools.filter(({ afterThinking }) => afterThinking !== undefined);
+      const { bound: boundRuntime } = bindActivity(runtimeTools.map(runtimeBlock), false,
+        (index) => runtimeTools[index].afterThinking !== runtimeTools[index - 1]?.afterThinking);
+      const placed = boundRuntime.flatMap((block, index) => {
+        if (!block || (block.type === "toolCall" && invisible.has(block.name))) return [];
+        const { afterThinking } = runtimeTools[index];
+        if (afterThinking === undefined) {
+          content.push(block);
+          return [];
+        }
+        return [{ afterThinking, block }];
+      });
       const emitAfter = (thinking: number) => {
-        for (const tool of placed) if (tool.afterThinking === thinking) content.push(runtimeBlock(tool));
+        for (const row of placed) if (row.afterThinking === thinking) content.push(row.block);
       };
-      for (const tool of runtimeTools) if (tool.afterThinking === undefined) content.push(runtimeBlock(tool));
       let thinking = 0;
       emitAfter(0);
       for (const block of projected.content) {
@@ -305,14 +357,14 @@ export function projectRecords(
         for (const { call } of results.get(block.id)?.nested ?? []) content.push(call);
       }
       // Calls placed after thinking that is no longer public (redacted) still show, last.
-      for (const tool of placed) if (tool.afterThinking! > thinking) content.push(runtimeBlock(tool));
+      for (const tool of placed) if (tool.afterThinking > thinking) content.push(tool.block);
       if (!content.length) continue;
       records.push({ kind: "assistant", id: anchor ?? "m_" + entry.id, entryId: entry.id, messageTimestamp: message.timestamp, message: {
         role: "assistant", content, timestamp: decision?.answeredAt ?? message.timestamp,
         meta: { api: message.api, provider: message.provider, model: message.model, usage: publicUsage(message.usage), stopReason: message.stopReason },
       } });
       for (const row of runtimeTools) {
-        if (isRuntimeText(row)) continue;
+        if (isRuntimeText(row) || invisible.has(row.name)) continue;
         const { id, name, view, timestamp, endedAt, outputPreview, isError } = row;
         records.push({ kind: "result", startedAt: timestamp, message: {
           role: "toolResult", toolCallId: id, toolName: name, view, isError: isError ?? false, timestamp: endedAt ?? timestamp,
@@ -570,8 +622,8 @@ function assistantTrace(records: readonly PublicRecord[], id: string) {
       for (const block of record.message.content) {
         if (block.type === "thinking") reasoning.push(block.thinking);
         if (block.type !== "toolCall") continue;
-        const { id, name, arguments: args, parentToolCallId, view } = block;
-        const tool: FeedToolCall = { id, name, arguments: args, parentToolCallId, view: parentToolCallId ? view : undefined, status: "running", isError: false, startedAt: record.messageTimestamp };
+        const { id, name, arguments: args, parentToolCallId, view, label } = block;
+        const tool: FeedToolCall = { id, name, arguments: args, parentToolCallId, view: parentToolCallId ? view : undefined, ...(label ? { label } : {}), status: "running", isError: false, startedAt: record.messageTimestamp };
         round.set(tool.id, tool);
         toolCalls.push(tool);
       }
@@ -640,12 +692,18 @@ export function searchFeedMessages(items: readonly FeedMessageItem[], query: str
   return hits;
 }
 
+function liveProgress({ status, details }: { status: string; details?: unknown }) {
+  return status !== "done" && details && typeof details === "object" &&
+    "progress" in details && typeof details.progress === "string" ? { progress: details.progress } : {};
+}
+
 export function projectLive(
   live: LiveState,
   records: readonly PublicRecord[],
   byTask: Readonly<Record<string, ReviewDecision>>,
   hiddenNames: ReadonlySet<string>,
   viewFor: (id: string) => unknown,
+  runtimeTools?: RuntimeLiveTools,
 ): FeedLive {
   const decision = live.run && byTask[live.run.taskId];
   const reviewAvailable = !reviewerUnavailable(decision);
@@ -654,15 +712,25 @@ export function projectLive(
   const message = live.generation?.message;
   const content = message?.content ?? [];
   const toolCalls: FeedToolCall[] = [];
-  // Runtime calls are partial blocks, not Durable tool tasks. Even a hidden later block ends a call.
-  const blocks = publicBlocks(content, showReply, (call, index) => {
-    if (!showTrace || message?.api !== RUNTIME_API || hiddenNames.has(call.name) || decision?.hiddenTools?.includes(call.name)) return;
+  let partialActivity: string | undefined;
+  // Older observations may have partial CLI blocks without a registered runtime run.
+  const { content: blocks, activity: pendingActivity } = publicBlocks(content, showReply, (call, index) => {
+    if (!showTrace || hiddenNames.has(call.name) || decision?.hiddenTools?.includes(call.name)) return;
+    if (message?.api !== RUNTIME_API) {
+      // Pi generates the call's arguments before its stored slot becomes visible.
+      if (call.label && !live.tools?.some(({ callId }) => callId === call.id)) partialActivity = call.label;
+      return;
+    }
+    const running = runtimeTools ? runtimeTools.calls.has(call.id) : index === content.length - 1;
+    const progress = running ? runtimeTools?.progress.get(call.id) : undefined;
     toolCalls.push({
       id: call.id, name: call.name, arguments: call.arguments,
-      status: index < content.length - 1 ? "done" : "running", isError: false,
+      ...(call.label ? { label: call.label } : {}),
+      ...(progress !== undefined ? { progress } : {}),
+      status: running ? "running" : "done", isError: false,
     });
     return call;
-  }, showTrace);
+  }, showTrace, true);
   if (showTrace && live.tools?.length) {
     const calls = new Map<string, PublicToolCall>();
     const results = new Map<string, Extract<PublicRecord, { kind: "result" }>>();
@@ -693,8 +761,10 @@ export function projectLive(
       const startedAt = result?.startedAt ?? messageTimestamp;
       toolCalls.push({
         id: call.id, name: call.name, arguments: call.arguments, status, isError,
+        ...(call.label ? { label: call.label } : {}),
         ...(view ? { view } : {}),
         ...(startedAt !== undefined ? { startedAt } : {}),
+        ...liveProgress(slot),
         ...(result ? { endedAt: result.message.timestamp } : {}),
       });
       visible.add(call.id);
@@ -706,6 +776,7 @@ export function projectLive(
       toolCalls.push({
         id: slot.callId, name: slot.name, parentToolCallId: slot.parentCallId, isError,
         status: slot.status === "done" ? (isError ? "error" : "done") : "running",
+        ...liveProgress(slot),
         ...(view ? { view } : {}),
       });
       visible.add(slot.callId);
@@ -724,8 +795,10 @@ export function projectLive(
     }
   }
   for (const call of toolCalls) if (!placed.has(call.id)) parts.push({ type: "tool", call });
+  const activity = pendingActivity ?? partialActivity;
   return {
     text: publicText(blocks),
+    ...(showTrace && activity ? { activity } : {}),
     reasoning: blocks.flatMap((block) => block.type === "thinking" ? [block.thinking] : []),
     toolCalls,
     parts,

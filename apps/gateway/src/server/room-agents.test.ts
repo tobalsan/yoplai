@@ -641,26 +641,26 @@ it("returns each room answer's public trace to current room members", async () =
     await post(gateway, "alice", room.path + "/members", { userId: gateway.accountId("bob") });
     await post(gateway, "alice", room.path + "/agents", { agentId: "pilot" });
     gateway.script(
-      [{ thinking: "Check whether the orchard is ready." }, { tool: "hold_orchard", id: "orchard-check" }],
+      [{ thinking: "Check whether the orchard is ready." }, "» Checking the orchard\n", { tool: "hold_orchard", id: "orchard-check" }],
       "The orchard is ready.",
-      [{ thinking: "Put pears in the east bed." }, { tool: "hold_orchard", id: "east-check" }],
-      "Plant the pears.",
+      [{ thinking: "Put pears in the east bed." }, "» Inspecting the east bed\n", { tool: "hold_orchard", id: "east-check" }],
+      "» Planning the planting\nPlant the pears.",
     );
     await say(gateway, "bob", room.path, "first", "@pilot Is the orchard ready?");
     await vi.waitFor(async () => expect((await feed(gateway, "bob", room.path)).at(-1)).toMatchObject({ id: "r_2", text: "The orchard is ready." }));
     await say(gateway, "alice", room.path, "second", "@pilot What goes in the east bed?");
-    await vi.waitFor(async () => expect((await feed(gateway, "bob", room.path)).at(-1)).toMatchObject({ id: "r_4", text: "Plant the pears." }));
+    await vi.waitFor(async () => expect((await feed(gateway, "bob", room.path)).at(-1)).toMatchObject({ id: "r_4", text: "Planning the planting\nPlant the pears." }));
 
-    for (const [id, text, thinking, toolId] of [
-      ["r_2", "The orchard is ready.", "Check whether the orchard is ready.", "orchard-check"],
-      ["r_4", "Plant the pears.", "Put pears in the east bed.", "east-check"],
+    for (const [id, text, thinking, toolId, label] of [
+      ["r_2", "The orchard is ready.", "Check whether the orchard is ready.", "orchard-check", "Checking the orchard"],
+      ["r_4", "Planning the planting\nPlant the pears.", "Put pears in the east bed.", "east-check", "Inspecting the east bed"],
     ]) {
       const path = room.path + "/feed/messages/" + id;
       const response = await gateway.request("bob", path);
       expect(response.status).toBe(200);
       const detail = await response.json();
       expect(detail).toMatchObject({ id, text, reasoning: [thinking], toolCalls: [
-        { id: toolId, name: "hold_orchard", status: "done", result: { text: "Orchard checked." } },
+        { id: toolId, label, name: "hold_orchard", status: "done", result: { text: "Orchard checked." } },
       ] });
       expect((await gateway.request("carol", path)).status).toBe(404);
     }
@@ -669,7 +669,7 @@ it("returns each room answer's public trace to current room members", async () =
     expect((await gateway.request("bob", room.path + "/feed/messages/r_4")).status).toBe(404);
     expect((await gateway.request("alice", room.path + "/agents/pilot", { method: "DELETE" })).status).toBe(200);
     const historical = await (await gateway.request("alice", room.path + "/feed/messages/r_4")).json();
-    expect(historical).toMatchObject({ id: "r_4", text: "Plant the pears.", reasoning: [], toolCalls: [] });
+    expect(historical).toMatchObject({ id: "r_4", text: "Planning the planting\nPlant the pears.", reasoning: [], toolCalls: [] });
   } finally {
     await gateway.close();
   }

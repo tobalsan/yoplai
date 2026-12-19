@@ -33,11 +33,11 @@ describe("Main job-tick continuity", () => {
   it("seeds a tick from Main and publishes one digest after retries and restart", async () => {
     const main = await gateway.send("local", "The green crates belong to the north orchard.", { clientSendId: "orchard-main" });
     expect(main.status).toBe(202);
-    gateway.script("Three pear crates.");
+    gateway.script("» Counting pear crates\nThree pear crates.");
     const result = await ctx.runJobTick?.(tick);
     expect(result).toMatchObject({
       status: "done",
-      result: { payloads: [{ text: "Three pear crates." }], meta: { sessionId: "job:orchard:1790000000000" } },
+      result: { payloads: [{ text: "Counting pear crates\nThree pear crates." }], meta: { sessionId: "job:orchard:1790000000000" } },
     });
     const messages = JSON.stringify(gateway.requests[1]?.messages);
     expect(messages).toContain("The green crates belong to the north orchard.");
@@ -49,7 +49,7 @@ describe("Main job-tick continuity", () => {
     const window: FeedWindow = await (await gateway.request("local", feed)).json();
     expect(window.items.filter(({ role }) => role === "user" || role === "event")).toMatchObject([
       { surface: "web", text: "The green crates belong to the north orchard." },
-      { role: "event", kind: "background", surface: "job", name: "Orchard inventory", status: "done", run: "job:orchard:1790000000000", text: "Three pear crates." },
+      { role: "event", kind: "background", surface: "job", name: "Orchard inventory", status: "done", run: "job:orchard:1790000000000", text: "Counting pear crates Three pear crates." },
     ]);
     expect(JSON.stringify(window)).not.toContain(tick.prompt);
     expect(gateway.callCount()).toBe(2);
@@ -1254,6 +1254,8 @@ it("packs Main with two deliveries of the same webhook and keeps only readable r
   const onBatch = vi.fn();
   const gateway = await webhookGateway({
     keeper: { idleMs: 60_000, turns: 3, onBatch },
+    // Keep the memory tool results together in the final model request.
+    fauxLimits: { contextWindow: 16_000 },
     extraYaml: 'toolDeferral: { enabled: false }\nwebhooks:\n  dispatch:\n    prompt: "Body=$WEBHOOK_PAYLOAD"',
     async fixtureExtensions() { return [(await import("../session-history/index.js")).sessionHistoryExtension]; },
     fixture: { extension: defineExtension({

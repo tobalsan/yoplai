@@ -136,10 +136,10 @@ it("keeps stopped text and thinking without publishing tool activity from that r
 
 it("projects stored runtime rows in order, keeping narration even when a tool name is hidden", () => {
   const rows = entry(10, RuntimeToolsEntry.kind, { data: [
-    { type: "text", text: "Opening it.", afterThinking: 0 },
+    { type: "text", text: "Opening it.\n» Opening the lantern\n» Updating hidden bookkeeping\n", afterThinking: 0 },
     { id: "legacy", name: "open_lantern", arguments: {}, timestamp: 100, afterThinking: 0 },
     { id: "quiet", name: "hidden_tool", arguments: {}, timestamp: 101, afterThinking: 0 },
-    { type: "text", text: "Checking the wick.", afterThinking: 0 },
+    { type: "text", text: "Checking the wick.\n» Inspecting the wick\n", afterThinking: 0 },
     { id: "wick", name: "check_wick", arguments: {}, timestamp: 102, endedAt: 107, outputPreview: "Wick trimmed.", afterThinking: 1 },
   ] });
   const answer = entry(11, AssistantEntry.kind, {
@@ -151,20 +151,21 @@ it("projects stored runtime rows in order, keeping narration even when a tool na
   const records = projectRecords([rows, answer], { [task]: { state: "stream" } }, new Set(["hidden_tool"]), "en");
   const detail = feedDetail(records, "m_11")!;
   const expected = [
-    { id: "legacy", startedAt: 100, endedAt: 100, result: { text: "" } },
-    { id: "wick", startedAt: 102, endedAt: 107, result: { text: "Wick trimmed." } },
+    { id: "legacy", label: "Opening the lantern", startedAt: 100, endedAt: 100, result: { text: "" } },
+    { id: "wick", label: "Inspecting the wick", startedAt: 102, endedAt: 107, result: { text: "Wick trimmed." } },
   ];
   expect(detail.toolCalls).toMatchObject(expected);
   expect(projectRunRounds(records)[0].toolCalls).toMatchObject(expected);
   expect(detail.parts!.map((part) =>
     part.type === "tool" ? "tool:" + part.call.id : part.type === "text" ? "text:" + part.text : "thinking")).toEqual([
-    "text:Opening it.", "tool:legacy", "text:Checking the wick.", "thinking", "tool:wick", "text:Lit.",
+    "text:Opening it.\n", "tool:legacy", "text:Checking the wick.\n", "thinking", "tool:wick", "text:Lit.",
   ]);
 });
 
-it("projects a stored runtime entry without text rows as before", () => {
+it("closes a stored runtime batch at an afterThinking boundary", () => {
   const rows = entry(10, RuntimeToolsEntry.kind, { data: [
-    { id: "a", name: "open_lantern", arguments: {}, timestamp: 100 },
+    { type: "text", text: "» Opening the lantern\n", afterThinking: 0 },
+    { id: "a", name: "open_lantern", arguments: {}, timestamp: 100, afterThinking: 0 },
     { id: "b", name: "check_wick", arguments: {}, timestamp: 101, afterThinking: 1 },
   ] });
   const answer = entry(11, AssistantEntry.kind, {
@@ -174,7 +175,9 @@ it("projects a stored runtime entry without text rows as before", () => {
     ], { timestamp: 110 }), api: RUNTIME_API }],
   });
   const records = projectRecords([rows, answer], { [task]: { state: "stream" } }, new Set(), "en");
-  expect(feedDetail(records, "m_11")!.parts!.map((part) => part.type === "tool" ? "tool:" + part.call.id : part.type))
+  const detail = feedDetail(records, "m_11")!;
+  expect(detail.toolCalls.map(({ label }) => label)).toEqual(["Opening the lantern", undefined]);
+  expect(detail.parts!.map((part) => part.type === "tool" ? "tool:" + part.call.id : part.type))
     .toEqual(["tool:a", "thinking", "tool:b", "text"]);
 });
 
@@ -582,4 +585,85 @@ it("keeps steer and interrupt decisions on user feed items", () => {
     { role: "user", text: "Change direction", inTurn: "steer" },
     { role: "user", text: "Start over", inTurn: "interrupt" },
   ]);
+});
+
+it("binds held runtime activity before hiding calls and prose", () => {
+  const live = liveGeneration([
+    { type: "text", text: "Private prose.\n» Adjusting the lamp…\n» Checking the wick.\n" },
+    trace[3], trace[4],
+    { type: "text", text: "» Recording the reading\nPrivate answer." },
+  ]);
+  const result = projectLive(live, [], { [task]: { state: "held", hiddenTools: ["hold_bookkeeping"] } },
+    new Set(), () => undefined);
+  expect(result.text).toBe("");
+  expect(result.toolCalls).toMatchObject([{ id: "wick", label: "Checking the wick" }]);
+  expect(result.activity).toBe("Recording the reading");
+});
+
+it("binds FIFO within a batch, repeats its last label and closes it at text or thinking", () => {
+  const assistant = entry(41, AssistantEntry.kind, { model: [fauxAssistantMessage([
+    { type: "text", text: "» Opening the shed.\n» Checking the lantern…\n" },
+    fauxToolCall("open", {}, { id: "shed" }),
+    fauxToolCall("check", {}, { id: "lantern" }),
+    fauxToolCall("check", {}, { id: "spare" }),
+    { type: "thinking", thinking: "» Thinking about the wick" },
+    fauxToolCall("check", {}, { id: "unlabeled" }),
+    { type: "text", text: "» Filling the lamp\n» Surplus label\n" },
+    fauxToolCall("fill", {}, { id: "lamp" }),
+    { type: "text", text: "The lantern is ready." },
+    fauxToolCall("close", {}, { id: "closed" }),
+    { type: "text", text: "» Ready for use.\nCarry it outside." },
+  ], { stopReason: "toolUse" })] });
+  const decisions = { [task]: { state: "stream" } } satisfies Record<string, ReviewDecision>;
+  const records = projectRecords([assistant], decisions, new Set(), "en");
+  const detail = feedDetail(records, "m_41")!;
+  expect(detail.toolCalls.map(({ id, label }) => [id, label])).toEqual([
+    ["shed", "Opening the shed"], ["lantern", "Checking the lantern"], ["spare", "Checking the lantern"],
+    ["unlabeled", undefined], ["lamp", "Filling the lamp"], ["closed", undefined],
+  ]);
+  const text = "The lantern is ready.\nReady for use.\nCarry it outside.";
+  expect(detail).toMatchObject({ text, reasoning: ["» Thinking about the wick"] });
+  expect(feedItems(records)).toMatchObject([{ text, reply: "Ready for use.\nCarry it outside." }]);
+  expect(feedSearch(records, "Carry it outside", 10)[0].snippet).not.toContain("»");
+  expect(projectRunRounds(records)[0].text).toBe(text);
+  expect(projectReplyRounds([assistant], decisions)).toEqual([{ taskId: task, text }]);
+});
+
+
+it("publishes progress from running nested slots and omits completed slot details", () => {
+  const decisions = { [task]: { state: "stream" } } satisfies Record<string, ReviewDecision>;
+  const round = entry(51, AssistantEntry.kind, { model: [fauxAssistantMessage([
+    { type: "text", text: "» Inventorying the garden\n" },
+    fauxToolCall("codemode", {}, { id: "inventory" }),
+    fauxToolCall("measure", {}, { id: "measure" }),
+  ], { stopReason: "toolUse" })] });
+  const live = liveGeneration([], false);
+  live.tools = [
+    { callId: "inventory", name: "codemode", status: "running", details: { progress: "Checking the garden" } },
+    { callId: "measure", name: "measure", status: "done", details: { progress: "Stale progress" } },
+  ];
+  live.nestedTools = [
+    { callId: "inventory/count", parentCallId: "inventory", name: "count", arguments: {}, taskId: task, parentTaskId: task, status: "running", details: { progress: "Counting row two" } },
+    { callId: "inventory/read", parentCallId: "inventory", name: "read", arguments: {}, taskId: task, parentTaskId: task, status: "done", details: { progress: "Stale progress" } },
+  ];
+  const records = projectRecords([round], decisions, new Set(), "en");
+  const calls = projectLive(live, records, decisions, new Set(), () => undefined).toolCalls;
+  expect(calls.map(({ id, label, progress }) => [id, label, progress])).toEqual([
+    ["inventory", "Inventorying the garden", "Checking the garden"],
+    ["measure", "Inventorying the garden", undefined],
+    ["inventory/count", undefined, "Counting row two"],
+    ["inventory/read", undefined, undefined],
+  ]);
+});
+
+it("keeps activity visible while Pi is still streaming a visible call's arguments", () => {
+  const decisions = { [task]: { state: "stream" } } satisfies Record<string, ReviewDecision>;
+  const live = liveGeneration([
+    { type: "text", text: "» Checking the wick\n" },
+    trace[4],
+  ], false);
+  expect(projectLive(live, [], decisions, new Set(), () => undefined)).toMatchObject({
+    text: "", toolCalls: [], activity: "Checking the wick",
+  });
+  expect(projectLive(live, [], decisions, new Set(["check_wick"]), () => undefined)).toEqual(noLiveTrace);
 });

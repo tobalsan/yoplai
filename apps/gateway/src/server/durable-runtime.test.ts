@@ -1,9 +1,12 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import Database from "better-sqlite3";
 import type { AssistantMessage } from "@earendil-works/pi-ai-durable";
 import { UserFacingError, type AgentRuntime, type DeliverySink, type ExtensionContext, type FeedDetail, type FeedWindow, type RoomRunTrace, type RuntimeMcp } from "@mage/shared";
 import { expect, it, vi } from "vitest";
 import type { DurableModelsFactory } from "../durable/models.js";
+import { RuntimeToolsEntry } from "../durable/state.js";
+import { durableStorePath } from "../durable/store-path.js";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
 import { runtimeFixture } from "../test-utils/durable-runtime.js";
 import { claudeModel, stubMaintenanceProvider } from "../test-utils/maintenance-provider.js";
@@ -50,6 +53,7 @@ it("streams a runtime agent's answer into Durable Main using its SDK and the gat
     });
     const prompt = await params.host.systemPrompt();
     expect(prompt.text).toContain("Runtime: Echo fixture");
+    expect(prompt.text).toContain("## Activity labels");
     expect(prompt.text).toContain("User messages carry a [from <name> via web] header.");
     expect(prompt.text).not.toContain("Call `turn_plan`");
     release.resolve();
@@ -149,7 +153,7 @@ it("shows native thinking and tool activity and preserves usage with a native en
       expect(await feed.json()).toMatchObject({
         live: {
           reasoning: ["Checking the trays."],
-          toolCalls: [{ id: "inspect-1", name: "inspect", arguments: { tray: 1 }, status: "running", isError: false }],
+          toolCalls: [{ id: "inspect-1", name: "inspect", arguments: { tray: 1 }, status: "done", isError: false }],
         },
       });
     });
@@ -281,11 +285,146 @@ it.each([false, true])("keeps CLI progress out of live and stored thoughts (with
   }
 });
 
+it("keeps overlapping CLI calls running independently and clears progress across abort", async () => {
+  const started = [latch(), latch(), latch(), latch()];
+  const releases = [latch(), latch(), latch(), latch()];
+  const next = latch();
+  const startNextTool = latch();
+  const finals: AssistantMessage[] = [];
+  const report: Array<(label: string) => void> = [];
+  const name = "scan_bed";
+  const run = vi.fn<AgentRuntime["run"]>().mockImplementationOnce(async ({ host, onEvent, abortSignal }) => {
+    const mcp = await host.mcp?.();
+    if (!mcp) throw new Error("Missing runtime tools");
+    onEvent({ type: "text", data: "» Scanning the garden beds\n" });
+    const scan = async (id: string, index: number) => {
+      onEvent({ type: "tool_call", id, name, arguments: { index } });
+      const response = await runtimeMcpRequest(mcp, "tools/call", {
+        name, arguments: { index }, _meta: { "claudecode/toolUseId": id },
+      });
+      const payload = await response.json();
+      onEvent({ type: "tool_result", id, name, content: "Scan complete", isError: !!payload.result?.isError });
+    };
+    const scans = [scan("left", 0), scan("right", 1)];
+    await Promise.all([started[0].promise, started[1].promise]);
+    onEvent({ type: "text", data: "The scans overlap." });
+    await Promise.all(scans);
+    void scan("center", 2).catch(() => undefined);
+    if (!abortSignal.aborted) {
+      await new Promise<void>((resolve) => abortSignal.addEventListener("abort", () => resolve(), { once: true }));
+    }
+    return { text: "", aborted: true };
+  }).mockImplementationOnce(async ({ host, onEvent }) => {
+    onEvent({ type: "tool_call", id: "center", name, arguments: {} });
+    onEvent({ type: "text", data: "Fresh reply." });
+    next.resolve();
+    await startNextTool.promise;
+    const mcp = await host.mcp?.();
+    if (!mcp) throw new Error("Missing runtime tools");
+    const result = await runtimeMcpRequest(mcp, "tools/call", {
+      name, arguments: { index: 3 }, _meta: { "claudecode/toolUseId": "center" },
+    }).then((response) => response.json());
+    onEvent({ type: "tool_result", id: "center", name, content: "Fresh result", isError: !!result.result?.isError });
+    return { text: "Fresh reply." };
+  });
+  const gateway = await startDurableTestGateway({
+    extraYaml: "sdk: echo\ntoolDeferral: { enabled: false }",
+    wrapModels: observeFinals(finals),
+    fixtureExtensions: [{
+      ...runtimeFixture(run),
+      getAgentTools: () => [{
+        name, description: "Scan one garden bed.",
+        parameters: { type: "object", properties: { index: { type: "integer" } }, required: ["index"] },
+        async execute(args, { emitProgress }) {
+          const { index } = args as { index: number };
+          report[index] = (label) => emitProgress?.({ label });
+          started[index].resolve();
+          await releases[index].promise;
+          return "Scan complete";
+        },
+      }],
+    }],
+  });
+  try {
+    const observer = await gateway.socket();
+    observer.send({ type: "subscribeFeed", agentId: "pilot" });
+    await gateway.postMessage("local", "Scan the garden", { clientSendId: "overlap-progress" });
+    await vi.waitFor(() => expect(report.filter(Boolean)).toHaveLength(2));
+    await vi.waitFor(async () => expect((await readFeed(gateway)).live?.text).toBe("The scans overlap."));
+    report[0]("Left bed one");
+    report[1]("Right bed one");
+    report[0]("Left bed two");
+    const running = [
+      { id: "left", label: "Scanning the garden beds", status: "running", progress: "Left bed two" },
+      { id: "right", label: "Scanning the garden beds", status: "running", progress: "Right bed one" },
+    ];
+    await vi.waitFor(() => expect(observer.events).toContainEqual(expect.objectContaining({
+      type: "feed_delta", live: expect.objectContaining({ reasoning: [], toolCalls: expect.arrayContaining(running.map((call) => expect.objectContaining(call))) }),
+    })));
+    releases[1].resolve();
+    await vi.waitFor(async () => {
+      const calls = (await readFeed(gateway)).live?.toolCalls;
+      expect(calls).toMatchObject([running[0], { id: "right", status: "done" }]);
+      expect(calls?.[1]).not.toHaveProperty("progress");
+    });
+    releases[0].resolve();
+    await vi.waitFor(async () => {
+      const calls = (await readFeed(gateway)).live?.toolCalls;
+      expect(calls?.slice(0, 2).map(({ id, status, progress }) => [id, status, progress])).toEqual([
+        ["left", "done", undefined], ["right", "done", undefined],
+      ]);
+    });
+    await vi.waitFor(() => expect(report[2]).toBeDefined());
+    report[2]("Center bed in progress");
+    await vi.waitFor(async () => expect((await readFeed(gateway)).live?.toolCalls.at(-1)).toMatchObject({
+      id: "center", status: "running", progress: "Center bed in progress",
+    }));
+    const { live } = await readFeed(gateway);
+    expect(await (await post(gateway, "/api/agents/pilot/stop", { runId: live?.runId })).json()).toEqual({ status: "stopped" });
+    await gateway.waitForIdle("local");
+    await gateway.postMessage("local", "Scan again", { clientSendId: "next-progress" });
+    await next.promise;
+    report[2]("Stale scan");
+    releases[2].resolve();
+    await vi.waitFor(async () => {
+      const current = (await readFeed(gateway)).live;
+      expect(current?.toolCalls).toMatchObject([{ id: "center", status: "running" }]);
+      expect(current?.toolCalls[0]).not.toHaveProperty("progress");
+    });
+    startNextTool.resolve();
+    await vi.waitFor(() => expect(report[3]).toBeDefined());
+    report[3]("Fresh scan");
+    await vi.waitFor(async () => expect((await readFeed(gateway)).live).toMatchObject({
+      reasoning: [], toolCalls: [{ id: "center", status: "running", progress: "Fresh scan" }],
+    }));
+    releases[3].resolve();
+    const answer = (await gateway.waitForIdle("local")).items.at(-1)!;
+    expect(finals.at(-1)?.content).toEqual([{ type: "text", text: "Fresh reply." }]);
+    const detail = await (await gateway.request("local", "/api/agents/pilot/feed/messages/" + answer.id)).json();
+    expect(detail.toolCalls).toMatchObject([{ id: "center", status: "done" }]);
+    expect(detail.toolCalls[0]).not.toHaveProperty("progress");
+    const db = new Database(durableStorePath(gateway.home, "pilot"), { readonly: true });
+    try {
+      const row = db.prepare("select record from entries where json_extract(record, '$.kind') = ? order by id desc")
+        .get(RuntimeToolsEntry.kind) as { record: string };
+      expect(row.record).toContain("Fresh result");
+      expect(row.record).not.toContain("Fresh scan");
+      expect(row.record).not.toContain('"progress"');
+    } finally {
+      db.close();
+    }
+  } finally {
+    releases.forEach(({ resolve }) => resolve());
+    startNextTool.resolve();
+    await gateway.close();
+  }
+}, 15000);
+
 it("places a native call after the thinking that preceded it when the streamed text is dropped", async () => {
   const gateway = await startDurableTestGateway({
     extraYaml: "sdk: echo",
     fixtureExtensions: [runtimeFixture(async ({ onEvent }) => {
-      onEvent({ type: "text", data: "Partial words" });
+      onEvent({ type: "text", data: "Partial words\n» Checking the tray\n" });
       onEvent({ type: "tool_call", id: "peek", name: "peek", arguments: {} });
       onEvent({ type: "thinking", data: "Decided." });
       return { text: "" };
@@ -296,6 +435,17 @@ it("places a native call after the thinking that preceded it when the streamed t
     const answer = (await readFeed(gateway)).items.at(-1)!;
     const detail: FeedDetail = await (await gateway.request("local", "/api/agents/pilot/feed/messages/" + answer.id)).json();
     expect(detail.parts!.map((part) => part.type === "tool" ? "tool" : part.type)).toEqual(["tool", "thinking"]);
+    expect(detail.toolCalls[0]).not.toHaveProperty("label");
+    const db = new Database(durableStorePath(gateway.home, "pilot"), { readonly: true });
+    try {
+      const row = db.prepare("select record from entries where json_extract(record, '$.kind') = ?")
+        .get(RuntimeToolsEntry.kind) as { record: string };
+      expect(JSON.parse(row.record).data).toMatchObject([{ id: "peek", name: "peek" }]);
+      expect(row.record).not.toContain("Partial words");
+      expect(row.record).not.toContain("Checking the tray");
+    } finally {
+      db.close();
+    }
   } finally {
     await gateway.close();
   }
@@ -307,11 +457,12 @@ it("keeps narration, thinking and tool calls in the order they happened, live an
     extraYaml: "sdk: echo",
     fixtureExtensions: [runtimeFixture(async ({ onEvent }) => {
       onEvent({ type: "text", data: "Reading the " });
-      onEvent({ type: "text", data: "trays." });
+      onEvent({ type: "text", data: "trays.\n» Reading the garden trays…\n" });
       onEvent({ type: "tool_call", id: "read-1", name: "read", arguments: {} });
       onEvent({ type: "tool_result", id: "read-1", name: "read", content: "ok", isError: false });
       onEvent({ type: "text", data: "Now watering." });
-      onEvent({ type: "thinking", data: "Which tray?" });
+      onEvent({ type: "thinking", data: "Which tray?\n» A thought, not a label" });
+      onEvent({ type: "text", data: "» Watering the garden tray\n" });
       onEvent({ type: "tool_call", id: "water-1", name: "water", arguments: {} });
       onEvent({ type: "tool_result", id: "water-1", name: "water", content: "ok", isError: false });
       onEvent({ type: "text", data: "All watered." });
@@ -321,19 +472,23 @@ it("keeps narration, thinking and tool calls in the order they happened, live an
   });
   const order = (parts: NonNullable<FeedDetail["parts"]>) =>
     parts.map((part) => part.type === "tool" ? "tool:" + part.call.id : part.type === "text" ? "text:" + part.text : "thinking:" + part.thinking);
-  const expected = ["text:Reading the trays.", "tool:read-1", "text:Now watering.", "thinking:Which tray?", "tool:water-1", "text:All watered."];
+  const expected = ["text:Reading the trays.\n", "tool:read-1", "text:Now watering.", "thinking:Which tray?\n» A thought, not a label", "tool:water-1", "text:All watered."];
   try {
     expect((await gateway.postMessage("local", "Water", { clientSendId: "order" })).status).toBe(202);
     await vi.waitFor(async () => {
       const feed = await (await gateway.request("local", "/api/agents/pilot/feed")).json();
       expect(order(feed.live.parts)).toEqual(expected);
+      expect(feed.live.toolCalls.map(({ label }: { label?: string }) => label)).toEqual(["Reading the garden trays", "Watering the garden tray"]);
     });
     release.resolve();
     const answer = (await gateway.waitForIdle("local")).items.at(-1)!;
     expect(answer).toMatchObject({ role: "assistant" });
     const read = async () => (await (await gateway.request("local", "/api/agents/pilot/feed/messages/" + answer.id)).json() as FeedDetail);
     expect(order((await read()).parts!)).toEqual(expected);
-    expect(order((await read()).parts!)).toEqual(expected);
+    await gateway.restart();
+    const reloaded = await read();
+    expect(order(reloaded.parts!)).toEqual(expected);
+    expect(reloaded.toolCalls.map(({ label }) => label)).toEqual(["Reading the garden trays", "Watering the garden tray"]);
   } finally {
     release.resolve();
     await gateway.close();

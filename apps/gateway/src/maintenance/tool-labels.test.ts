@@ -36,6 +36,15 @@ describe("tool label generation", () => {
     expect(complete).toHaveBeenCalledTimes(1);
   });
 
+  it("asks the maintenance model for present-participle labels", async () => {
+    const complete = vi.fn().mockResolvedValue("Listing orchards");
+    setToolLabelDepsForTests({ filePath, complete, hasMaintenanceModel: () => true });
+    await generateToolLabel({ agentId: "a", toolName: "list_orchards", args: {} });
+    expect(complete).toHaveBeenCalledWith(expect.objectContaining({
+      system: expect.stringContaining("ONE present-participle, sentence-case label"),
+    }));
+  });
+
   it("passes the run session id so session-routed providers accept it", async () => {
     const complete = vi.fn().mockResolvedValue("Did thing");
     setToolLabelDepsForTests({ filePath, complete, hasMaintenanceModel: () => true });

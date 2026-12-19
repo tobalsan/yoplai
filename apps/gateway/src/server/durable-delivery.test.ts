@@ -92,9 +92,10 @@ it.each([slackDm, discordDm])("delivers the public Main answer once on $surface 
     },
   });
   try {
+    gateway.script("» Checking the tray\nThe seedlings are ready.");
     expect(await ctx.submitChannelInput?.(input)).toMatchObject({ status: "admitted", duplicate: false });
     await vi.waitFor(async () => {
-      expect(await fs.readFile(posts, "utf8")).toBe(JSON.stringify({ destination: input.route.destination, text: "The seedlings are ready." }) + "\n");
+      expect(await fs.readFile(posts, "utf8")).toBe(JSON.stringify({ destination: input.route.destination, text: "Checking the tray\nThe seedlings are ready." }) + "\n");
     }, 3500);
     await gateway.restart();
     const replay = { ...input, route: {
@@ -104,7 +105,7 @@ it.each([slackDm, discordDm])("delivers the public Main answer once on $surface 
     const window = await (await gateway.request("local", feed)).json();
     expect(window.items).toMatchObject([
       { role: "user", sender: "Morgan", surface: input.surface, text: "Check the seedlings." },
-      { role: "assistant", text: "The seedlings are ready." },
+      { role: "assistant", text: "Checking the tray\nThe seedlings are ready." },
     ]);
     expect(gateway.callCount()).toBe(1);
     expect((await fs.readFile(posts, "utf8")).trim().split("\n")).toHaveLength(1);

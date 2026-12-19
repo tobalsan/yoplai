@@ -1,3 +1,4 @@
+import type { RuntimeLiveTools } from "./runtime.js";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { AgentDoc, AssistantEntry, CompactionEntry, LiveDoc, ToolResultEntry, type Conversation, type ConversationId, type ConversationView, type Cursor, type EntryId, type EntryQuery, type EntryRecord, type Harness, type LiveState, type RunFailure, type Storage, type SubmissionId, type Tx } from "@earendil-works/pi-durable";
 import type { AgentConfig, DeliveryFile, FeedItem, FeedLive, FeedWindow, RoomRunTrace, TurnPlan } from "@mage/shared";
@@ -80,6 +81,7 @@ export class DurableFeed {
     private readonly viewFor: (conversation: Conversation, id: string) => unknown,
     private readonly deliveries: DeliveryQueue,
     private readonly storage: Pick<Storage, "scanSubmissions">,
+    private readonly runtimeToolsFor: (conversation: Conversation) => RuntimeLiveTools | undefined,
   ) {}
 
   private async scan(conversation: Conversation, query: Omit<EntryQuery, "conversationId">, boundaries?: number) {
@@ -548,9 +550,10 @@ export class DurableFeed {
     }
     // The task decision carries the CLI catalog's hidden names even without a preloaded projection.
     const review = source ? source.review : await this.harness.snapshot(ReviewDoc, conversation.id, context);
+    const runtimeTools = this.runtimeToolsFor(conversation);
     return {
       ...projectLive(live, source?.records ?? [], review?.byTask ?? {}, source?.hiddenNames ?? this.invisibleNames(observed.selected),
-        (id) => this.viewFor(conversation, id)),
+        (id) => this.viewFor(conversation, id), runtimeTools?.task === live.run.taskId ? runtimeTools : undefined),
       runId: await runIdFor(this.harness, conversation, live.run),
       ...(plan ? { plan } : {}),
     };
