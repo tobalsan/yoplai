@@ -658,7 +658,7 @@ export function DurableThreadTabs(props: {
           <button id={mainId} type="button" role="tab" class="durable-thread-tab" aria-selected={mainActive()}
             aria-label={threads.rootLabel} aria-describedby={threads.working() ? mainId + "-working-main" : undefined}
             tabIndex={mainActive() ? 0 : -1} onClick={() => threads.select()} onKeyDown={navigateTabs}>
-            <Show when={threads.working()}><ThreadWorking id={mainId + "-working-main"} /></Show>
+            <Show when={threads.working()}><ThreadWorking descriptionId={mainId + "-working-main"} /></Show>
             <span class="durable-thread-label">{threads.rootLabel}</span>
           </button>
           <Show when={threads.unread()}>
@@ -705,7 +705,7 @@ export function DurableThreadTabs(props: {
                 onDragEnd={endDrag}
                 onClick={() => threads.select(id)} onDblClick={() => startRename(id)}
                 onKeyDown={(event) => navigateTabs(event, id)}>
-                <Show when={working()}><ThreadWorking id={mainId + "-working-" + id} /></Show>
+                <Show when={working()}><ThreadWorking descriptionId={mainId + "-working-" + id} /></Show>
                 <span class="durable-thread-label">{thread().title}</span>
               </button>
             }>
