@@ -871,7 +871,7 @@ html.durable-agent-grabbing * {
   cursor: pointer;
 }
 
-.durable-room-empty button .lucide { width: 10px; height: 10px; }
+.durable-room-empty button .lucide { margin-inline: -3px; }
 .durable-room-empty button:hover { text-decoration: underline; }
 
 .new-room-form,
