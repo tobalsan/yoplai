@@ -59,7 +59,9 @@ function savedFrame(frame: DashboardFrame): NonNullable<SavedAppViews["tabs"][nu
 }
 export type AppViewTab = AppView | { key: string; frame: DashboardFrame };
 
-export type AppViews = ReturnType<typeof createAppViews>;
+export type AppViews = ReturnType<typeof createAppViews> & {
+  beforeUserOpen?: (open: () => void) => void;
+};
 
 export function viewKey(view: Pick<McpAppViewReference, "server" | "resourceUri" | "file" | "key">): string {
   const key = view.key ?? view.file?.filename;

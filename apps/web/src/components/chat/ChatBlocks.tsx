@@ -180,13 +180,28 @@ export function McpAppToolRow(props: { agentId: string; gateway?: string; gatewa
     const latest = view()?.latest.result?.view;
     return latest?.title ?? latest?.file?.title ?? latest?.file?.filename ?? file()?.title ?? file()?.filename ?? (dashboard() ? "Dashboard" : latest?.server ?? "View");
   };
+  const beforeUserOpen = (open: () => void) => props.appViews.beforeUserOpen ? props.appViews.beforeUserOpen(open) : open();
   function reveal() {
-    if (hasTab()) props.appViews.activate(view()!.key);
-    const target = hasTab()
-      ? document.querySelector<HTMLElement>(".chat-side-panel")
-      : document.getElementById(`mcp-app-${view()?.host.id}`);
-    target?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-    target?.focus();
+    const current = view();
+    if (!current) return;
+    const focus = (target: HTMLElement | null) => {
+      target?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      target?.focus();
+    };
+    if (props.appViews.isTab(current.key)) beforeUserOpen(() => {
+      if (!props.appViews.isTab(current.key)) return;
+      props.appViews.activate(current.key);
+      focus(document.querySelector<HTMLElement>(".chat-side-panel"));
+    });
+    else focus(document.getElementById(`mcp-app-${current.host.id}`));
+  }
+  function expand() {
+    const key = view()?.key;
+    if (key) beforeUserOpen(() => props.appViews.open(key));
+  }
+  function beforeUserModeChange(change: () => void) {
+    const key = view()?.key;
+    if (key) beforeUserOpen(() => { if (view()?.key === key) change(); });
   }
   return <div class="mcp-app-tool-row" id={`mcp-app-${props.toolCallId}`} tabIndex={-1}>
     <Switch fallback={<p role="status">Loading view…</p>}>
@@ -206,12 +221,15 @@ export function McpAppToolRow(props: { agentId: string; gateway?: string; gatewa
         </Show>
       </Match>
       <Match when={(dashboard() || extensionFrame()) && captured() && !!props.sessionId}>
-        <CapturedFrameView kind={extensionFrame() ? "extension" : "dashboard"} agentId={props.agentId} gateway={props.gateway} gatewayPending={props.gatewayPending} sessionId={props.sessionId!} callId={() => view()!.latest.id} startCallId={props.appViews.shownCallOf(view()!.key)} onShown={(callId) => { const key = view()?.key; if (key) props.appViews.reportShown(key, callId); }} mode="inline" onExpand={() => props.appViews.open(view()!.key)} />
+        <CapturedFrameView kind={extensionFrame() ? "extension" : "dashboard"} agentId={props.agentId} gateway={props.gateway} gatewayPending={props.gatewayPending} sessionId={props.sessionId!} callId={() => view()!.latest.id} startCallId={props.appViews.shownCallOf(view()!.key)} onShown={(callId) => { const key = view()?.key; if (key) props.appViews.reportShown(key, callId); }} mode="inline" onExpand={expand} />
       </Match>
       <Match when={settled() && appsAvailable() !== undefined && (appsAvailable() === false || !captured() || props.sessionId !== undefined)}>
         <Show when={captured() && appsAvailable() === true && !!props.sessionId}
           fallback={<><pre class="tool-code">{getToolResultText(props.result)}</pre><p role="status">View unavailable</p></>}>
-          <McpAppView agentId={props.agentId} sessionId={props.sessionId!} viewKey={view()!.key} callId={() => view()!.latest.id} text={view()?.latest.text ?? getToolResultText(props.result)} mode="inline" startCallId={props.appViews.shownCallOf(view()!.key)} fileOf={props.appViews.fileOf} onShown={(callId) => { const key = view()?.key; if (key) props.appViews.reportShown(key, callId); }} onDisplayMode={(mode) => { if (mode === "fullscreen") props.appViews.open(view()!.key); }} onUserMessage={props.onUserMessage ? (text) => props.onUserMessage!(view()!.key, text) : undefined} />
+          <McpAppView agentId={props.agentId} sessionId={props.sessionId!} viewKey={view()!.key} callId={() => view()!.latest.id} text={view()?.latest.text ?? getToolResultText(props.result)} mode="inline" startCallId={props.appViews.shownCallOf(view()!.key)} fileOf={props.appViews.fileOf} onShown={(callId) => { const key = view()?.key; if (key) props.appViews.reportShown(key, callId); }} beforeUserModeChange={beforeUserModeChange} onDisplayMode={(mode) => {
+            const key = view()?.key;
+            if (mode === "fullscreen" && key) props.appViews.open(key);
+          }} onUserMessage={props.onUserMessage ? (text) => props.onUserMessage!(view()!.key, text) : undefined} />
         </Show>
       </Match>
     </Switch>

@@ -3091,11 +3091,18 @@ describe("ChatView abort handling", () => {
         if (shell) await waitFor(() => expect(queryByRole(container, "tab", { name: /^Glaze/ })).not.toBeNull());
         expect(!!queryByRole(container, "tab", { name: "Main" })).toBe(shell);
         expect(!!queryByRole(container, "button", { name: "Memory" })).toBe(shell && !phone);
+        expect(!!queryByRole(container, "button", { name: "Agent tools" })).toBe(shell && phone);
         const more = getByRole(container, "button", { name: "More" });
         more.click();
         expect(!!queryByRole(container, "menuitem", { name: "New chat" })).toBe(!shell);
         more.click();
         if (phone) {
+          const tools = getByRole(container, "button", { name: "Agent tools" });
+          tools.click();
+          expect(tools.getAttribute("aria-pressed")).toBe("true");
+          expect(getByRole(container, "tab", { name: "Memory", selected: true })).toBeTruthy();
+          tools.click();
+          expect(tools.getAttribute("aria-pressed")).toBe("false");
           expect(queryByRole(container, "button", { name: "Agent settings" })).toBeNull();
           expect(queryByRole(container, "button", { name: "Device: Ask" })).toBeNull();
           more.click();
@@ -3105,9 +3112,9 @@ describe("ChatView abort handling", () => {
           fireEvent.keyDown(device, { key: "Escape" });
           more.click();
           getByRole(container, "menuitemcheckbox", { name: "Memory" }).click();
-          expect(getByRole(container, "region", { name: "What Cedar remembers" })).toBeTruthy();
-          getByRole(container, "button", { name: "Close Memory" }).click();
-          expect(queryByRole(container, "region", { name: "What Cedar remembers" })).toBeNull();
+          expect(getByRole(container, "region", { name: "Memory" })).toBeTruthy();
+          getByRole(container, "button", { name: "Close panel" }).click();
+          expect(queryByRole(container, "region", { name: "Memory" })).toBeNull();
           more.click();
           getByRole(container, "menuitem", { name: "Agent settings" }).click();
           getByRole(container, "button", { name: "Close agent settings" }).click();
@@ -4554,6 +4561,10 @@ describe("ChatView abort handling", () => {
     };
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), "http://localhost");
+      if (url.pathname.endsWith("/memory")) return Response.json({
+        topics: [], plan: { goals: [], nextSteps: [], updatedAt: null },
+        gauge: { inputTokens: 0, ceilingTokens: null },
+      });
       if (url.pathname.endsWith("/subagents")) {
         expect(url.searchParams.get("conversation")).toBe(conversation);
         return Response.json({ items: [{ ...run, updates: [{ text: latest, at: startedAt, kind: "text" }],
@@ -4596,7 +4607,12 @@ describe("ChatView abort handling", () => {
       expect(getByText(container, "Comparing plots…")).toBeTruthy();
       fireEvent.click(getByRole(container, "button", { name: "Copy run ID" }));
       expect(clipboard).toHaveBeenCalledWith("survey");
+      const memory = getByRole(container, "button", { name: "Memory" });
+      memory.click();
+      expect(getByRole(container, "region", { name: "Memory" })).toBeTruthy();
       fireEvent.click(getByRole(container, "button", { name: "View log" }));
+      expect(queryByRole(container, "region", { name: "Memory" })).toBeNull();
+      expect(memory.getAttribute("aria-pressed")).toBe("false");
       await waitFor(() => expect(queryByText(container, "Loading log…")).not.toBeNull());
       emit();
       emit();

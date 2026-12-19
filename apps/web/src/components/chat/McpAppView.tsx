@@ -26,7 +26,7 @@ function isRpcMessage(value: unknown): value is RpcMessage {
   return !!error && typeof error === "object" && !Array.isArray(error) && Number.isInteger(error.code) && typeof error.message === "string";
 }
 
-export function McpAppView(props: { agentId: string; sessionId: string; viewKey: string; callId: () => string; text: string; mode: "inline" | "panel"; onDisplayMode?: (mode: "inline" | "fullscreen") => void; onUserMessage?: (text: string) => Promise<void>; fileOf?: (callId: string) => McpAppFile | undefined; onShown?: (callId: string | undefined) => void; startCallId?: string }) {
+export function McpAppView(props: { agentId: string; sessionId: string; viewKey: string; callId: () => string; text: string; mode: "inline" | "panel"; beforeUserModeChange?: (change: () => void) => void; onDisplayMode?: (mode: "inline" | "fullscreen") => void; onUserMessage?: (text: string) => Promise<void>; fileOf?: (callId: string) => McpAppFile | undefined; onShown?: (callId: string | undefined) => void; startCallId?: string }) {
   const [view, setView] = createSignal<McpAppViewData>();
   // A moved host starts at the last shown call, then updates in place, so a failed update keeps it.
   const [shownCallId, setShownCallId] = createSignal(props.startCallId ?? props.callId());
@@ -408,7 +408,11 @@ export function McpAppView(props: { agentId: string; sessionId: string; viewKey:
       </Show>
       <Show when={!!props.onDisplayMode && (props.mode === "panel" || (ready() && allowedModes().includes("fullscreen")))}><Button variant="ghost" icon={props.mode === "panel" ? "minimize-2" : "maximize-2"} aria-label={props.mode === "panel" ? "Collapse" : "Expand"} title={props.mode === "panel" ? "Collapse" : "Expand"} onClick={() => {
         if (props.mode !== "panel" && viewable()) openViewer(1);
-        else switchCurrent?.(props.mode === "panel" ? "inline" : "fullscreen");
+        else {
+          const change = () => switchCurrent?.(props.mode === "panel" ? "inline" : "fullscreen");
+          if (props.beforeUserModeChange) props.beforeUserModeChange(change);
+          else change();
+        }
       }}>{null}</Button></Show>
     </header></Show>
     <Show when={failed()}><p role="status">View unavailable</p><pre style={{ "white-space": "pre-wrap", "overflow-wrap": "anywhere" }}>{props.text}</pre></Show>

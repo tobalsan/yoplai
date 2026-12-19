@@ -7,8 +7,8 @@
           flex: none;
           min-height: 0;
           margin-left: 6px;
-          background: var(--surface-0);
-          border-left: 1px solid var(--border-default);
+          background: var(--surface);
+          border-left: 1px solid var(--line);
         }
 
         .chat-panel-resizer {
@@ -31,7 +31,7 @@
           left: 6px;
           width: 3px;
           border-radius: 2px;
-          background: var(--primary);
+          background: var(--ink);
           opacity: 0;
           transition: opacity 150ms ease;
         }
@@ -58,13 +58,13 @@
           display: flex;
           flex-shrink: 0;
           overflow-x: auto;
-          border-bottom: 1px solid var(--border-default);
+          border-bottom: 1px solid var(--line);
           scrollbar-width: thin;
-          scrollbar-color: var(--border-default) transparent;
+          scrollbar-color: var(--line) transparent;
         }
         .chat-panel-tab { position: relative; display: flex; flex: 0 0 auto; max-width: 240px; }
         .chat-panel-drop-before::before,
-        .chat-panel-drop-after::after { content: ""; position: absolute; top: 4px; bottom: 4px; width: 2px; background: var(--primary); pointer-events: none; }
+        .chat-panel-drop-after::after { content: ""; position: absolute; top: 4px; bottom: 4px; width: 2px; background: var(--ink); pointer-events: none; }
         .chat-panel-drop-before::before { left: 0; }
         .chat-panel-drop-after::after { right: 0; }
         .chat-panel-tab button {
@@ -76,13 +76,13 @@
           padding: 8px;
           border: 0;
           background: transparent;
-          color: var(--text-secondary);
+          color: var(--ink-muted);
           font: inherit;
           font-size: 13px;
           cursor: pointer;
         }
-        .chat-panel-tab button:hover { background: var(--surface-1); color: var(--text-primary); }
-        .chat-panel-tab button[aria-selected="true"] { background: var(--surface-1); color: var(--primary); }
+        .chat-panel-tab button:hover { background: var(--hover); color: var(--ink); }
+        .chat-panel-tab button[aria-selected="true"] { background: var(--hover); color: var(--ink); }
         .chat-panel-tab button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
         .chat-panel-tab-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .chat-panel-tab .chat-panel-tab-close { flex-shrink: 0; justify-content: center; width: 40px; }
@@ -108,20 +108,20 @@
           gap: 0;
           border-radius: 8px;
           background: transparent;
-          color: var(--text-secondary);
+          color: var(--ink-muted);
           font-size: 14px;
         }
         .mcp-app-view-header > .ui-button:hover,
         .mcp-app-view-header > .file-download:hover {
-          background: var(--bg-raised);
-          color: var(--text-primary);
+          background: var(--raised);
+          color: var(--ink);
         }
 
 .subagent-log-header {
   align-items: center;
   justify-content: space-between;
   padding-inline-start: 12px;
-  color: var(--text-primary);
+  color: var(--ink);
   font-size: 13px;
 }
 .subagent-log-entries {
@@ -131,7 +131,99 @@
   gap: 10px;
   overflow: auto;
   padding: 12px;
-  color: var(--text-secondary);
+  color: var(--ink-muted);
   font-size: 13px;
 }
 .subagent-log-entries > * { flex-shrink: 0; }
+
+.chat-artifact-layer { display: contents; }
+.chat-artifact-layer[hidden] { display: none; }
+
+.chat-side-panel-overlay.chat-side-panel-phone-stage {
+  position: absolute;
+  inset: 0;
+  width: auto !important;
+  padding-top: 0;
+  border: 0;
+  animation: none;
+}
+
+.panel-surface {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--surface);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+.panel-surface-header {
+  display: flex;
+  flex: 0 0 40px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px 0 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.panel-surface-header h2 {
+  overflow: hidden;
+  margin: 0;
+  font: 600 15px/20px var(--font);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.panel-surface-header .chat-toolbar-button {
+  flex: none;
+  width: 30px;
+  height: 30px;
+}
+
+.panel-surface-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 20px 20px 32px;
+}
+
+.panel-surface-header:has(.panel-surface-tabs) { padding-left: 8px; }
+
+.panel-surface-tabs {
+  display: flex;
+  flex: 1;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.panel-surface-tabs button {
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--ink-muted);
+  font: 500 13px/18px var(--font);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.panel-surface-tabs button:hover { background: var(--hover); }
+.panel-surface-tabs button[aria-selected="true"] { background: var(--selected); color: var(--ink); }
+.panel-surface-tabs button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+
+.panel-tool-button { position: relative; }
+.panel-attention {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--r-full);
+  background: var(--warning);
+  box-shadow: 0 0 0 2px var(--canvas);
+}
+.panel-tool-button:hover .panel-attention { box-shadow: 0 0 0 2px var(--hover); }
+.panel-tool-button[aria-pressed="true"] .panel-attention { box-shadow: 0 0 0 2px var(--selected); }

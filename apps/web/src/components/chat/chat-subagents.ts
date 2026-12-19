@@ -9,12 +9,16 @@ export function subagentElapsed(started: number, ended: number) {
   return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`;
 }
 
-export function createChatSubagents(agentId: string, conversation: string, showReport: (run: SubagentRun) => void) {
+export function createChatSubagents(agentId: string, conversation: string, showReport: (run: SubagentRun) => void, beforeOpen?: (open: () => void) => void) {
   const [runs, setRuns] = createSignal<SubagentRun[]>([]);
   const [disabled, setDisabled] = createSignal(false);
   const [calls, setCalls] = createSignal<{ id: string; running: boolean }[]>([]);
   const [now, setNow] = createSignal(Date.now());
-  const [log, openLog] = createSignal<SubagentRun>();
+  const [log, setLog] = createSignal<SubagentRun>();
+  const openLog = (run: SubagentRun | undefined) => {
+    if (run && beforeOpen) beforeOpen(() => setLog(run));
+    else setLog(run);
+  };
   const [logRevision, setLogRevision] = createSignal(0);
   const firstSeen = new Map<string, number>();
   const lifetime = new AbortController();

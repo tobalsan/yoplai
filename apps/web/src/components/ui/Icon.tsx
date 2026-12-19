@@ -84,6 +84,8 @@ import {
   Monitor,
   Palette,
   PanelLeft,
+  PanelRight,
+
   Paperclip,
   Pen,
   Pencil,
@@ -216,6 +218,8 @@ const icons = {
   monitor: Monitor,
   palette: Palette,
   "panel-left": PanelLeft,
+  "panel-right": PanelRight,
+
   paperclip: Paperclip,
   pen: Pen,
   pencil: Pencil,
