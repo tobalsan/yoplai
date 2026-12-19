@@ -1,4 +1,5 @@
 import { Icon } from "./ui/Icon";
+import { createPanelHost, PanelButtons, PanelSurface, type PanelDefinition } from "./ui/PanelHost";
 import { createFileDrop } from "./chat/file-drop";
 import { ComposerAttachmentNotices } from "./chat/PendingAttachments";
 import { ComposerSend, ComposerSurface } from "./chat/ComposerSurface";
@@ -291,13 +292,6 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
     });
   };
   const requestSettingsClose = () => afterSettings(focusSettingsTrigger);
-  useBeforeLeave((event) => {
-    if (!settingsOpen()) return;
-    if (settingsSaving()) { event.preventDefault(); return; }
-    if (!settingsDirty()) { closeSettings(); return; }
-    event.preventDefault();
-    afterSettings(() => event.retry(true));
-  });
   createEffect(() => {
     if (!settingsOpen()) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -350,14 +344,36 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
   };
   const dashboardFromUrl = () => typeof searchParams.dashboard === "string" ? searchParams.dashboard : undefined;
   if (dashboardFromUrl() && searchParams.new === "1" && !explicitSessionId()) startNewChat(params.agentId);
-  const [memoryOpen, setMemoryOpen] = createSignal(false);
-  const [memoryActive, setMemoryActive] = createSignal(false);
   const [memoryRead, { refetch: refreshMemory, mutate: mutateMemory }] = createResource(() => shell() ? params.agentId : undefined, async (id) => {
     try { return { id, data: await fetchMemory(id), fetchedAt: Date.now(), error: false }; }
     catch { return { id, data: undefined, fetchedAt: undefined, error: true }; }
   });
   const memory = () => memoryRead.latest?.id === params.agentId ? memoryRead.latest : undefined;
-  const memoryShown = () => shell() && memoryOpen();
+  const memoryUse = () => memoryFraction(memory()?.data?.gauge);
+  const memoryRing = () => <span class="memory-ring" aria-hidden="true"
+    classList={{ "memory-full": memoryUse() >= 0.7 }}
+    style={{ "--memory-fill": `${memoryUse() * 100}%` }} />;
+  // Register agent panels here in toolbar and phone tab order.
+  const memoryPanel: PanelDefinition = {
+    id: "memory",
+    label: "Memory",
+    title: () => `What ${agent()?.name ?? "the agent"} remembers`,
+    icon: memoryRing,
+    detail: () => memoryUse() >= 0.7 ? "Getting full" : undefined,
+    onOpen: () => void refreshMemory(),
+    content: () => <MemoryPanel agentName={agent()?.name ?? "the agent"}
+      data={memory()?.data} fetchedAt={memory()?.fetchedAt} loading={memoryRead.loading} error={memory()?.error}
+      retry={() => void refreshMemory()} jump={jumpToMemoryRef} openThread={(id) => void threads.open(id)} dropTopic={dropTopic} />,
+  };
+  const panels = createPanelHost(() => shell() ? [memoryPanel] : [], "agent-chat");
+  useBeforeLeave((event) => {
+    if (event.defaultPrevented) return;
+    if (settingsOpen() && settingsSaving()) { event.preventDefault(); return; }
+    if (panels.dirty() || (settingsOpen() && settingsDirty())) {
+      event.preventDefault();
+      afterSettings(() => panels.close(() => event.retry(true)));
+    } else if (settingsOpen()) closeSettings();
+  });
   const dropTopic = async (id: string, title: string) => {
     const agentId = params.agentId;
     await dropMemoryTopic(agentId, id, title);
@@ -376,9 +392,9 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
       const topics = current.data.topics.map((topic) => topic.threadId === removedId ? { ...topic, threadId: undefined } : topic);
       return { ...current, data: { ...current.data, topics } };
     });
-    if (memoryShown()) void refreshMemory();
+    if (panels.isOpen("memory")) void refreshMemory();
   });
-  createEffect(on(() => params.agentId, () => { setMemoryOpen(false); setMemoryActive(false); }, { defer: true }));
+  createEffect(on(() => params.agentId, () => panels.close(), { defer: true }));
   const [suggestions] = createResource(
     () => [params.agentId, explicitSessionId()] as const,
     ([agentId]) => fetchAgentSuggestions(agentId)
@@ -495,7 +511,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
       AbortSignal.any([requests.signal, AbortSignal.timeout(15_000)]), thread);
     const feed = createFeedWindow(read, preserveFeedScroll);
     const details = createFeedDetails((id, signal) => fetchFeedDetail(agentId, id, signal, thread), preserveFeedScroll);
-    const subagents = createChatSubagents(agentId, thread ? `thread:${thread}` : "main", (run) => void jumpToSubagentReport(run));
+    const subagents = createChatSubagents(agentId, thread ? `thread:${thread}` : "main", (run) => void jumpToSubagentReport(run), panels.close);
     const scope = currentSession();
     let offlineNotice: ReturnType<typeof durableSendNotice>;
     const watch = thread ? watchThreadFeed(agentId, () => {
@@ -1309,7 +1325,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
     if (result.status === "already_finished") showToast("Run already finished.");
   };
 
-  const startFreshChat = (agentId: string) => {
+  const startFreshChat = (agentId: string) => panels.close(() => {
     appViews.close();
     annotations.reset();
     session.startNewChat(agentId);
@@ -1318,7 +1334,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
     setInput("");
     navigate(`/chat/${encodeURIComponent(agentId)}`);
     requestAnimationFrame(() => textareaRef?.focus());
-  };
+  });
 
   let openedDashboard: string | undefined;
   createEffect(() => {
@@ -1332,11 +1348,14 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
     const gateway = chatGateway();
     const open = (title: string) => {
       if (params.agentId !== agentId || openedDashboard !== link) return;
-      if (!agent.error) {
-        appViews.openFrame({ kind: "dashboard", id, title, ...(gateway ? { gateway } : {}) });
-        setMemoryActive(false);
-      }
-      setSearchParams({ dashboard: undefined, new: undefined }, { replace: true });
+      panels.close(() => {
+        if (params.agentId !== agentId || openedDashboard !== link) return;
+        if (!agent.error) {
+          feedChat()?.subagents.openLog(undefined);
+          appViews.openFrame({ kind: "dashboard", id, title, ...(gateway ? { gateway } : {}) });
+        }
+        setSearchParams({ dashboard: undefined, new: undefined }, { replace: true });
+      });
     };
     if (mainLink && agent()?.durable === true) {
       // Let the shell resolve before opening the dashboard replaces the URL.
@@ -1389,17 +1408,20 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
   const agentWorking = () => modeEnabled() ? !!agentActivity(params.agentId)?.running : isStreaming();
   const agentSubtitle = () => agent()?.role?.trim() || agent()?.description;
   const toggleSettings = () => settingsOpen() ? requestSettingsClose() : setSettingsOpen(true);
-  const memoryPressed = () => memoryShown() && memoryActive();
-  const memoryUse = () => memoryFraction(memory()?.data?.gauge);
-  const toggleMemory = () => {
-    if (memoryPressed()) { setMemoryOpen(false); return; }
-    setMemoryOpen(true);
-    setMemoryActive(true);
-    void refreshMemory();
+  const log = () => feedChat()?.subagents.log();
+  createEffect(on(panels.active, (active) => {
+    if (active) feedChat()?.subagents.openLog(undefined);
+  }));
+  const viewsCovered = () => !!(log() || panels.active());
+  const showArtifact = (action: () => void) => panels.close(() => {
+    feedChat()?.subagents.openLog(undefined);
+    action();
+  });
+  const userAppViews = {
+    ...appViews,
+    activeKey: () => viewsCovered() ? undefined : appViews.activeKey(),
+    beforeUserOpen: showArtifact,
   };
-  const memoryRing = () => <span class="memory-ring" aria-hidden="true"
-    classList={{ "memory-full": memoryUse() >= 0.7 }}
-    style={{ "--memory-fill": `${memoryUse() * 100}%` }} />;
   const deviceControl = (visible?: () => boolean) => (
     <Show when={agent()?.gateway}>
       {(gateway) => <DeviceSettingsControl agentId={params.agentId} gateway={gateway()}
@@ -1450,14 +1472,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
               <Icon name="sliders-horizontal" />
             </button>
           </Tooltip>
-          <Show when={shell()}>
-            <Tooltip label="Memory" detail={memoryUse() >= 0.7 ? "Getting full" : undefined} placement="bottom">
-              <button type="button" class="chat-toolbar-button" aria-label="Memory"
-                aria-pressed={memoryPressed()} onClick={toggleMemory}>
-                {memoryRing()}
-              </button>
-            </Tooltip>
-          </Show>
+          <PanelButtons host={panels} />
         </div>
       </Show>
       <ChatSettingsMenu
@@ -1474,7 +1489,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
         phoneDevice={isPhone() ? deviceControl : undefined}
         phoneTools={isPhone() ? (close) => <>
           <Show when={shell()}>
-            <button type="button" role="menuitemcheckbox" aria-checked={memoryPressed()} onClick={() => { close(); toggleMemory(); }}>
+            <button type="button" role="menuitemcheckbox" aria-checked={panels.isOpen("memory")} onClick={() => { close(); panels.toggle("memory", moreButton); }}>
               {memoryRing()}Memory
             </button>
           </Show>
@@ -1483,6 +1498,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
           </button>
         </> : undefined}
       />
+      <Show when={isPhone()}><PanelButtons host={panels} phone /></Show>
     </div>
   );
 
@@ -1497,7 +1513,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
         "hero-sent": heroPhase() === "exiting" || heroPhase() === "off",
       }}
     >
-      <div class="chat-main">
+      <div class="chat-main" inert={isPhone() && (viewsCovered() || appViews.tabs().length > 0)}>
       <Show when={shell()}>
         <DurableThreadTabs agentId={params.agentId} threads={threads} />
       </Show>
@@ -1549,11 +1565,11 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
         >
           <Show when={feedChat()} keyed fallback={
             <Show when={!threads.draftActive()}>
-              <ChatTranscript agentId={params.agentId} gateway={chatGateway()} gatewayPending={agent.loading} session={session} viewMode={viewMode} appViews={appViews} onUserMessage={handleViewMessage} />
+              <ChatTranscript agentId={params.agentId} gateway={chatGateway()} gatewayPending={agent.loading} session={session} viewMode={viewMode} appViews={userAppViews} onUserMessage={handleViewMessage} />
             </Show>
           }>
             {(chat) => <FeedTranscript agentId={params.agentId} agentName={agent()?.name} gateway={chatGateway()} gatewayPending={agent.loading} sessionId={threadId() ? selectedSessionId() : DURABLE_MAIN_SESSION_ID} mode={viewMode()}
-              feed={chat.feed} details={chat.details} appViews={appViews} flashing={flashing()} onUserMessage={handleViewMessage}
+              feed={chat.feed} details={chat.details} appViews={userAppViews} flashing={flashing()} onUserMessage={handleViewMessage}
               sending={isStreaming()} subagents={chat.subagents} flashingSubagent={flashingSubagent()} subagentModelName={subagentModelName}
               showUserActions={shell()} onStartThread={shell() && !threadId() && !impersonationStatus()?.active ? threads.start : undefined}
               reopenable={(id) => threads.items().some((thread) => thread.id === id && thread.closed)}
@@ -1735,21 +1751,15 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
         {(warning) => <div class="context-warning">{warning()}</div>}
       </Show>
       </div>
-      <Show when={feedChat()?.subagents.log() || memoryShown() || appViews.tabs().length > 0}>
-        <ChatSidePanel durableShell={shell()} label={feedChat()?.subagents.log() ? "Subagent log" : undefined}>
-          <Show when={feedChat()?.subagents.log()} keyed fallback={
-          <ChatPanelTabs appViews={appViews} agentId={params.agentId} gateway={chatGateway()} gatewayPending={agent.loading}
-            sessionId={session.appSessionId()} onUserMessage={handleViewMessage}
-            onSelectView={() => setMemoryActive(false)}
-            memory={memoryShown() ? {
-              active: memoryActive(),
-              activate: () => setMemoryActive(true),
-              close: () => { setMemoryOpen(false); setMemoryActive(false); },
-              content: <MemoryPanel agentName={agent()?.name ?? "the agent"}
-                data={memory()?.data} fetchedAt={memory()?.fetchedAt} loading={memoryRead.loading} error={memory()?.error}
-                retry={() => void refreshMemory()} jump={jumpToMemoryRef} openThread={(id) => void threads.open(id)} dropTopic={dropTopic} />,
-            } : undefined} />
-          }>{(run) => <ChatSubagentLog chat={feedChat()!.subagents} run={run} />}</Show>
+      <Show when={viewsCovered() || appViews.tabs().length > 0}>
+        <ChatSidePanel durableShell={shell()} phoneStage={isPhone()} label={log() ? "Subagent log" : undefined}>
+          <div class="chat-artifact-layer" hidden={viewsCovered()}>
+            <ChatPanelTabs appViews={appViews} agentId={params.agentId} gateway={chatGateway()} gatewayPending={agent.loading}
+              sessionId={session.appSessionId()} onUserMessage={handleViewMessage} />
+          </div>
+          <Show when={log()} keyed fallback={<PanelSurface host={panels} phone={isPhone()} />}>
+            {(run) => <ChatSubagentLog chat={feedChat()!.subagents} run={run} />}
+          </Show>
         </ChatSidePanel>
       </Show>
 
@@ -1772,6 +1782,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
         </Show>
       </div>
       <discardSettings.Dialog />
+      <panels.Dialog />
     </DashboardAnnotationsContext.Provider>
   );
 }

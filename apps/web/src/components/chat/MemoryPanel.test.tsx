@@ -131,3 +131,27 @@ it("shows counts for every group and only offers to mark open loops done", () =>
     expect(queryButton(`Mark done: ${title}`)).toBeNull();
   }
 });
+
+it("starts Decisions and Summaries collapsed and shows the numbered plan with its goals", () => {
+  dispose = render(() => <MemoryPanel agentName="Pilot" loading={false} retry={() => {}}
+    jump={() => {}} openThread={() => {}} dropTopic={async () => {}}
+    data={{
+      topics: [
+        { ...inspection, id: "decision", kind: "decision", title: "Use brass" },
+        { ...repair, id: "digest", kind: "digest", title: "Workshop notes" },
+      ],
+      plan: { goals: ["Repair the lantern"], nextSteps: ["Order parts", "Fit the glass"], updatedAt: null },
+      gauge: { inputTokens: 7, ceilingTokens: 10 },
+    }} />, document.body);
+  expect(getByText(document.body, "Getting full")).toBeTruthy();
+  for (const [name, topic] of [["Decisions 1", "Use brass"], ["Summaries 1", "Workshop notes"]]) {
+    const group = button(name);
+    expect(group.getAttribute("aria-expanded")).toBe("false");
+    expect(queryByRole(document.body, "button", { name: new RegExp(`^${topic}`) })).toBeNull();
+    fireEvent.click(group);
+    expect(group.getAttribute("aria-expanded")).toBe("true");
+    expect(getByRole(document.body, "button", { name: new RegExp(`^${topic}`) })).toBeTruthy();
+  }
+  expect(button("Plan").getAttribute("aria-expanded")).toBe("true");
+  expect(getByText(document.body, "Repair the lantern")).toBeTruthy();
+});

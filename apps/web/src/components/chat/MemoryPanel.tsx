@@ -37,7 +37,10 @@ export function MemoryPanel(props: {
   const [dismissed, setDismissed] = createSignal(new Set<string>());
   const [dropError, setDropError] = createSignal<string>();
   let panel!: HTMLElement;
-  let openSummary: HTMLElement | undefined;
+  let openHeading: HTMLHeadingElement | undefined;
+  const [decisions, setDecisions] = createSignal(false);
+  const [summaries, setSummaries] = createSignal(false);
+  const [plan, setPlan] = createSignal(true);
   let animation: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
   const fraction = () => memoryFraction(props.data?.gauge);
@@ -59,7 +62,7 @@ export function MemoryPanel(props: {
     return topics;
   });
   const openCount = () => new Set(openRows().map(({ id }) => id)).size;
-  const focusWithinPanel = (button?: HTMLButtonElement) => (button ?? (openSummary?.isConnected ? openSummary : panel)).focus();
+  const focusWithinPanel = (button?: HTMLButtonElement) => (button ?? (openHeading?.isConnected ? openHeading : panel)).focus();
   const focusCircle = (id: string) => queueMicrotask(() => {
     if (!panel.isConnected) return;
     focusWithinPanel(circles().find((button) => button.dataset.topicId === id));
@@ -133,7 +136,6 @@ export function MemoryPanel(props: {
   });
   return (
     <section ref={panel} class="memory-panel" aria-label={`What ${props.agentName} remembers`} aria-busy={props.loading} tabIndex={-1}>
-      <h2>What {props.agentName} remembers</h2>
       <Show when={props.error}>
         <div class="memory-error" role="status">Memory could not be loaded. <button type="button" onClick={props.retry}>Try again</button></div>
       </Show>
@@ -144,7 +146,7 @@ export function MemoryPanel(props: {
             <strong>{full() ? "Getting full" : "Plenty of room"}</strong>
             <Show when={props.fetchedAt}>{(time) => <time dateTime={new Date(time()).toISOString()}>Updated {shortTime.format(time())}</time>}</Show>
           </div>
-          <p>When working memory fills up, {props.agentName} tidies it and keeps the conversation available.</p>
+          <p>When working memory fills up, {props.agentName} tidies it and keeps the conversation going.</p>
           <div class="memory-gauge-track" aria-hidden="true"><span style={{ width: `${fraction() * 100}%` }} /></div>
         </div>
       </Show>
@@ -152,10 +154,17 @@ export function MemoryPanel(props: {
         const isOpen = group.kind === "open";
         const rows = createMemo(() => new Map((isOpen ? openRows() : props.data?.topics.filter((topic) => topic.kind === group.kind) ?? [])
           .map((topic) => [topicKey(topic), topic])));
-        return <details class="memory-group" open={isOpen}>
-          <summary ref={(el) => { if (isOpen) openSummary = el; }}>
-            {group.title} <span class="durable-thread-count">{isOpen ? openCount() : rows().size}</span>
-          </summary>
+        const [expandedGroup, setExpandedGroup] = group.kind === "decision" ? [decisions, setDecisions] : [summaries, setSummaries];
+        return <div class="memory-group">
+          <Show when={isOpen} fallback={
+            <button type="button" class="memory-disclosure" aria-expanded={expandedGroup()} onClick={() => setExpandedGroup(!expandedGroup())}>
+              <Icon name={expandedGroup() ? "chevron-down" : "chevron-right"} aria-hidden="true" />
+              {group.title} <span class="memory-count">{rows().size}</span>
+            </button>
+          }>
+            <h3 ref={openHeading} tabIndex={-1}>Open loops <span class="memory-count">{openCount()}</span></h3>
+          </Show>
+          <Show when={isOpen || expandedGroup()}>
           <Show when={rows().size} fallback={<p class="memory-empty">No {group.title.toLowerCase()} yet.</p>}>
             <For each={[...rows().keys()]}>{(key) => {
               const initial = rows().get(key)!;
@@ -233,21 +242,26 @@ export function MemoryPanel(props: {
               </div>;
             }}</For>
           </Show>
-        </details>;
-      }}</For>
-      <Show when={props.data}>{(memory) => <section class="memory-plan" aria-label="Plan">
-        <h3>Plan</h3>
-        <Show when={memory().plan.goals.length || memory().plan.nextSteps.length} fallback={<p class="memory-empty">No plan yet.</p>}>
-          <Show when={memory().plan.goals.length}>
-            <h4>Goals</h4>
-            <ul><For each={memory().plan.goals}>{(goal) => <li>{goal}</li>}</For></ul>
           </Show>
-          <Show when={memory().plan.nextSteps.length}>
-            <h4>Next steps</h4>
-            <ol><For each={memory().plan.nextSteps}>{(step) => <li>{step}</li>}</For></ol>
+        </div>;
+      }}</For>
+      <Show when={props.data}>{(memory) => <div class="memory-plan">
+        <button type="button" class="memory-disclosure" aria-expanded={plan()} onClick={() => setPlan(!plan())}>
+          <Icon name={plan() ? "chevron-down" : "chevron-right"} aria-hidden="true" /> Plan
+        </button>
+        <Show when={plan()}>
+          <Show when={memory().plan.goals.length || memory().plan.nextSteps.length} fallback={<p class="memory-empty">No plan yet.</p>}>
+            <Show when={memory().plan.goals.length}>
+              <h4>Goals</h4>
+              <ul><For each={memory().plan.goals}>{(goal) => <li>{goal}</li>}</For></ul>
+            </Show>
+            <Show when={memory().plan.nextSteps.length}>
+              <Show when={memory().plan.goals.length}><h4>Next steps</h4></Show>
+              <ol><For each={memory().plan.nextSteps}>{(step) => <li>{step}</li>}</For></ol>
+            </Show>
           </Show>
         </Show>
-      </section>}</Show>
+      </div>}</Show>
     </section>
   );
 }

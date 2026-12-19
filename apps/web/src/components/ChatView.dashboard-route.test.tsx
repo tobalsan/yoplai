@@ -3,11 +3,22 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { fireEvent, getAllByRole, getByRole, getByText, getByTitle, queryByRole } from "@testing-library/dom";
 import { render } from "solid-js/web";
 import { Suspense } from "solid-js";
-import { Route, Router } from "@solidjs/router";
+import { A, Route, Router } from "@solidjs/router";
 import { ChatView } from "./ChatView";
 import { ToolbarOnlyShell } from "./ChatView.test-shell";
 import { resetCapabilitiesForTests, setCapabilitiesForTests } from "../lib/capabilities";
 import { getDurableMode } from "../api/durable-mode";
+
+const form = vi.hoisted(() => ({ dirty: false }));
+vi.mock("./ui/PanelHost", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./ui/PanelHost")>();
+  return {
+    ...actual,
+    // Register a dirty-capable panel through the real host in this router fixture.
+    createPanelHost: (definitions: Parameters<typeof actual.createPanelHost>[0], key?: string) =>
+      actual.createPanelHost(() => definitions().map((panel) => ({ ...panel, dirty: () => form.dirty })), key),
+  };
+});
 
 let root: HTMLDivElement;
 let dispose: (() => void) | undefined;
@@ -25,6 +36,7 @@ class Socket {
   close() { this.readyState = 3; }
 }
 beforeEach(() => {
+  form.dirty = false;
   localStorage.clear();
   sessionStorage.clear();
   requests.length = 0;
@@ -179,9 +191,18 @@ it("opens Durable Main beside a dashboard and follows memory references to Main 
   expect((getByRole(root, "textbox") as HTMLTextAreaElement).placeholder).toContain("Garden inventory");
   await vi.waitFor(() => expect(getByText(root, "Check the cedar rack.")).toBeTruthy());
 
-  getByRole(root, "button", { name: "Memory" }).click();
+  const dashboard = getByTitle(root, "Garden inventory dashboard");
+  const memory = getByRole(root, "button", { name: "Memory" });
+  memory.click();
+  expect(memory.getAttribute("aria-pressed")).toBe("true");
+  expect(queryByRole(root, "tabpanel", { name: "Garden inventory" })).toBeNull();
+  expect(dashboard.isConnected).toBe(true);
+  getByRole(root, "button", { name: "Close panel" }).click();
+  expect(memory.getAttribute("aria-pressed")).toBe("false");
+  expect(getByRole(root, "tabpanel", { name: "Garden inventory" }).contains(dashboard)).toBe(true);
+  memory.click();
   await vi.waitFor(() => expect(root.textContent).toContain("Getting full"));
-  expect(getByRole(root, "tab", { name: "Garden inventory" })).toBeTruthy();
+  expect(getByTitle(root, "Garden inventory dashboard").isConnected).toBe(true);
   expect(root.textContent).toContain("Store the cedar");
   expect(root.textContent).toContain("Clear the rack");
   getByRole(root, "button", { name: /^Cedar rack/ }).click();
@@ -204,7 +225,6 @@ it("opens Durable Main beside a dashboard and follows memory references to Main 
   expect(closed).toBe(false);
   await vi.waitFor(() => expect(root.textContent).toContain("Try a glaze."));
 });
-
 
 it("starts an empty thread, reports a busy close, and reopens the thread from the menu", async () => {
   setCapabilitiesForTests({ multiUser: true, user: { id: "thread-browser" } });
@@ -315,4 +335,54 @@ it("admits a second draft send while the first thread's message response is pend
   } finally {
     finishFirst(accepted());
   }
+});
+
+
+it("guards opening a dashboard and leaving chat while the active panel is dirty", async () => {
+  setCapabilitiesForTests({ multiUser: true, user: { id: "panel-guard" } });
+  history.replaceState({}, "", "/chat/sage");
+  const stub = vi.mocked(fetch);
+  const fallback = stub.getMockImplementation()!;
+  stub.mockImplementation(async (input, init) => {
+    const path = String(input);
+    if (path === "/api/me/durable-mode") return Response.json({ enabled: true });
+    if (path === "/api/agents/sage") return Response.json({ id: "sage", name: "Sage", durable: true });
+    if (path === "/api/agents/sage/dashboards") return Response.json([{ id: "garden", title: "Garden inventory" }]);
+    if (path.endsWith("/threads")) return Response.json([]);
+    if (path.includes("/feed?")) return Response.json({ items: [], hasBefore: false, hasAfter: false, live: null });
+    if (path.endsWith("/memory")) return Response.json({
+      topics: [], plan: { goals: [], nextSteps: [], updatedAt: null },
+      gauge: { inputTokens: 0, ceilingTokens: null },
+    });
+    return fallback(input, init);
+  });
+  await getDurableMode();
+  dispose = render(() => <Router>
+    <Route path="/dashboards" component={() => <h1>Dashboards</h1>} />
+    <Route path="/chat/:agentId" component={() => <Suspense><ToolbarOnlyShell>
+      <A href="/chat/sage?dashboard=garden">Open garden</A>
+      <A href="/dashboards">Leave chat</A>
+      <ChatView />
+    </ToolbarOnlyShell></Suspense>} />
+  </Router>, root);
+  const memory = await vi.waitFor(() => getByRole(root, "button", { name: "Memory" }));
+  memory.click();
+  form.dirty = true;
+  getByRole(root, "link", { name: "Open garden" }).click();
+  getByRole(document.body, "alertdialog", { name: "Discard unsaved changes?" });
+  getByRole(document.body, "button", { name: "Keep editing" }).click();
+  expect(memory.getAttribute("aria-pressed")).toBe("true");
+  expect(location.search).toBe("");
+  getByRole(root, "link", { name: "Open garden" }).click();
+  getByRole(document.body, "button", { name: "Discard" }).click();
+  await vi.waitFor(() => expect(getByTitle(root, "Garden inventory dashboard").isConnected).toBe(true));
+  expect(memory.getAttribute("aria-pressed")).toBe("false");
+
+  memory.click();
+  getByRole(root, "link", { name: "Leave chat" }).click();
+  getByRole(document.body, "button", { name: "Keep editing" }).click();
+  expect(location.pathname).toBe("/chat/sage");
+  getByRole(root, "link", { name: "Leave chat" }).click();
+  getByRole(document.body, "button", { name: "Discard" }).click();
+  await vi.waitFor(() => expect(getByRole(root, "heading", { name: "Dashboards" })).toBeTruthy());
 });

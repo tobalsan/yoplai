@@ -1,10 +1,5 @@
 /* Side panel (global layer) */
 
-.memory-group .durable-thread-count {
-  font-variant-numeric: tabular-nums;
-  color: var(--ink-faint);
-}
-
 .chat-panel-tabpanel {
   position: relative;
 }
@@ -13,96 +8,75 @@
 .chat-side-panel.durable-side-panel { background: var(--surface); }
 .durable-side-panel .chat-panel-tab button:is(:hover, [aria-selected="true"]) { background: var(--canvas); }
 
-/* Same icon button as the Room panel header; centred on the h2 line below. */
-.memory-standalone-close {
-  position: absolute;
-  inset: 14px 14px auto auto;
-  z-index: 1;
-  width: 32px;
-  height: 32px;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--ink-muted);
-  font-size: 15px;
-  cursor: pointer;
-  transition: background-color 150ms ease-out, color 150ms ease-out;
-}
-.memory-standalone-close:hover { background: var(--hover); color: var(--ink); }
-.memory-standalone-close:active { background: var(--line-control); }
-.memory-standalone-close:focus-visible { outline: 2px solid var(--ink-muted); outline-offset: 1px; }
-
 .memory-panel {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 20px 20px 24px;
   color: var(--ink);
-  font-size: 13px;
-}
-
-.memory-panel h2 {
-  margin: 0 40px 16px 0;
-  font-size: 16px;
-  line-height: 20px;
-  font-weight: 650;
+  font: 400 13px/18px var(--font);
 }
 
 .memory-gauge {
-  padding: 12px;
-  border: 1px solid var(--line-control);
-  border-radius: 8px;
-  background: var(--canvas);
+  padding: 12px 14px;
+  margin-bottom: 20px;
+  border-radius: var(--r-lg);
+  background: var(--sunken);
 }
 
 .memory-gauge-top {
   display: flex;
   gap: 8px;
   justify-content: space-between;
-  align-items: baseline;
+  font-weight: 600;
 }
 
-.memory-gauge-top time,
-.memory-topic-toggle time,
-.memory-topic cite,
-.memory-empty {
-  color: var(--ink-muted);
-  font-size: 11px;
+.memory-gauge-top strong { font-weight: inherit; }
+.memory-gauge-top time, .memory-count {
+  color: var(--ink-faint);
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
 }
-
-.memory-panel p {
-  margin: 6px 0;
-  line-height: 1.5;
-}
+.memory-gauge p { margin: 4px 0 10px; color: var(--ink-muted); }
 
 .memory-gauge-track {
-  height: 5px;
-  margin-top: 8px;
+  height: 4px;
   overflow: hidden;
-  border-radius: 3px;
+  border-radius: 2px;
   background: var(--line-control);
 }
 
-.memory-gauge-track span {
-  display: block;
-  height: 100%;
-  background: var(--memory-color, var(--primary));
+.memory-gauge-track span { display: block; height: 100%; border-radius: inherit; background: var(--ink-muted); }
+.memory-full .memory-gauge-track span { background: var(--warning); }
+
+.memory-group h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  color: var(--ink-muted);
+  font: 600 13px/18px var(--font);
 }
 
-.memory-group,
-.memory-plan {
-  margin-top: 12px;
-  border-top: 1px solid var(--line-control);
-}
+.memory-group:has(h3) + .memory-group { margin-top: 10px; }
 
-.memory-group summary {
-  padding: 10px 0;
+.memory-disclosure {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 8px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
+  font: 600 13px/18px var(--font);
   cursor: pointer;
-  font-weight: 600;
 }
+
+.memory-disclosure:hover { background: var(--hover); }
+.memory-disclosure:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.memory-disclosure svg { width: 14px; height: 14px; color: var(--ink-faint); }
+.memory-topic-toggle time { color: var(--ink-faint); font-size: 12px; }
+.memory-topic cite, .memory-empty { color: var(--ink-muted); }
+.memory-empty { margin: 4px 0 8px; }
 
 .memory-topic-toggle {
   width: 100%;
@@ -117,6 +91,7 @@
   color: inherit;
   text-align: start;
   cursor: pointer;
+  font: 400 14px/20px var(--font);
 }
 
 .memory-topic-toggle:hover,
@@ -137,7 +112,7 @@
 }
 
 .memory-topic-open {
-  --memory-circle-size: 32px;
+  --memory-row-height: 32px;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 1fr;
@@ -157,8 +132,8 @@
 .memory-topic-open .memory-topic-toggle {
   flex: 1;
   min-width: 0;
-  min-height: var(--memory-circle-size);
-  padding-inline-start: 0;
+  min-height: var(--memory-row-height);
+  padding-inline: 0;
   background: transparent;
 }
 
@@ -168,16 +143,17 @@
 }
 
 .memory-topic-open .memory-topic-heading.memory-topic-confirming {
-  background: color-mix(in oklch, var(--primary) 7%, var(--surface));
-  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--primary) 26%, transparent);
+  background: color-mix(in oklch, var(--ink) 7%, var(--surface));
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ink) 26%, transparent);
 }
 
 .memory-topic-circle {
   display: grid;
-  place-items: center;
+  place-items: center start;
   flex: none;
-  width: var(--memory-circle-size);
-  height: var(--memory-circle-size);
+  width: 26px;
+  height: var(--memory-row-height);
+  padding: 0;
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -189,10 +165,10 @@
 
 .memory-topic-circle span {
   position: relative;
-  width: 15px;
-  height: 15px;
-  border: 1px solid currentColor;
-  border-radius: 50%;
+  width: 16px;
+  height: 16px;
+  box-shadow: inset 0 0 0 1.5px var(--line-control);
+  border-radius: var(--r-full);
   transition: color 160ms, background-color 160ms, border-color 160ms;
 }
 
@@ -213,7 +189,7 @@
 
 .memory-topic-circle:enabled:is(:hover, :focus-visible),
 .memory-topic-circle[aria-expanded="true"] {
-  color: var(--primary);
+  color: var(--ink);
 }
 
 .memory-topic-circle:enabled:is(:hover, :focus-visible) span::after {
@@ -223,8 +199,8 @@
 
 .memory-topic-done .memory-topic-circle span {
   color: var(--on-ink);
-  border-color: var(--primary);
-  background: var(--primary);
+  box-shadow: none;
+  background: var(--ink);
 }
 
 .memory-topic-done .memory-topic-circle span::after {
@@ -272,12 +248,12 @@
 
 .memory-topic-mark-done {
   position: relative;
-  background: var(--primary);
+  background: var(--ink);
   color: var(--on-ink);
 }
 
 .memory-topic-mark-done:not([aria-busy="true"]):hover {
-  background: color-mix(in oklch, var(--primary) 88%, var(--on-ink));
+  background: color-mix(in oklch, var(--ink) 88%, var(--on-ink));
 }
 
 .memory-topic-mark-done[aria-busy="true"] { cursor: progress; }
@@ -305,7 +281,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
-  padding: 2px 10px 6px var(--memory-circle-size);
+  padding: 2px 10px 6px 26px;
   color: var(--ink-muted);
   font-size: 12px;
   line-height: 16px;
@@ -325,10 +301,6 @@
 
 .memory-topic-error button:enabled:hover { background: var(--hover); }
 .memory-topic-error button:disabled { opacity: 0.6; cursor: default; }
-
-@media (pointer: coarse) {
-  .memory-topic-open { --memory-circle-size: 44px; }
-}
 
 .memory-topic-content {
   padding: 4px 8px 8px 30px;
@@ -368,12 +340,7 @@
 
 .memory-refs button:hover,
 .memory-error button:hover {
-  border-color: var(--primary);
-}
-
-.memory-plan h3 {
-  margin: 10px 0 0;
-  font-size: inherit;
+  border-color: var(--ink);
 }
 
 .memory-plan h4 {
@@ -384,10 +351,13 @@
 
 .memory-plan ul,
 .memory-plan ol {
-  margin: 0;
+  margin: 6px 0 0;
   padding-inline-start: 20px;
-  line-height: 1.6;
+  color: var(--ink-muted);
+  font: 400 13px/20px var(--font);
 }
+
+.memory-plan li { margin-bottom: 4px; }
 
 .chat-side-panel-overlay.durable-side-panel {
   inset-inline-start: auto;
@@ -400,11 +370,6 @@
 @keyframes memory-panel-enter {
   from { transform: translateX(100%); }
   to { transform: translateX(0); }
-}
-
-@media (max-width: 720px) {
-  .memory-standalone-close { inset: 8px 8px auto auto; width: 44px; height: 44px; }
-  .memory-panel h2 { margin-right: 48px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
